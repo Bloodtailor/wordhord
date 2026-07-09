@@ -5,12 +5,19 @@
 (() => {
   const col = document.querySelector(".chat-col");
   const CHAT = col.dataset.chat || "main";
+  const BASICS = CHAT === "basics";
   const LANG = col.dataset.lang || "ja";
+  const EP = BASICS
+    ? {send: "/api/basics/send", stream: `/api/basics/stream?lang=${LANG}`,
+       annotate: (id) => `/api/basics/annotate/${id}?lang=${LANG}`}
+    : {send: "/api/chat/send", stream: `/api/chat/stream?chat=${CHAT}&lang=${LANG}`,
+       annotate: (id) => `/api/chat/annotate/${id}?lang=${LANG}`};
   const log = document.getElementById("log");
   const chipsEl = document.getElementById("chips");
   const box = document.getElementById("box");
   let suggestionsOn = true;
   let streaming = false;
+  let lastChipText = null;
 
   const h = (tag, cls, text) => {
     const el = document.createElement(tag);
@@ -42,6 +49,17 @@
     const spk = h("button", "spk", "🔊");
     spk.onclick = () => WS.playAudio(msg.text, LANG);
     b.append(spk);
+    if (BASICS) {
+      const help = h("button", "spk", "？");
+      help.title = "Ask what this means — anytime.";
+      help.onclick = async () => {
+        const card = h("div", "ws-bridge", "…");
+        b.append(card);
+        const d = await WS.api("/api/basics/explain", {msg_id: msg.id || b.dataset.msgId});
+        card.textContent = d.explanation || "(no answer)";
+      };
+      b.append(help);
+    }
   }
 
   function renderStudent(b, msg) {
@@ -90,8 +108,17 @@
         const now = Date.now();
         if (lastChip === el && now - lastTap < 450) { send(); return; }  // double-tap sends
         box.value = c.text; box.focus();
+        lastChipText = c.text;
         lastTap = now; lastChip = el;
       };
+      if (BASICS) {  // 🔊 on long-press (wing students can't read yet)
+        let t = null;
+        el.addEventListener("pointerdown", () => {
+          t = setTimeout(() => WS.playAudio(c.text, LANG), 550);
+        });
+        ["pointerup", "pointerleave"].forEach(ev =>
+          el.addEventListener(ev, () => clearTimeout(t)));
+      }
       chipsEl.append(el);
     });
     scroll();
@@ -99,7 +126,7 @@
 
   async function annotateTeacher(id, b) {
     b.classList.add("annotating");
-    const data = await WS.api(`/api/chat/annotate/${id}?lang=${LANG}`, {});
+    const data = await WS.api(EP.annotate(id), {});
     b.classList.remove("annotating");
     if (data && data.envelope) {
       renderTeacher(b, {id, text: b.textContent, envelope: data.envelope});
@@ -133,7 +160,7 @@
     const b = bubble("teacher");
     b.classList.add("annotating");
     const body = h("div"); b.append(body);
-    const es = new EventSource(`/api/chat/stream?chat=${CHAT}&lang=${LANG}`);
+    const es = new EventSource(EP.stream);
     es.onmessage = (e) => {
       const d = JSON.parse(e.data);
       if (d.delta) { body.textContent += d.delta; scroll(); }
@@ -175,7 +202,9 @@
     if (!text || streaming) return;
     box.value = "";
     chipsEl.innerHTML = "";
-    const res = await WS.api("/api/chat/send", {text, chat: CHAT, lang: LANG});
+    const res = await WS.api(EP.send, {text, chat: CHAT, lang: LANG,
+      from_chip: BASICS && text === lastChipText});
+    lastChipText = null;
     const b = bubble("student", res.student_msg_id);
     renderStudent(b, {id: res.student_msg_id, text});
     teacherTurn();

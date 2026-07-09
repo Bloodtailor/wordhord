@@ -38,8 +38,17 @@ def normalize_pos(pos: str) -> str:
 
 
 def default_arbiter(kind: str, payload: dict) -> dict:
+    """The IN-SESSION arbiter is heuristic-only (no network): LLM calls must
+    never run inside an open write transaction (lock hygiene). Conservative
+    verdicts: senses accrete (auto-merge later per ledger), near-misses split
+    flagged-unverified. llm_arbiter (below) serves offline/batch contexts."""
+    return {"verdict": "split" if kind != "sense_match" else "new",
+            "note": "heuristic default — offline LLM arbitration may revise"}
+
+
+def llm_arbiter(kind: str, payload: dict) -> dict:
     """One-time LLM adjudication (memoized by its effect on the database).
-    Conservative fallback if the provider is unreachable: split, flagged."""
+    Use ONLY outside DB sessions (scheduler/batch paths)."""
     from app.services import providers
     prompts = {
         "reading_variant": (

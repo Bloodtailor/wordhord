@@ -56,4 +56,42 @@ def ensure_items(language: str) -> dict:
     items["p5_review"] = "flagged-for-sponsor-review"  # ledger: shippable before review
     with session_scope() as s:
         set_state(s, key, items)
+    _envelope_items(items, language)
+    # single-word items (p2/p3) resolve identity directly — the one-token
+    # degenerate case (DECISIONS-BUILD); placement writes no learner evidence
+    with session_scope() as s:
+        from app.engine import identity
+        for it in items.get("p2", []) + items.get("p3", []):
+            tok = {"surface": it["word"], "reading": it.get("reading", ""),
+                   "lemma": it["word"], "lemma_reading": it.get("reading", ""),
+                   "pos": "noun", "gloss_en": "", "band": it.get("band", 1)}
+            try:
+                identity.resolve_token(s, language, tok,
+                                       arbiter=lambda k, p: {"verdict": "split"})
+            except Exception:
+                continue
     return items
+
+
+def _envelope_items(items: dict, language: str):
+    """No-raw-text law: sentences + dialogue turns pass the envelope
+    (background — placement never waits on it)."""
+    import threading
+
+    texts = [it["sentence"] for it in items.get("p4", [])]
+    for dlg in items.get("p5", []):
+        for t in dlg.get("turns", []):
+            if t.get("text"):
+                texts.append(t["text"])
+            for opt in t.get("options", []) or []:
+                texts.append(opt)
+
+    def worker():
+        from app.engine import twopass
+        try:
+            twopass.annotate_batch([t for t in texts if t][:40], language,
+                                   store_kind="placement_item")
+        except Exception:
+            pass
+
+    threading.Thread(target=worker, daemon=True).start()

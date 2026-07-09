@@ -59,16 +59,22 @@ def is_content_word(tok: dict) -> bool:
         and (tok.get("pos") or "").lower() != "foreign"
 
 
+KANA_ONLY = re.compile(r"^[぀-ゟ゠-ヿー・]+$")
+HAS_KATAKANA = re.compile(r"[゠-ヿ]")
+
+
 def valid_reading_script(tok: dict) -> bool:
-    """Rule 1: readings in hiragana; katakana loanwords keep katakana."""
+    """Rule 1: readings in hiragana; katakana loanword (segments) keep
+    katakana — so ジョージ先生 may read ジョージせんせい, but a pure-kanji
+    surface never takes a katakana reading."""
     reading = tok.get("reading", "")
     if not reading:
         return is_punct_token(tok)
-    if HIRAGANA.match(reading):
-        return True
-    if KATAKANA.match(reading) and KATAKANA.match(tok.get("surface", "")):
-        return True
-    return False
+    if not KANA_ONLY.match(reading):
+        return False
+    if HAS_KATAKANA.search(reading) and not HAS_KATAKANA.search(tok.get("surface", "")):
+        return False
+    return True
 
 
 def canonicalize_token(tok: dict) -> dict:

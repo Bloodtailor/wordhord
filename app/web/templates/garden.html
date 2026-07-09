@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% block title %}Script Garden — Wordhord{% endblock %}
+{% block content %}
+<h2>🌱 Script Garden</h2>
+<div id="garden-view">
+  <div class="card">
+    <div id="coverage" class="dim"></div>
+    <div id="grid-hira" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:6px;margin:12px 0"></div>
+    <div id="kata-section" hidden>
+      <div class="dim small">カタカナ</div>
+      <div id="grid-kata" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:6px;margin:12px 0"></div>
+    </div>
+    <button class="btn primary big" id="continue">Continue →</button>
+  </div>
+</div>
+<div id="lesson-view" hidden>
+  <div class="card" style="text-align:center;min-height:300px" id="lesson-panel"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  const STAGE_COLOR = {unseen:'#3a3a4a', encountered:'#6b5b2e', learning:'#8a7a3e',
+                       familiar:'#7fb47f', mastered:'#d4a24e'};
+  const PLANT = {unseen:'·', encountered:'🌱', learning:'🌿', familiar:'🌾', mastered:'🌸'};
+  const h = (t, c, x) => { const e = document.createElement(t);
+    if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+  const play = (ch) => new Audio('/api/words/audio?text=' +
+    encodeURIComponent(ch) + '&lang=' + LANG).play().catch(()=>{});
+
+  async function renderGarden() {
+    const d = await (await fetch('/api/garden/state')).json();
+    document.getElementById('coverage').textContent =
+      `your garden: ${Math.round(d.coverage * 100)}% grown`;
+    for (const [kind, gridId] of [['hiragana', 'grid-hira'], ['katakana', 'grid-kata']]) {
+      const grid = document.getElementById(gridId);
+      grid.innerHTML = '';
+      d[kind].forEach(s => {
+        const tile = h('button', 'btn', '');
+        tile.style.cssText = 'aspect-ratio:1;font-size:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px;border-color:' + STAGE_COLOR[s.status];
+        tile.append(h('span', '', s.status === 'unseen' ? '' : s.char));
+        tile.append(h('span', 'small', PLANT[s.status]));
+        if (s.status !== 'unseen') tile.onclick = () => play(s.char);
+        grid.append(tile);
+      });
+    }
+    document.getElementById('kata-section').hidden = !d.katakana_open;
+  }
+
+  document.getElementById('continue').onclick = startLesson;
+
+  async function startLesson() {
+    const lesson = await (await fetch('/api/garden/lesson')).json();
+    document.getElementById('garden-view').hidden = true;
+    document.getElementById('lesson-view').hidden = false;
+    const panel = document.getElementById('lesson-panel');
+
+    // B — introduce, one at a time
+    let idx = 0;
+    function introduce() {
+      if (idx >= lesson.new.length) { bind(); return; }
+      const sym = lesson.new[idx];
+      panel.innerHTML = '';
+      panel.append(h('div', 'dim small', `new sound ${idx + 1} / ${lesson.new.length}`));
+      const big = h('div', '', sym.char);
+      big.style.cssText = 'font-size:110px;margin:20px 0;cursor:pointer';
+      big.onclick = () => play(sym.char);
+      panel.append(big);
+      const nextB = h('button', 'btn primary', '→');
+      nextB.onclick = () => { idx++; introduce(); };
+      panel.append(nextB);
+      play(sym.char);
+    }
+
+    // C — bind: tap what you hear until each new symbol hit clean twice
+    function bind() {
+      if (!lesson.new.length) { mix(); return; }
+      const need = {}; lesson.new.forEach(s => need[s.id] = 2);
+      let current = null;
+      function round() {
+        const remaining = lesson.new.filter(s => need[s.id] > 0);
+        if (!remaining.length) { mix(); return; }
+        current = remaining[Math.floor(Math.random() * remaining.length)];
+        panel.innerHTML = '';
+        panel.append(h('div', 'dim small', 'tap what you hear'));
+        const spk = h('button', 'btn big', '🔊');
+        spk.onclick = () => play(current.char);
+        panel.append(spk, h('div'));
+        const tiles = [...lesson.new];
+        tiles.sort(() => Math.random() - 0.5);
+        tiles.forEach(s => {
+          const b = h('button', 'btn big', s.char);
+          b.style.margin = '8px'; b.style.fontSize = '34px';
+          b.onclick = () => {
+            const ok = s.id === current.id;
+            b.style.borderColor = ok ? 'var(--accent2)' : 'var(--danger)';
+            fetch('/api/garden/answer', {method:'POST',
+              headers:{'Content-Type':'application/json'},
+              body: JSON.stringify({symbol_id: current.id, correct: ok, lang: LANG})});
+            if (ok) { need[current.id]--; setTimeout(round, 450); }
+            else { need[current.id] = 2; play(current.char); }
+          };
+          panel.append(b);
+        });
+        play(current.char);
+      }
+      round();
+    }
+
+    // D — mix: new + review in the same tap-what-you-hear game
+    function mix() {
+      const all = [...lesson.new, ...lesson.review];
+      if (all.length < 2) { close(); return; }
+      let remaining = [...all];
+      function round() {
+        if (!remaining.length) { close(); return; }
+        const current = remaining[Math.floor(Math.random() * remaining.length)];
+        panel.innerHTML = '';
+        panel.append(h('div', 'dim small',
+          `mix — ${all.length - remaining.length + 1} / ${all.length}`));
+        const spk = h('button', 'btn big', '🔊');
+        spk.onclick = () => play(current.char);
+        panel.append(spk, h('div'));
+        const opts = [current, ...all.filter(s => s.id !== current.id)
+          .sort(() => Math.random() - 0.5).slice(0, 5)];
+        opts.sort(() => Math.random() - 0.5);
+        opts.forEach(s => {
+          const b = h('button', 'btn', s.char);
+          b.style.margin = '6px'; b.style.fontSize = '30px';
+          b.onclick = () => {
+            const ok = s.id === current.id;
+            b.style.borderColor = ok ? 'var(--accent2)' : 'var(--danger)';
+            fetch('/api/garden/answer', {method:'POST',
+              headers:{'Content-Type':'application/json'},
+              body: JSON.stringify({symbol_id: current.id, correct: ok, lang: LANG})});
+            if (ok) { remaining = remaining.filter(x => x.id !== current.id);
+                      setTimeout(round, 450); }
+            else play(current.char);
+          };
+          panel.append(b);
+        });
+        play(current.char);
+      }
+      round();
+    }
+
+    // E — close
+    function close() {
+      panel.innerHTML = '';
+      panel.append(h('h3', '', `${lesson.new.length} new sounds took root.`));
+      const back = h('button', 'btn primary', 'back to the garden');
+      back.onclick = () => {
+        document.getElementById('lesson-view').hidden = true;
+        document.getElementById('garden-view').hidden = false;
+        renderGarden();
+      };
+      panel.append(back);
+    }
+
+    if (lesson.new.length) introduce(); else bind();
+  }
+
+  renderGarden();
+})();
+</script>
+{% endblock %}

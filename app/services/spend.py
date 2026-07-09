@@ -22,16 +22,36 @@ def _month() -> str:
     return dt.date.today().strftime("%Y-%m")
 
 
+_pending: list[dict] = []
+
+
 def record(provider: str, usd: float, detail: str = ""):
-    with session_scope() as s:
-        s.add(SpendRow(month=_month(), provider=provider,
-                       usd=round(usd, 6), detail=detail[:80]))
+    """Append-only, never-blocking: on a lock collision the row buffers in
+    memory and flushes with the next successful record/summary call."""
+    _pending.append({"month": _month(), "provider": provider,
+                     "usd": round(usd, 6), "detail": detail[:80]})
+    _flush()
+
+
+def _flush():
+    global _pending
+    if not _pending:
+        return
+    try:
+        with session_scope() as s:
+            for row in _pending:
+                s.add(SpendRow(**row))
+        _pending = []
+    except Exception:
+        pass  # keep buffered; next call retries
 
 
 def month_total() -> float:
+    _flush()
     with session_scope() as s:
-        return s.execute(select(func.coalesce(func.sum(SpendRow.usd), 0.0))
-                         .where(SpendRow.month == _month())).scalar() or 0.0
+        total = s.execute(select(func.coalesce(func.sum(SpendRow.usd), 0.0))
+                          .where(SpendRow.month == _month())).scalar() or 0.0
+    return total + sum(r["usd"] for r in _pending)
 
 
 def guard(call_cost_est: float = 0.0, kind: str = "text") -> str:

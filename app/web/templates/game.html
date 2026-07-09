@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ gname }} — Wordhord{% endblock %}
+{% block content %}
+<div class="topbar">
+  <button class="btn small" onclick="location.href='/games'">← games</button>
+  <h2 style="margin:0">{{ gname }}</h2>
+</div>
+<div class="card" id="game-panel" data-game="{{ gid }}" data-lang="{{ lang }}"
+     style="min-height:360px"></div>
+{% endblock %}
+{% block scripts %}<script src="/static/games.js"></script>{% endblock %}

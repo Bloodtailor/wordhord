@@ -285,6 +285,47 @@ def _decorate(s, user, env, language):
     return words.decorate_envelope(s, user, env, language)
 
 
+# --------------------------------------------------------- batch annotation
+
+def annotate_batch(texts: list[str], language: str,
+                   store_kind: str | None = None) -> list[dict | None]:
+    """No-raw-text law for generated batches (game rounds, placement items):
+    one LLM call annotates several short texts; each envelope validates
+    independently; failures return None (flagged, not guessed). If
+    store_kind is given, valid envelopes enter the content pool."""
+    if not texts:
+        return []
+    numbered = "\n".join(f"{i}: {t}" for i, t in enumerate(texts))
+    prompt = (prompts.load(language, "retro_annotate", TEXT="(see numbered list)",
+                           PREV_TEACHER="")
+              .replace("STUDENT'S MESSAGE: (see numbered list)",
+                       "TEXTS (annotate EACH as its own envelope):\n" + numbered)
+              + '\nReply JSON: {"envelopes": [<one envelope per text, in order>]}'
+              + " — omit coherent/pencil fields.")
+    try:
+        raw = providers.deepseek_chat([{"role": "user", "content": prompt}],
+                                      json_mode=True, temperature=0.2,
+                                      max_tokens=8000)["text"]
+        envs = eng_envelope.parse_llm_json(raw).get("envelopes", [])
+    except Exception:
+        envs = []
+    out: list[dict | None] = []
+    for i, text in enumerate(texts):
+        env = envs[i] if i < len(envs) else None
+        if isinstance(env, dict):
+            env.setdefault("text", text)
+            problems = eng_envelope.validate(env, language)
+            if not problems:
+                env = eng_envelope.canonicalize(env, language)
+                if store_kind:
+                    with session_scope() as s:
+                        content_pool.store(s, env, store_kind, language)
+                out.append(env)
+                continue
+        out.append(None)
+    return out
+
+
 # ------------------------------------------------------------ session close
 
 def close_session(user: int, language: str, chat: str = "main",
