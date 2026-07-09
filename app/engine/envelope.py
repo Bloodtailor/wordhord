@@ -81,6 +81,8 @@ def validate(env: dict, language: str = "ja") -> list[str]:
     for i, tok in enumerate(tokens):
         if rulebook.is_punct_token(tok):
             continue
+        if (tok.get("pos") or "").lower() == "foreign":
+            continue  # learner-mixed non-target words: surface + gloss only
         for f in REQUIRED_TOKEN_FIELDS:
             if not tok.get(f):
                 problems.append(f"token {i} ({tok.get('surface', '?')}): missing {f}")

@@ -53,9 +53,10 @@ def is_function_word(tok: dict) -> bool:
 
 def is_content_word(tok: dict) -> bool:
     """Known-rate is computed over content words only (rule 5 — counting
-    particles fakes comprehension)."""
+    particles fakes comprehension). Learner-mixed foreign words don't count."""
     return not is_punct_token(tok) and not is_function_word(tok) \
-        and not tok.get("non_study", False)
+        and not tok.get("non_study", False) \
+        and (tok.get("pos") or "").lower() != "foreign"
 
 
 def valid_reading_script(tok: dict) -> bool:

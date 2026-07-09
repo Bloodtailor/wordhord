@@ -214,8 +214,8 @@ def resolve_token(s: OrmSession, language: str, tok: dict,
                   context_ref: str = "") -> int | None:
     """Steps 0–3 for one token. Attaches tok['lexeme_id']/tok['sense_id'];
     returns the lexeme id (None for punctuation)."""
-    if rulebook.is_punct_token(tok):
-        return None
+    if rulebook.is_punct_token(tok) or (tok.get("pos") or "").lower() == "foreign":
+        return None  # punctuation and learner-mixed foreign words: no lexeme
     arbiter = arbiter or default_arbiter
     surface, reading = tok["surface"], tok.get("reading", "")
     declared_lemma = tok.get("lemma", surface)
