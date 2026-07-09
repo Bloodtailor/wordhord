@@ -1,0 +1,27 @@
+E2E server up (data: C:\Users\soulo\AppData\Local\Temp\wordhord-e2e-sy54ampa)
+
+— Student 1: the complete beginner —
+  ✓ keys detected & live-tested — Works! The teacher said hello.
+  ✓ placement routes true zero to the wing — {"p1": {"correct": 0, "wrong": 3}, "verdict": "wing", "suggest": "garden", "cefr_seed": "A
+  ✓ garden lesson plants symbols — 4 symbols have evidence
+  ✓ basics teacher opens (S0 sandwich) — Hi Kim! I'm ジョージ先生 — so happy to meet you! 😊 Tell me, what did you hav
+  ✓ basics turn annotated + chips filtered — chips=1
+  ✓ safari scene has pool words with emoji — 9 words
+  ✓ wing game completes and posts evidence
+
+— Student 2: the intermediate —
+  ✓ placement aces to the main app + B-seed — {"p1": {"correct": 5, "wrong": 0}, "p2": {"correct": 5, "wrong": 0}, "p3": {"cor
+  ✓ chat pass-1 streams — ああ、アーロンさん！久しぶりですね。元気でしたか？
+  ✓ chat pass-2: envelope + 💡 chips — chips=4
+  ✓ reveal evidence + learn-this queue
+  ✓ ✎ appears on the flawed reply — とても楽しかったです！スポーツは楽しいです。
+  ✓ cards created from queue intents — 5 due
+  ✓ cloze batch serves from the pool — 8
+  ✓ cloze production evidence posted
+  ✓ a word climbs the status ladder — mastered
+  ✓ home reachable as the shrine
+  ✓ 浦島太郎 retelling generates — content 12
+  ✓ retelling readable through Word Services — 浦島太郎 第一話
+  ✓ atlas explains a word with its trail — 5 events
+
+E2E RESULT: 20 passed · 0 failed
