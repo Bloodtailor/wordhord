@@ -6,6 +6,7 @@ import ast
 from pathlib import Path
 
 ACTIVITIES = Path(__file__).resolve().parents[1] / "app" / "activities"
+ROUTES = Path(__file__).resolve().parents[1] / "app" / "web" / "routes"
 
 
 def _imports(path: Path) -> list[str]:
@@ -21,17 +22,19 @@ def _imports(path: Path) -> list[str]:
 
 def test_no_room_imports_room():
     offenders = []
-    for py in ACTIVITIES.rglob("*.py"):
-        if py.name == "__init__.py":
-            continue
-        for mod in _imports(py):
-            if mod.startswith("app.activities"):
-                # a room may import its own package helpers (games._foundation)
-                own_pkg = py.parent.name
-                if mod.startswith(f"app.activities.{own_pkg}._") or \
-                        mod == f"app.activities.{own_pkg}":
-                    continue
-                offenders.append(f"{py.relative_to(ACTIVITIES)} imports {mod}")
+    for base in (ACTIVITIES, ROUTES):
+        for py in base.rglob("*.py"):
+            if py.name == "__init__.py":
+                continue
+            for mod in _imports(py):
+                if mod.startswith("app.activities") or \
+                        mod.startswith("app.web.routes"):
+                    # a room may import its own package helpers (games._foundation)
+                    own = py.stem
+                    if mod in (f"app.web.routes.{own}", f"app.activities.{own}") \
+                            or mod.startswith(f"app.web.routes.{own}._"):
+                        continue
+                    offenders.append(f"{py.relative_to(base)} imports {mod}")
     assert not offenders, "rooms talking to rooms: " + "; ".join(offenders)
 
 

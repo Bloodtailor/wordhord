@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Placement — Wordhord{% endblock %}
+{% block content %}
+<div style="max-width:640px;margin:0 auto">
+  <div id="framing" class="dim" style="text-align:center;margin:16px 0"></div>
+  <div id="dots" style="text-align:center;letter-spacing:6px;margin-bottom:14px"></div>
+  <div id="probe" class="card" style="text-align:center;min-height:280px"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  const probe = document.getElementById('probe');
+  const framing = document.getElementById('framing');
+  const FRAMING_TEXT = {'plc.rung_p1': 'Next: sounds and symbols.',
+    'plc.rung_words': 'Next: words you might know.',
+    'plc.rung_chat': 'Next: a tiny conversation.'};
+  let lastFraming = '', answered = 0;
+
+  const h = (tag, cls, text) => { const el = document.createElement(tag);
+    if (cls) el.className = cls; if (text != null) el.textContent = text; return el; };
+
+  function playAudio(text) {
+    new Audio('/api/words/audio?text=' + encodeURIComponent(text) + '&lang=' + LANG)
+      .play().catch(()=>{});
+  }
+
+  async function submit(correct) {
+    answered++;
+    document.getElementById('dots').textContent = '·'.repeat(Math.min(answered, 30));
+    const r = await fetch('/api/placement/answer', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({lang: LANG, correct})});
+    const d = await r.json();
+    if (d.next === false) { window.location.href = '/results'; return; }
+    setTimeout(next, 500);
+  }
+
+  function choiceButton(label, isRight, big) {
+    const b = h('button', 'btn' + (big ? ' big' : ''), label);
+    b.style.margin = '8px'; b.style.fontSize = big ? '30px' : '22px';
+    b.onclick = () => {
+      b.style.borderColor = isRight ? 'var(--accent2)' : 'var(--danger)';
+      [...probe.querySelectorAll('button')].forEach(x => x.disabled = true);
+      submit(isRight);
+    };
+    return b;
+  }
+
+  async function next() {
+    const r = await fetch('/api/placement/next?lang=' + LANG);
+    const d = await r.json();
+    if (d.error) { window.location.href = '/onboarding'; return; }
+    if (d.done) { window.location.href = '/results'; return; }
+    if (d.framing_key && d.framing_key !== lastFraming) {
+      lastFraming = d.framing_key;
+      framing.textContent = FRAMING_TEXT[d.framing_key] || '';
+    }
+    probe.innerHTML = '';
+    if (d.kind === 'audio-symbol') {
+      const spk = h('button', 'btn big', '🔊');
+      spk.onclick = () => playAudio(d.audio_text);
+      probe.append(spk, h('div'));
+      d.choices.forEach((c, i) =>
+        probe.append(choiceButton(c, i === d.answer, true)));
+      setTimeout(() => playAudio(d.audio_text), 300);
+    } else if (d.kind === 'word-picture') {
+      if (d.audio_text) {
+        const spk = h('button', 'btn big', '🔊');
+        spk.onclick = () => playAudio(d.audio_text);
+        probe.append(spk);
+        setTimeout(() => playAudio(d.audio_text), 300);
+      } else {
+        probe.append(h('div', '', d.word)).style.fontSize = '40px';
+      }
+      probe.append(h('div'));
+      d.choices.forEach(c =>
+        probe.append(choiceButton(c, c === d.answer_emoji, true)));
+    } else if (d.kind === 'sentence-scene') {
+      probe.append(h('div', '', d.sentence)).style.fontSize = '26px';
+      probe.append(h('div'));
+      d.choices.forEach(c =>
+        probe.append(choiceButton(c, c === d.answer_emoji, true)));
+    } else if (d.kind === 'dialogue') {
+      (d.context || []).forEach(t => {
+        const line = h('div', t.speaker === 'A' ? 'dim' : '', t.text);
+        line.style.textAlign = t.speaker === 'A' ? 'left' : 'right';
+        line.style.fontSize = '19px'; line.style.margin = '6px 0';
+        probe.append(line);
+      });
+      probe.append(h('div'));
+      d.options.forEach((opt, i) => {
+        const b = choiceButton(opt, i === d.answer, false);
+        b.style.display = 'block'; b.style.width = '100%';
+        probe.append(b);
+      });
+    }
+  }
+  next();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}Settings — Wordhord{% endblock %}
+{% block content %}
+<h2>Settings</h2>
+
+<div class="card">
+  <h3>Keys</h3>
+  <p class="small dim">Keys live only on this machine, in your <code>.env</code> file. They're sent only to their own provider, and never logged.</p>
+  {% for p in ['deepseek', 'elevenlabs', 'gemini'] %}
+  <div style="margin:8px 0">
+    <strong style="text-transform:capitalize">{{ p }}</strong>
+    <span class="small {{ 'dim' if not have_keys[p] }}">{{ '✓ connected' if have_keys[p] else 'not set' }}</span>
+    <input type="text" id="key-{{ p }}" placeholder="paste a new key to replace">
+    <button class="btn small" data-test="{{ p }}">Test</button>
+    <span id="res-{{ p }}" class="small"></span>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <h3>Spending</h3>
+  <div>Month to date: <b>${{ '%.2f' % spend.total_usd }}</b>
+    <span class="small dim">{% for prov, amt in spend.by_provider.items() %}{{ prov }} ${{ '%.2f' % amt }} · {% endfor %}</span></div>
+  <div style="margin-top:8px">
+    Monthly target (audio degrades): $<input type="text" id="cap-soft" value="{{ spend.soft_cap }}" style="width:70px">
+    · Hard cap (paid calls pause): $<input type="text" id="cap-hard" value="{{ spend.hard_cap }}" style="width:70px">
+    <button class="btn small" id="save-caps">Save</button><span id="caps-res" class="small"></span>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Languages</h3>
+  {% for l in languages %}
+  <div style="margin:6px 0">
+    {{ l.name }} {% if l.active %}<span class="small" style="color:var(--accent2)">active</span>{% endif %}
+    {% if l.active %}
+    · voice: <select data-voice-lang="{{ l.code }}">
+        <option value="">(first on your account)</option>
+        {% for v in voices %}<option value="{{ v.voice_id }}" {{ 'selected' if v.voice_id == l.voice }}>{{ v.name }}</option>{% endfor %}
+      </select>
+    · <a href="/placement" onclick="fetch('/api/placement/start', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({lang:'{{ l.code }}'})})">test me again</a>
+    {% endif %}
+  </div>
+  {% endfor %}
+  <p class="small dim">Languages never see each other. Adding one starts its own placement.</p>
+</div>
+
+<div class="card">
+  <h3>Preferences</h3>
+  <div>Furigana:
+    <select id="pref-furigana">
+      <option value="auto">auto (adaptive)</option>
+      <option value="always">always</option>
+      <option value="never">never</option>
+    </select>
+    · 💡 suggestions default:
+    <select id="pref-sugg"><option value="on">on</option><option value="off">off</option></select>
+    <button class="btn small" id="save-prefs">Save</button><span id="prefs-res" class="small"></span>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Data</h3>
+  <button class="btn small" id="backup-now">Back up now</button>
+  <a class="btn small" href="/api/settings/export">Export JSON</a>
+  <span class="small dim">One portable folder, no cloud, yours: <code>{{ data_dir }}</code></span>
+  <span id="backup-res" class="small"></span>
+</div>
+
+<div class="card">
+  <h3>Restart from scratch</h3>
+  <p class="small dim">Start completely over? Your current profile — hoard, history, everything — will be archived first, not deleted. You can bring it back from here.</p>
+  <button class="btn" id="restart">Archive and restart</button>
+  {% if archived %}
+  <h4>Archived profiles</h4>
+  {% for a in archived %}
+  <div class="small">{{ a.language }} · {{ a.created }}
+    <button class="btn small" data-restore="{{ a.id }}">bring back</button></div>
+  {% endfor %}
+  {% endif %}
+</div>
+
+<div class="card small dim">
+  Wordhord · MIT license · hobby-maintained, no SLA, PRs welcome.
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const api = (p, b) => fetch(p, {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(b || {})}).then(r => r.json());
+  document.querySelectorAll('[data-test]').forEach(btn => btn.onclick = async () => {
+    const p = btn.dataset.test;
+    const el = document.getElementById('res-' + p);
+    el.textContent = 'testing…';
+    const d = await api('/api/onboarding/key', {provider: p,
+      key: document.getElementById('key-' + p).value});
+    el.textContent = (d.ok ? '✓ ' : '✗ ') + d.message;
+  });
+  document.getElementById('save-caps').onclick = async () => {
+    const d = await api('/api/settings/caps', {
+      soft: parseFloat(document.getElementById('cap-soft').value),
+      hard: parseFloat(document.getElementById('cap-hard').value)});
+    document.getElementById('caps-res').textContent = d.ok ? '✓ saved' : '✗';
+  };
+  document.getElementById('save-prefs').onclick = async () => {
+    const d = await api('/api/settings/prefs', {
+      furigana: document.getElementById('pref-furigana').value,
+      suggestions: document.getElementById('pref-sugg').value});
+    document.getElementById('prefs-res').textContent = d.ok ? '✓ saved' : '✗';
+  };
+  document.querySelectorAll('[data-voice-lang]').forEach(sel => sel.onchange = () =>
+    api('/api/settings/voice', {language: sel.dataset.voiceLang, voice_id: sel.value}));
+  document.getElementById('backup-now').onclick = async () => {
+    const d = await api('/api/settings/backup');
+    document.getElementById('backup-res').textContent = d.ok ? '✓ ' + d.path : '✗';
+  };
+  document.getElementById('restart').onclick = async () => {
+    if (!confirm('Start completely over? Your current profile will be archived first, not deleted.')) return;
+    const d = await api('/api/settings/restart', {});
+    location.href = d.next;
+  };
+  document.querySelectorAll('[data-restore]').forEach(b => b.onclick = async () => {
+    await api('/api/settings/restore', {profile_id: parseInt(b.dataset.restore)});
+    location.href = '/';
+  });
+})();
+</script>
+{% endblock %}

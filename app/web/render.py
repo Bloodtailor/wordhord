@@ -47,20 +47,21 @@ def get_profile(s: OrmSession, user: int = 1, language: str = "ja") -> Profile |
 def build_nav(s: OrmSession, user: int, language: str, active: str = "") -> list[dict]:
     prof = get_profile(s, user, language)
     nav: list[dict] = [{"label": "Home", "href": "/", "active": active == "home"}]
-    if prof and prof.wing_stage == "wing":
+    if prof and prof.wing_stage in ("wing", "graduated"):
         nav.append({"section": "The Basics"})
         nav.append({"label": "Script Garden", "href": "/garden", "active": active == "garden"})
         nav.append({"label": "Basics Chat", "href": "/basics-chat", "active": active == "basics_chat"})
         nav.append({"label": "Games", "href": "/games", "active": active == "games"})
     nav.append({"section": "Rooms"})
-    nav.append({"label": "Chat", "href": "/chat", "active": active == "chat"})
+    if not prof or prof.wing_stage != "wing":
+        nav.append({"label": "Chat", "href": "/chat", "active": active == "chat"})
     nav.append({"label": "Atlas", "href": "/atlas", "active": active == "atlas"})
     state = unlocks.unlocked(s, user, language)
     for feature, (label, href) in FEATURE_LABELS.items():
         if state.get(feature):
             nav.append({"label": label, "href": href,
                         "active": active == feature})
-    nav.append({"section": ""})
+    nav.append({"section": "·"})
     nav.append({"label": "Settings", "href": "/settings", "active": active == "settings"})
     return nav
 

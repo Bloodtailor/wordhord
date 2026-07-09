@@ -1,0 +1,180 @@
+"""Home — ONE shell, two states (ledger X1): wing = games grid + graduation
+panel; graduated = the hoard shrine. Session-start cascade lives here.
+Celebrations fire here, one at a time, tap-through-or-past."""
+from __future__ import annotations
+
+import datetime as dt
+
+from fastapi import APIRouter, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy import func, select
+
+from app.core import config, estimator
+from app.core.db import get_state, session_scope
+from app.core.models import (BlackBook, Card, ChatMessage, Evidence,
+                             KnowledgeState, Lexeme, Profile, Session, User)
+from app.services import celebrations, spend, unlocks
+from app.web import render
+
+router = APIRouter()
+
+
+@router.get("/", response_class=HTMLResponse)
+def home(request: Request, user: int = 1, lang: str = "ja"):
+    with session_scope() as s:
+        profiles = s.execute(select(Profile).where(
+            Profile.user == user, Profile.archived == False,  # noqa: E712
+            Profile.onboarded == True)).scalars().all()  # noqa: E712
+        if not profiles:
+            return RedirectResponse("/onboarding")
+        prof = next((p for p in profiles if p.language == lang), profiles[0])
+        lang = prof.language
+        if not prof.placed:
+            return RedirectResponse("/onboarding")
+        pend = [{"id": c.id, "kind": c.kind, "payload": c.payload}
+                for c in celebrations.pending(s, user, lang)]
+        ctx = {"celebrations": pend, "state": prof.wing_stage or "graduated",
+               "graduated": prof.wing_stage == "graduated"}
+        if prof.wing_stage == "wing":
+            ctx.update(_wing_ctx(s, user, lang, prof))
+        else:
+            ctx.update(_hoard_ctx(s, user, lang, prof))
+        return render.page(request, s, "home.html", active="home",
+                           user=user, language=lang, **ctx)
+
+
+def _garden_coverage(s, user, lang) -> float:
+    known = s.execute(select(func.count()).select_from(KnowledgeState).where(
+        KnowledgeState.user == user, KnowledgeState.language == lang,
+        KnowledgeState.item_type == "symbol",
+        KnowledgeState.channel == estimator.OVERALL,
+        KnowledgeState.status.in_(("familiar", "mastered")))).scalar() or 0
+    return min(1.0, known / 46)  # hiragana core set
+
+
+def _wing_ctx(s, user, lang, prof) -> dict:
+    fam = estimator.familiar_plus_count(s, user, lang)
+    coverage = _garden_coverage(s, user, lang)
+    snap = prof.trigger_snapshot or {}
+    tl_share = snap.get("tl_share", 0.0)
+    typed_share = snap.get("typed_share", 0.0)
+    g = config.GRADUATION
+    bars = [
+        {"label": "sounds", "value": coverage / g["garden_coverage"]},
+        {"label": "words", "value": fam / g["words"]},
+        {"label": "日本語", "value": tl_share / g["tl_share"]},
+        {"label": "typed", "value": typed_share / g["typed_share"]},
+    ]
+    for b in bars:
+        b["value"] = min(1.0, round(b["value"], 2))
+    ready = all(b["value"] >= 1.0 for b in bars)
+    games = []
+    for gid, (emoji, name, blurb, min_words) in config.WING_GAMES.items():
+        games.append({"id": gid, "emoji": emoji, "name": name, "blurb": blurb,
+                      "locked": fam < min_words,
+                      "to_go": max(0, min_words - fam)})
+    # suggestion cascade (no LLM)
+    today = dt.date.today().isoformat()
+    weather_done = (get_state(s, f"weather:{user}:{lang}") or {}).get(today)
+    if coverage < 0.3:
+        suggested = "garden"
+    elif snap.get("basics_last_day") != today:
+        suggested = "basics_chat"
+    elif not weather_done:
+        suggested = "weather"
+    else:
+        suggested = "safari"
+    # self-serve door (X3): enabled after a P1-equivalent script check
+    door_enabled = coverage >= 0.25 or (prof.cefr_seed not in ("", "A0"))
+    return {"games": games, "bars": bars, "grad_ready": ready,
+            "garden_pct": round(coverage * 100), "suggested": suggested,
+            "door_enabled": door_enabled, "words_known": fam,
+            "greeting": _wing_greeting(coverage, fam)}
+
+
+def _wing_greeting(coverage, fam) -> str:
+    if fam >= 20:
+        return f"Welcome back. {fam} words and growing."
+    if coverage > 0.1:
+        return "Welcome back. Your sounds are getting stronger."
+    return "Welcome. Everything starts small."
+
+
+def _hoard_ctx(s, user, lang, prof) -> dict:
+    mastered = estimator.mastered_count(s, user, lang)
+    fam = estimator.familiar_plus_count(s, user, lang)
+    cefr = estimator.cefr_estimate(s, user, lang)
+    week_ago = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7)
+    weekly = s.execute(select(func.count(func.distinct(Evidence.item_id))).where(
+        Evidence.user == user, Evidence.language == lang,
+        Evidence.ts >= week_ago,
+        Evidence.signal.in_(tuple(estimator.PRODUCE_POSITIVE)))).scalar() or 0
+    due_cards = s.execute(select(func.count()).select_from(Card).where(
+        Card.user == user, Card.language == lang,
+        Card.suspended == False,  # noqa: E712
+        Card.due <= dt.datetime.now(dt.timezone.utc))).scalar() or 0
+    bb_count = s.execute(select(func.count()).select_from(BlackBook).where(
+        BlackBook.user == user, BlackBook.language == lang,
+        BlackBook.struck_ts.is_(None))).scalar() or 0
+    # long absence?
+    last = s.execute(select(Session.started).where(
+        Session.user == user, Session.language == lang)
+        .order_by(Session.id.desc())).scalars().first()
+    absent = last is not None and \
+        (dt.datetime.now() - last).days >= config.LONG_ABSENCE_DAYS
+    # unlock tree
+    state = unlocks.unlocked(s, user, lang)
+    v4_pass = bool((get_state(s, "audit_v4") or {}).get("pass"))
+    tree = []
+    for feature, req in config.UNLOCK_THRESHOLDS.items():
+        if feature in ("atlas", "sentence_mining", "black_book"):
+            continue
+        if feature == "pitch" and not v4_pass:
+            continue  # V-4 failed: the room hides (its route shows the banner)
+        label = render.FEATURE_LABELS.get(feature, (feature, "#"))
+        need = req.get("familiar_plus", req.get("queued", 0))
+        tree.append({"feature": feature, "label": label[0], "href": label[1],
+                     "open": state.get(feature, False),
+                     "to_go": max(0, need - fam)})
+    tree.sort(key=lambda t: (not t["open"], t["to_go"]))
+    return {"mastered": mastered, "familiar_plus": fam, "weekly": weekly,
+            "cefr": cefr, "due_cards": due_cards, "bb_count": bb_count,
+            "absent": absent, "tree": tree,
+            "spend": spend.summary()}
+
+
+@router.post("/api/home/celebration_fired")
+async def fire_celebration(req: Request):
+    b = await req.json()
+    with session_scope() as s:
+        celebrations.fire(s, b["id"])
+    return {"ok": True}
+
+
+@router.get("/results", response_class=HTMLResponse)
+def results_page(request: Request, user: int = 1, lang: str = "ja"):
+    with session_scope() as s:
+        state = get_state(s, f"placement_state:{user}:{lang}") or {}
+        res = state.get("results", {})
+        u = s.get(User, user)
+        native = u.native_language if u else "en"
+        return render.templates.TemplateResponse(request, "results.html", {
+            "res": res, "lang": lang, "native": native,
+            "wing": res.get("verdict") == "wing"})
+
+
+@router.post("/api/home/graduate")
+async def graduate(req: Request):
+    """The ceremony (or the self-serve door's miniature version)."""
+    b = await req.json()
+    user, lang = b.get("user", 1), b.get("lang", "ja")
+    with session_scope() as s:
+        prof = render.get_profile(s, user, lang)
+        if prof and prof.wing_stage == "wing":
+            prof.wing_stage = "graduated"
+            prof.graduated_ts = dt.datetime.now(dt.timezone.utc)
+            celebrations.enqueue(s, user, lang, "graduation",
+                                 {"words": estimator.familiar_plus_count(s, user, lang),
+                                  "self_serve": bool(b.get("self_serve"))},
+                                 dedupe_key="graduation")
+    return {"ok": True, "next": "/"}

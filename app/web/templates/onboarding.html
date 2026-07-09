@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><title>Wordhord</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<main class="main" style="max-width:620px;margin:0 auto;padding-top:8vh">
+
+<!-- Screen 1 — language of instruction -->
+<section id="s1" class="card">
+  <h2>Choose your language · 言語を選んでください · Wähle deine Sprache · Elige tu idioma · 언어를 선택하세요</h2>
+  <div class="grid">
+    <div class="tile" data-native="en">English</div>
+    <div class="tile" data-native="ja">日本語</div>
+    <div class="tile" data-native="de">Deutsch</div>
+    <div class="tile" data-native="es">Español</div>
+    <div class="tile" data-native="ko">한국어</div>
+  </div>
+</section>
+
+<!-- Screen 2 — what this is -->
+<section id="s2" class="card" hidden>
+  <div style="font-size:44px;text-align:center">⛰️</div>
+  <p>This app learns exactly which words you know — and teaches you through real conversation about things you actually care about.</p>
+  <p>Everything it teaches is made for you, at your level, in the moment.</p>
+  <p>It runs on your own AI accounts — you'll connect them in the next step. It costs pennies, and you'll always see the meter.</p>
+  <p><label>What should the teacher call you? <input type="text" id="student-name" placeholder="your name"></label></p>
+  <button class="btn primary big" id="to-keys">Set up my keys →</button>
+</section>
+
+<!-- Screen 3 — keys -->
+<section id="s3" class="card" hidden>
+  <h2>Connect your AI</h2>
+  <div class="card" style="background:var(--panel2)">
+    <strong>① DeepSeek — the teacher's brain.</strong> <span class="dim">Conversations, stories, all content. A month of heavy use ≈ $1–2. <b>Required.</b></span>
+    <div class="small dim">Get a key: platform.deepseek.com → API keys</div>
+    <input type="text" id="key-deepseek" placeholder="sk-…" style="width:60%"> <button class="btn" data-test="deepseek">Test</button>
+    <span id="res-deepseek" class="small"></span>
+  </div>
+  <div class="card" style="background:var(--panel2)">
+    <strong>② ElevenLabs — the teacher's voice.</strong> <span class="dim">Natural spoken audio for everything. Free tier works. Optional.</span>
+    <div class="small dim">Get a key: elevenlabs.io → Profile → API key</div>
+    <input type="text" id="key-elevenlabs" placeholder="…" style="width:60%"> <button class="btn" data-test="elevenlabs">Test</button>
+    <span id="res-elevenlabs" class="small"></span>
+  </div>
+  <div class="card" style="background:var(--panel2)">
+    <strong>③ Gemini — pictures and a second opinion.</strong> <span class="dim">Double-checks content. Pennies. Optional.</span>
+    <div class="small dim">Get a key: aistudio.google.com → Get API key</div>
+    <input type="text" id="key-gemini" placeholder="…" style="width:60%"> <button class="btn" data-test="gemini">Test</button>
+    <span id="res-gemini" class="small"></span>
+  </div>
+  <p class="small dim">Keys live only on this machine, in your <code>.env</code> file. They're sent only to their own provider, and never logged.</p>
+  <p id="capability" class="small"></p>
+  <button class="btn primary big" id="to-target" disabled>Continue →</button>
+</section>
+
+<!-- Screen 4 — target language -->
+<section id="s4" class="card" hidden>
+  <h2>What are we learning?</h2>
+  <div class="grid">
+    {% for l in languages %}{% if l.code != 'en' %}
+    <div class="tile" data-target="{{ l.code }}">{{ l.name }}
+      <div class="small dim">{{ 'fully supported' if l.full else 'core supported' }}</div>
+    </div>
+    {% endif %}{% endfor %}
+  </div>
+</section>
+
+<!-- Screen 5 — the honest test announcement -->
+<section id="s5" class="card" hidden>
+  <p>Before we start: a short placement — about 5–8 minutes. <b>You're being tested</b>, and that's a good thing: it's how the app finds where to start you. You can't fail it. It only decides where we begin. Each little game explains itself — no instructions needed.</p>
+  <button class="btn primary big" id="start-placement">Start →</button>
+</section>
+
+</main>
+<script>
+(() => {
+  const show = id => {
+    ['s1','s2','s3','s4','s5'].forEach(x =>
+      document.getElementById(x).hidden = x !== id);
+    window.scrollTo(0,0);
+  };
+  let native = 'en', target = 'ja';
+  const tested = {deepseek: {{ 'true' if have_keys.deepseek else 'false' }},
+                  elevenlabs: {{ 'true' if have_keys.elevenlabs else 'false' }},
+                  gemini: {{ 'true' if have_keys.gemini else 'false' }}};
+
+  document.querySelectorAll('#s1 .tile').forEach(t => t.onclick = () => {
+    native = t.dataset.native; show('s2');
+  });
+  document.getElementById('to-keys').onclick = () => { show('s3'); refresh(); };
+
+  const refresh = () => {
+    const cap = document.getElementById('capability');
+    cap.textContent = `With these keys: conversation ${tested.deepseek ? '✓' : '✗'} · voice ${tested.elevenlabs ? '✓' : '—'} · checks ${tested.gemini ? '✓' : '—'}`;
+    document.getElementById('to-target').disabled = !tested.deepseek;
+    for (const p of ['deepseek','elevenlabs','gemini']) {
+      if (tested[p]) {
+        const el = document.getElementById('res-' + p);
+        if (!el.textContent) el.textContent = '✓ already connected';
+      }
+    }
+  };
+
+  document.querySelectorAll('[data-test]').forEach(btn => btn.onclick = async () => {
+    const p = btn.dataset.test;
+    const el = document.getElementById('res-' + p);
+    el.textContent = 'testing…';
+    const r = await fetch('/api/onboarding/key', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({provider: p, key: document.getElementById('key-' + p).value})});
+    const d = await r.json();
+    el.textContent = (d.ok ? '✓ ' : '✗ ') + d.message;
+    tested[p] = d.ok;
+    refresh();
+  });
+
+  document.getElementById('to-target').onclick = () => show('s4');
+  document.querySelectorAll('#s4 .tile').forEach(t => t.onclick = () => {
+    target = t.dataset.target; show('s5');
+  });
+  document.getElementById('start-placement').onclick = async () => {
+    await fetch('/api/onboarding/complete', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({native, target,
+        name: document.getElementById('student-name').value})});
+    await fetch('/api/placement/start', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({lang: target})});
+    window.location.href = '/placement';
+  };
+})();
+</script>
+</body>
+</html>
