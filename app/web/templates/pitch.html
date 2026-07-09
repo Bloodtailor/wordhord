@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Pitch — Wordhord{% endblock %}
+{% block content %}
+<h2>🎵 Pitch Practice</h2>
+{% if not v4_pass %}
+<div class="card">
+  <p>{{ banner }}</p>
+  {% if v4_agreement is not none %}
+  <p class="dim small">Today's check: two models agreed on only {{ (v4_agreement * 100) | round }}% of pitch patterns (the bar is 95%). Honest beats confident.</p>
+  {% endif %}
+</div>
+{% else %}
+<div class="card">
+  <p class="dim">Verified pitch data cleared the bar — minimal-pairs practice opens here.</p>
+</div>
+{% endif %}
+{% endblock %}

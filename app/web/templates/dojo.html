@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block title %}Shadowing Dojo — Wordhord{% endblock %}
+{% block content %}
+<h2>🥋 Shadowing Dojo</h2>
+<div class="card" id="dojo-panel" style="min-height:320px"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  const panel = document.getElementById('dojo-panel');
+  const h = (t, c, x) => { const e = document.createElement(t);
+    if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+  let feedbackMode = 'full_asr';
+
+  async function recordBlob(seconds) {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    const rec = new MediaRecorder(stream);
+    const chunks = [];
+    rec.ondataavailable = e => chunks.push(e.data);
+    rec.start();
+    await new Promise(r => setTimeout(r, seconds * 1000));
+    rec.stop();
+    await new Promise(r => rec.onstop = r);
+    stream.getTracks().forEach(t => t.stop());
+    return new Blob(chunks, {type: 'audio/webm'});
+  }
+
+  async function init() {
+    const st = await WS.api(`/api/dojo/state?lang=${LANG}`);
+    if (!st.elevenlabs) {
+      panel.textContent = 'The Dojo needs a voice — connect ElevenLabs in Settings and it opens.';
+      return;
+    }
+    if (!st.setup_done) { wizard(st); return; }
+    feedbackMode = st.feedback_mode;
+    trainingFloor(st);
+  }
+
+  function wizard(st) {
+    panel.innerHTML = '';
+    panel.append(h('h3', '', 'Voice check'));
+    panel.append(h('p', 'dim', 'The Dojo needs to hear you once before it can coach you. Three short lines — read each aloud after tapping record.'));
+    let idx = 0;
+    const lineEl = h('div', '', st.wizard_lines[0]);
+    lineEl.style.cssText = 'font-size:26px;margin:18px 0';
+    panel.append(lineEl);
+    const status = h('div', 'dim small', '');
+    const btn = h('button', 'btn primary big', '● record (4s)');
+    btn.onclick = async () => {
+      btn.disabled = true;
+      status.textContent = 'recording…';
+      const blob = await recordBlob(4);
+      status.textContent = 'checking…';
+      const fd = new FormData();
+      fd.append('line_index', idx);
+      fd.append('lang', LANG);
+      fd.append('audio', blob, 'w.webm');
+      const res = await (await fetch('/api/dojo/wizard', {method: 'POST', body: fd})).json();
+      btn.disabled = false;
+      if (res.done) {
+        feedbackMode = res.feedback_mode;
+        panel.innerHTML = '';
+        panel.append(h('h3', '', 'Voice check complete'));
+        panel.append(h('p', '', res.feedback_mode === 'full_asr'
+          ? `Transcription tracks your voice well (${Math.round(res.v3_accuracy * 100)}% on the check) — full feedback is on.`
+          : 'Your microphone works, but transcription of your voice isn\'t reliable enough for automatic grading — the Dojo will show transcripts for you to verify instead.'));
+        const go = h('button', 'btn primary', 'enter the dojo');
+        go.onclick = init;
+        panel.append(go);
+      } else {
+        idx = res.next;
+        lineEl.textContent = st.wizard_lines[idx];
+        status.textContent = `line ${idx + 1} of ${st.wizard_lines.length}`;
+      }
+    };
+    panel.append(btn, status);
+  }
+
+  async function trainingFloor(st) {
+    const d = await WS.api(`/api/dojo/lines?lang=${LANG}`);
+    panel.innerHTML = '';
+    panel.append(h('div', 'dim small',
+      `feedback: ${st.feedback_mode === 'full_asr' ? 'automatic' : 'verified-transcript'} · model voice: stock native (re-record anytime)`));
+    panel.append(h('h3', '', 'pick a line'));
+    (d.lines || []).forEach(l => {
+      const b = h('button', 'btn', l.text);
+      b.style.cssText = 'display:block;margin:6px 0;text-align:left';
+      b.onclick = () => practice(l.text);
+      panel.append(b);
+    });
+    if (!(d.lines || []).length)
+      panel.append(h('div', 'dim', 'no lines shelved yet — have a conversation first'));
+  }
+
+  function practice(line) {
+    panel.innerHTML = '';
+    panel.append(h('div', '', line)).style.cssText = 'font-size:26px;margin:14px 0';
+    const modes = h('div', 'ws-acts');
+    let takeCount = 0;
+    const doTake = async (mode) => {
+      if (takeCount >= 3) return;
+      takeCount++;
+      const model = new Audio(`/api/words/audio?text=${encodeURIComponent(line)}&lang=${LANG}`);
+      if (mode === 'echo') {
+        model.play();
+        await new Promise(r => model.onended = r);
+      } else { model.play(); }  // shadow/chorus: speak over it
+      const out = h('div', 'dim small', '● recording — speak now');
+      panel.append(out);
+      const blob = await recordBlob(Math.max(3, line.length * 0.18));
+      out.textContent = 'listening back…';
+      // echo mode plays you back before judgment — self-comparison first
+      if (mode === 'echo') {
+        const me = new Audio(URL.createObjectURL(blob));
+        me.play();
+        await new Promise(r => me.onended = r);
+      }
+      const fd = new FormData();
+      fd.append('line', line); fd.append('mode', mode); fd.append('lang', LANG);
+      fd.append('audio', blob, 't.webm');
+      const res = await (await fetch('/api/dojo/attempt', {method: 'POST', body: fd})).json();
+      out.remove();
+      const fb = h('div', '', '');
+      if (feedbackMode === 'verified_transcript' && res.heard) {
+        fb.append(h('div', 'dim small', `heard: 「${res.heard}」 — is that what you said?`));
+      }
+      const words = h('div', '', '');
+      words.style.fontSize = '20px';
+      (res.matches || []).forEach(m => {
+        const sp = h('span', '', m.word + ' ');
+        sp.style.color = m.hit ? 'var(--accent2)' : 'var(--ink-dim)';
+        words.append(sp);
+      });
+      fb.append(words);
+      (res.observations || []).forEach(o => fb.append(h('div', 'ws-bridge', o)));
+      if (takeCount >= 3) fb.append(h('div', 'dim small', 'three takes — good work, next line'));
+      panel.append(fb);
+    };
+    [['echo', '🔊→🎙 echo'], ['shadow', '🔊+🎙 shadow'], ['chorus', '🔁 chorus ×5']].forEach(([m, label]) => {
+      const b = h('button', 'btn', label);
+      b.onclick = async () => {
+        if (m === 'chorus') {
+          for (let i = 0; i < 5; i++) await doTake('shadow');
+        } else doTake(m);
+      };
+      modes.append(b);
+    });
+    const back = h('button', 'btn small', '← lines');
+    back.onclick = init;
+    modes.append(back);
+    panel.append(modes);
+  }
+  init();
+})();
+</script>
+{% endblock %}

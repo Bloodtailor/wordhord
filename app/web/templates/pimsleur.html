@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Audio Sessions — Wordhord{% endblock %}
+{% block content %}
+<h2>🎙 Audio Sessions</h2>
+<p class="dim small">Ten minutes, ears only. The narrator guides in your language — that's this room's one documented exception.</p>
+<div class="card" id="ep-list"></div>
+<div class="card" id="ep-player" hidden>
+  <h3 id="ept"></h3>
+  <div class="dim small" id="epseg"></div>
+  <div style="font-size:22px;min-height:60px;margin:14px 0" id="epline"></div>
+  <div class="ws-acts">
+    <button class="btn primary" id="ep-start">▶ start</button>
+    <button class="btn" id="ep-stop" hidden>⏸ stop</button>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  const h = (t, c, x) => { const e = document.createElement(t);
+    if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+  let stopFlag = false;
+
+  async function list() {
+    const d = await WS.api(`/api/pimsleur/episodes?lang=${LANG}`);
+    const box = document.getElementById('ep-list');
+    box.innerHTML = '';
+    box.append(h('h3', '', 'episodes'));
+    (d.episodes || []).forEach(ep => {
+      const b = h('button', 'btn small', `${ep.title}（${ep.segments} beats）`);
+      b.style.margin = '4px';
+      b.onclick = () => play(ep.content_id);
+      box.append(b);
+    });
+    const gen = h('button', 'btn primary',
+      d.due_count >= 15 ? `make an episode（${d.due_count} due）` : 'make an episode');
+    gen.onclick = async () => {
+      gen.disabled = true; gen.textContent = 'composing… (~1 min)';
+      const job = await WS.api('/api/pimsleur/generate', {lang: LANG});
+      for (let i = 0; i < 60; i++) {
+        await new Promise(r => setTimeout(r, 3000));
+        const st = await WS.api(`/api/pimsleur/job?key=${encodeURIComponent(job.job)}`);
+        if (st.status === 'done') { list(); return; }
+        if (st.status === 'failed') { gen.textContent = 'try again'; gen.disabled = false; return; }
+      }
+    };
+    box.append(h('div'), gen);
+  }
+
+  async function play(cid) {
+    const d = await WS.api(`/api/pimsleur/script/${cid}`);
+    if (d.error) return;
+    document.getElementById('ep-player').hidden = false;
+    document.getElementById('ept').textContent = d.title;
+    const segs = d.segments || [];
+    const startBtn = document.getElementById('ep-start');
+    const stopBtn = document.getElementById('ep-stop');
+    startBtn.onclick = async () => {
+      startBtn.hidden = true; stopBtn.hidden = false; stopFlag = false;
+      for (let i = 0; i < segs.length && !stopFlag; i++) {
+        const sg = segs[i];
+        document.getElementById('epseg').textContent = `${i + 1} / ${segs.length}`;
+        if (sg.type === 'pause') {
+          document.getElementById('epline').textContent = '…';
+          await new Promise(r => setTimeout(r, (sg.seconds || 3) * 1000));
+        } else {
+          document.getElementById('epline').textContent = sg.text;
+          const lang = sg.type === 'target' ? LANG : 'en';
+          const a = new Audio(`/api/words/audio?text=${encodeURIComponent(sg.text)}&lang=${lang}`);
+          a.play().catch(()=>{});
+          await new Promise(r => { a.onended = r; a.onerror = r; });
+        }
+      }
+      stopBtn.hidden = true; startBtn.hidden = false;
+      if (!stopFlag) {
+        await WS.api('/api/pimsleur/finished', {content_id: cid, lang: LANG});
+        document.getElementById('epline').textContent = 'episode complete — the words were heard.';
+      }
+    };
+    stopBtn.onclick = () => { stopFlag = true; };
+  }
+  list();
+})();
+</script>
+{% endblock %}
