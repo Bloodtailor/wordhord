@@ -1,0 +1,130 @@
+"""Engine, migrations, session factory.
+
+Migration policy: PRAGMA user_version gates the schema; any upgrade
+auto-backs-up compendium.db first. v3 is the founding version of this repo.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import shutil
+from contextlib import contextmanager
+
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.orm import Session as OrmSession
+from sqlalchemy.orm import sessionmaker
+
+from app.core import config
+from app.core.models import Base, Language, User
+
+engine = create_engine(
+    f"sqlite:///{config.DB_PATH}",
+    connect_args={"check_same_thread": False, "timeout": 30},
+)
+
+
+@event.listens_for(engine, "connect")
+def _set_sqlite_pragma(dbapi_connection, _record):
+    cur = dbapi_connection.cursor()
+    cur.execute("PRAGMA journal_mode=WAL")
+    cur.execute("PRAGMA foreign_keys=ON")
+    cur.close()
+
+
+SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+
+@contextmanager
+def session_scope():
+    s: OrmSession = SessionLocal()
+    try:
+        yield s
+        s.commit()
+    except Exception:
+        s.rollback()
+        raise
+    finally:
+        s.close()
+
+
+JA_SETTINGS = {
+    "channels": ["hear", "read_kana", "read_kanji_ctx", "read_kanji_alone", "produce"],
+    "text_direction": "ltr",
+    "script": {"furigana": True, "romanization_banned": True,
+               "garden": True, "scripts": ["hiragana", "katakana"]},
+    "rulebook_version": "ja-0.1",
+    "teacher_voice": None,        # picked at onboarding; TOUR item
+    "teacher_name": "ジョージ先生",
+    "register_system": "keigo",   # です/ます ladder
+    "model_overrides": {},
+    "modules": ["kanji", "components", "furigana"],
+    "whitespace": "none",         # D4: ja tokens carry empty joiners
+}
+
+# The language layer is genuinely generic: de/ko/es are config away (§5
+# Bootstrap Protocol) — seeded here as experimental stubs with no content.
+STUB_LANGS = {
+    "de": {"name": "Deutsch", "channels": ["hear", "read", "produce"],
+           "whitespace": "space", "register_system": "du-sie",
+           "script": {"furigana": False, "garden": True, "scripts": ["latin"]}},
+    "ko": {"name": "한국어", "channels": ["hear", "read_hangul", "produce"],
+           "whitespace": "space", "register_system": "banmal-jondaetmal",
+           "script": {"furigana": False, "garden": True, "scripts": ["hangul"]}},
+    "es": {"name": "Español", "channels": ["hear", "read", "produce"],
+           "whitespace": "space", "register_system": "tu-usted",
+           "script": {"furigana": False, "garden": True, "scripts": ["latin"]}},
+}
+
+
+def _user_version(conn) -> int:
+    return conn.execute(text("PRAGMA user_version")).scalar() or 0
+
+
+def _backup():
+    if config.DB_PATH.exists():
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        shutil.copy2(config.DB_PATH, config.BACKUP_DIR / f"compendium-{stamp}.db")
+
+
+def init_db():
+    """Create-or-migrate. Fresh db → v3 direct; older → backup then migrate."""
+    fresh = not config.DB_PATH.exists()
+    with engine.connect() as conn:
+        ver = _user_version(conn)
+        if ver < config.SCHEMA_VERSION and not fresh:
+            conn.close()
+            _backup()
+    Base.metadata.create_all(engine)
+    with engine.connect() as conn:
+        conn.execute(text(f"PRAGMA user_version={config.SCHEMA_VERSION}"))
+        conn.commit()
+    _seed()
+
+
+def _seed():
+    with session_scope() as s:
+        if s.get(Language, "ja") is None:
+            s.add(Language(code="ja", name="日本語", settings=JA_SETTINGS))
+        for code, extra in STUB_LANGS.items():
+            if s.get(Language, code) is None:
+                base = {"text_direction": "ltr", "rulebook_version": f"{code}-0.0",
+                        "teacher_voice": None, "model_overrides": {}, "modules": []}
+                base.update(extra)
+                name = base.pop("name")
+                s.add(Language(code=code, name=name, settings=base, experimental=True))
+        if s.query(User).count() == 0:
+            s.add(User(id=1))
+
+
+def get_state(s: OrmSession, key: str, default=None):
+    from app.core.models import AppState
+    row = s.get(AppState, key)
+    return row.value if row else default
+
+
+def set_state(s: OrmSession, key: str, value):
+    from app.core.models import AppState
+    row = s.get(AppState, key)
+    if row:
+        row.value = value
+    else:
+        s.add(AppState(key=key, value=value))

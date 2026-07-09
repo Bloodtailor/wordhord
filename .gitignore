@@ -1,0 +1,13 @@
+# keys & personal data — never committed
+.env
+data/
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# OS noise
+Thumbs.db
+.DS_Store

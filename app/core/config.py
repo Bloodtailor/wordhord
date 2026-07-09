@@ -1,0 +1,145 @@
+"""Wordhord configuration — every tunable knob lives here, in one place.
+
+Docs contract: unlock thresholds, register knobs, mastery gates, and spend
+caps are [TARGET] numbers, deliberately editable without touching logic.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+REPO_ROOT = Path(__file__).resolve().parents[2]          # wordhord/
+PROJECT_ROOT = REPO_ROOT.parent                           # holds the sponsor's .env
+
+# Repo-local .env wins; the pre-existing project-root .env is the fallback.
+ENV_SEARCH_PATHS = [REPO_ROOT / ".env", PROJECT_ROOT / ".env"]
+for _p in ENV_SEARCH_PATHS:
+    if _p.exists():
+        load_dotenv(_p, override=False)
+
+DATA_DIR = REPO_ROOT / "data"
+DB_PATH = DATA_DIR / "compendium.db"
+AUDIO_CACHE_DIR = DATA_DIR / "content-cache"
+BACKUP_DIR = DATA_DIR / "backups"
+RECORDINGS_DIR = DATA_DIR / "recordings"
+
+for _d in (DATA_DIR, AUDIO_CACHE_DIR, BACKUP_DIR, RECORDINGS_DIR):
+    _d.mkdir(parents=True, exist_ok=True)
+
+SCHEMA_VERSION = 3
+
+# ---------------------------------------------------------------- providers
+DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
+
+DEEPSEEK_BASE = "https://api.deepseek.com"
+DEEPSEEK_MODEL = "deepseek-chat"
+GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
+GEMINI_MODEL = "gemini-2.0-flash"
+ELEVENLABS_BASE = "https://api.elevenlabs.io/v1"
+ELEVENLABS_MODEL = "eleven_multilingual_v2"
+
+# $/1M tokens — [ESTIMATE] price table; spend is computed usage × these.
+PRICES = {
+    "deepseek-chat": {"input": 0.28, "output": 0.42},
+    "gemini-2.0-flash": {"input": 0.10, "output": 0.40},
+    # ElevenLabs: dollars per 1k characters on the starter tier [ESTIMATE].
+    "elevenlabs_per_1k_chars": 0.30,
+}
+
+# ------------------------------------------------------------------- spend
+SPEND_SOFT_CAP_USD = float(os.getenv("WORDHORD_SOFT_CAP", "5.0"))   # audio degrades
+SPEND_HARD_CAP_USD = float(os.getenv("WORDHORD_HARD_CAP", "10.0"))  # paid calls halt
+
+# --------------------------------------------------------------- estimator
+# Beta-belief increments per evidence signal: signal -> (d_alpha, d_beta).
+SIGNAL_WEIGHTS = {
+    "reveal_click":            (0.0, 2.0),   # strong negative
+    "furigana_peek":           (0.0, 0.5),   # JA module: first-tap furigana
+    "unclicked_comprehended":  (0.4, 0.0),   # weak positive, scaled by load
+    "exposure":                (0.1, 0.0),   # displayed, no comprehension proof
+    "teacher_check_pass":      (2.0, 0.0),
+    "teacher_check_fail":      (0.0, 2.0),
+    "produce_success":         (2.0, 0.0),
+    "produce_fail":            (0.0, 1.5),
+    "dictation_exact":         (2.0, 0.0),
+    "dictation_partial":       (0.5, 0.5),
+    "cloze_correct":           (2.0, 0.0),
+    "cloze_wrong":             (0.0, 1.5),
+    "reorder_correct":         (1.5, 0.0),
+    "reorder_wrong":           (0.0, 1.0),
+    "stranger_found":          (1.0, 0.0),
+    "stranger_missed":         (0.0, 0.5),
+    "fsrs_again":              (0.0, 1.5),
+    "fsrs_hard":               (0.3, 0.5),
+    "fsrs_good":               (1.0, 0.0),
+    "fsrs_easy":               (1.5, 0.0),
+    "game_correct":            (1.0, 0.0),   # wing games
+    "game_wrong":              (0.0, 0.8),
+    "listen_understood":       (1.0, 0.0),
+    "shadow_pass":             (1.5, 0.0),
+    "translation_pass":        (1.5, 0.0),
+    "translation_fail":        (0.0, 1.0),
+    "self_assessed_known":     (0.5, 0.0),   # goldlist: light, gates unaffected
+    "sense_bridge_shown":      (0.0, 0.3),
+    "demote":                  (0.0, 3.0),   # Atlas "demote this word"
+    "symbol_correct":          (1.5, 0.0),   # Script Garden
+    "symbol_wrong":            (0.0, 1.2),
+}
+
+BELIEF_PRIOR = (1.0, 1.0)          # Beta(1,1) — flat prior
+FAMILIAR_P = 0.70                  # P(known) >= this
+FAMILIAR_MIN_OBS = 3.0             # alpha+beta-2 >= this many observations
+MASTERY_DISTINCT_DAYS = 3          # evidence across >= N distinct days
+MASTERY_NEEDS_PRODUCE = True       # >= 1 production-leg positive
+# D2 — calibration fast-track: while CEFR seed >= B1 and calibrating,
+# distinct-days relaxes to 1 for densely-evidenced words.
+CALIBRATION_FASTTRACK_MIN_CHANNELS = 2
+CALIBRATION_FASTTRACK_MIN_OBS = 4.0
+
+# ------------------------------------------------------- unlocks (D1: familiar+)
+UNLOCK_THRESHOLDS = {
+    "flashcards":   {"queued": 10},
+    "black_book":   {},                       # first auto leech OR manual: always
+    "cloze":        {"familiar_plus": 30},
+    "reorder":      {"familiar_plus": 40},
+    "stranger":     {"familiar_plus": 50},
+    "dictation":    {"familiar_plus": 20},
+    "reader":       {"familiar_plus": 150},
+    "kanji_genesis": {"familiar_plus": 75, "kanji_bearing": 25},
+    "dojo":         {"familiar_plus": 50},    # + mic gate at runtime
+    "pimsleur":     {"familiar_plus": 100},
+    "eavesdropper": {"familiar_plus": 300},
+    "islands":      {"familiar_plus": 200},
+    "journal":      {"familiar_plus": 200},
+    "roleplay":     {"familiar_plus": 150},
+    "bidirectional": {"familiar_plus": 100},
+    "goldlist":     {"familiar_plus": 50},
+    "intensive_reading": {"familiar_plus": 200},
+    "karaoke":      {"familiar_plus": 150},
+    "extensive_listening": {"familiar_plus": 100},
+    "pitch":        {"familiar_plus": 50},    # + V-4 data gate
+    "daily_set":    {"familiar_plus": 30},
+    "atlas":        {},                       # always visible
+    "sentence_mining": {},                    # a verb, not a room
+}
+
+# ------------------------------------------------------------ chat register
+REGISTER_CLIMB_TURNS = 3          # consecutive comprehension turns to climb
+REVEAL_RATE_CLIMB = 0.15          # reveal rate under this = comprehension
+REVEAL_RATE_CONFUSED = 0.40       # over this = descend now
+NEW_ITEMS_PER_SENTENCE = 1        # the +1 budget
+MEMORY_EXTRACT_EVERY_TURNS = 10
+
+# ------------------------------------------------------------------- gates
+BLACK_BOOK_LEECH_FAILS = 3        # >=3 fails across >=3 days
+BLACK_BOOK_LEECH_DAYS = 3
+BLACK_BOOK_AUTO_SUGGESTIONS = 7   # suggestion list cap; manual adds uncapped
+LONG_ABSENCE_DAYS = 14
+
+# ------------------------------------------------------------------ server
+HOST = "127.0.0.1"
+PORT = int(os.getenv("WORDHORD_PORT", "8765"))
