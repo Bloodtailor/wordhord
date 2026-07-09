@@ -1,0 +1,126 @@
+"""Per-content-kind generators (build bible §engine/generators).
+All output is envelope-validated before shelving; the scheduler calls these
+in the background — no activity blocks on them except on-demand retellings."""
+from __future__ import annotations
+
+import json
+
+from app.core.db import session_scope
+from app.engine import envelope as eng_envelope
+from app.engine import prompts
+
+
+def _known_sample(lang: str, user: int = 1, n: int = 60) -> str:
+    from app.services import frontier
+    with session_scope() as s:
+        words = frontier.frontier(s, n, "known-only", lang, user)
+        if len(words) < 15:  # young learners: pad with the wing pool
+            from app.services import wing_pool
+            pool = wing_pool.game_words(s, lang, n, user, require_emoji=False)
+            names = {w.lemma for w in words}
+            return "・".join(list(names) + [p["lemma"] for p in pool
+                                            if p["lemma"] not in names][:n])
+    return "・".join(w.lemma for w in words) or "ごく基本的な単語のみ"
+
+
+def gen_drill_batch(lang: str, user: int = 1, n: int = 10) -> int:
+    """Generate n drill items → envelopes → pool (kind=drill_item).
+    Targets: words nearing their mastery gate + ~2 easy-band words
+    (Stranger's honest-calibration sampling). Returns items stored."""
+    from app.services import content_pool, frontier, providers
+    with session_scope() as s:
+        due = frontier.frontier(s, max(3, n - 2), "due", lang, user)
+        easy = frontier.frontier(s, 2, "known-only", lang, user)
+    targets = [w.lemma for w in due] + [w.lemma for w in easy]
+    if not targets:
+        return 0
+    raw = providers.deepseek_chat(
+        [{"role": "user", "content": prompts.load(
+            lang, "generate_drills", KNOWN_SAMPLE=_known_sample(lang, user),
+            TARGETS="・".join(targets[:n]), N=min(n, len(targets)))}],
+        json_mode=True, temperature=0.7, max_tokens=6000)["text"]
+    try:
+        items = eng_envelope.parse_llm_json(raw).get("items", [])
+    except (json.JSONDecodeError, ValueError):
+        return 0
+    if not items:
+        return 0
+    from app.engine import twopass
+    envs = twopass.annotate_batch([it["sentence"] for it in items], lang)
+    stored = 0
+    with session_scope() as s:
+        for it, env in zip(items, envs):
+            if env is None:
+                continue
+            env.setdefault("meta", {})["drill"] = {
+                "target": it.get("target", ""),
+                "target_lemma": it.get("target_lemma", ""),
+                "words": it.get("words", []),
+                "stranger_sentence": it.get("stranger_sentence", ""),
+                "stranger_word": it.get("stranger_word", ""),
+                "gloss_en": it.get("gloss_en", ""),
+            }
+            content_pool.store(s, env, "drill_item", lang, verified=True)
+            stored += 1
+    return stored
+
+
+def gen_reader_chapter(lang: str, user: int = 1, *, retelling_of: str = "",
+                       work_title: str = "", topic: str = "",
+                       intensive: bool = False, chapter: int = 1) -> int | None:
+    """One chapter → pool (kind=reader). Returns content id or None.
+    Retellings stamp retelling_of so a work's versions group."""
+    from app.services import content_pool, providers
+    if retelling_of:
+        task = (f"Chapter {chapter} of a faithful retelling of the famous work "
+                f"「{work_title}」 (traditional/public-domain), told in the "
+                f"story's own spirit at the learner's level.")
+    else:
+        task = (f"Chapter {chapter} of an original story"
+                + (f" about: {topic}" if topic else " grounded in everyday life")
+                + ". Warm, concrete, with real narrative pull.")
+    density = ("This is INTENSIVE mode: allow roughly TWO new items per "
+               "sentence — the reader chose the harder path." if intensive else "")
+    prompt = prompts.load(lang, "generate_reader", TASK_DESC=task,
+                          KNOWN_SAMPLE=_known_sample(lang, user),
+                          DENSITY_NOTE=density)
+
+    def call(feedback):
+        m = [{"role": "user", "content": prompt}]
+        if feedback:
+            m.append({"role": "user", "content": feedback})
+        return providers.deepseek_chat(m, json_mode=True, temperature=0.9,
+                                       max_tokens=6000)["text"]
+
+    try:
+        env, _ = eng_envelope.generate_validated(call, language=lang)
+    except eng_envelope.EnvelopeError:
+        return None
+    title = env.pop("title", work_title or topic or "無題")
+    has_next = bool(env.pop("has_next", False))
+    with session_scope() as s:
+        from app.engine import identity
+        identity.resolve_envelope(s, env, lang)
+        known_ids = _known_ids(s, user, lang)
+        rate = eng_envelope.known_rate(
+            env, lambda t: t.get("lexeme_id") in known_ids)
+        env.setdefault("meta", {})["difficulty_realized"] = {
+            "known_rate": round(rate, 3), "intensive": intensive}
+        env["meta"]["reader"] = {"title": title, "chapter": chapter,
+                                 "has_next": has_next}
+        row = content_pool.store(s, env, "reader", lang,
+                                 topics=[topic] if topic else [],
+                                 retelling_of=retelling_of, verified=True)
+        return row.id
+
+
+def _known_ids(s, user: int, lang: str) -> set[int]:
+    from sqlalchemy import select
+    from app.core import estimator
+    from app.core.models import KnowledgeState
+    return set(s.execute(select(KnowledgeState.item_id).where(
+        KnowledgeState.user == user, KnowledgeState.language == lang,
+        KnowledgeState.item_type == "lexeme",
+        KnowledgeState.channel == estimator.OVERALL,
+        KnowledgeState.status.in_(("learning", "familiar", "mastered")),
+    )).scalars())

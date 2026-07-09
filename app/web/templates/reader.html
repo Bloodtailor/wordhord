@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block title %}Reader — Wordhord{% endblock %}
+{% block content %}
+<h2>{{ '📕 Intensive Reading' if intensive else '📖 The Reader' }}</h2>
+{% if intensive %}<p class="dim small">+2 density — the harder path, by choice.</p>{% endif %}
+<div id="shelf-view">
+  <div id="genres"></div>
+  <div class="card">
+    <h3>New story about…</h3>
+    <input type="text" id="topic" placeholder="anything — your dog, chess, a rainy day…">
+    <button class="btn" id="make-original">write it</button>
+    <span id="gen-status" class="dim small"></span>
+  </div>
+  <div class="card" id="my-shelf"></div>
+</div>
+<div id="read-view" hidden>
+  <div class="topbar">
+    <button class="btn small" id="back-shelf">← shelf</button>
+    <h3 id="read-title" style="margin:0"></h3>
+    <span style="margin-left:auto"></span>
+    <button class="btn small" id="drop-book">drop this book</button>
+  </div>
+  <div class="card">
+    <div id="page-text" class="ws-text"></div>
+    <div class="ws-acts" style="margin-top:14px">
+      <button class="btn small" id="hear-page">🔊</button>
+      <span class="dim small" id="page-info"></span>
+      <span style="margin-left:auto"></span>
+      <button class="btn small" id="prev-page">←</button>
+      <button class="btn small" id="next-page">→</button>
+    </div>
+  </div>
+  <div class="card" id="chapter-end" hidden></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  const INTENSIVE = {{ 'true' if intensive else 'false' }};
+  const h = (t, c, x) => { const e = document.createElement(t);
+    if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+  const PAGE_TOKENS = 60;
+  let env = null, pages = [], page = 0, contentId = null, lookups = 0;
+
+  async function shelf() {
+    document.getElementById('read-view').hidden = true;
+    document.getElementById('shelf-view').hidden = false;
+    const d = await WS.api(`/api/reader/shelf?lang=${LANG}`);
+    const gbox = document.getElementById('genres');
+    gbox.innerHTML = '';
+    (d.genres || []).forEach(g => {
+      const card = h('div', 'card');
+      card.append(h('h3', '', `${g.name}（${g.name_en}）`));
+      g.works.forEach(w => {
+        const row = h('div', '', '');
+        row.style.margin = '8px 0';
+        row.append(h('b', '', w.title));
+        row.append(h('span', 'dim small', `（${w.reading}） ${w.hook} `));
+        (w.versions || []).forEach(v => {
+          const open = h('button', 'btn small', `read (${v.created})`);
+          open.onclick = () => read(v.content_id);
+          row.append(open);
+        });
+        const make = h('button', 'btn small',
+          (w.versions || []).length ? 'retell again' : 'write my version');
+        make.onclick = () => retell(w, make);
+        row.append(make);
+        card.append(row);
+      });
+      gbox.append(card);
+    });
+    const mine = document.getElementById('my-shelf');
+    mine.innerHTML = '';
+    mine.append(h('h3', '', 'Originals & weaver tales'));
+    (d.originals || []).forEach(o => {
+      const b = h('button', 'btn small', `${o.title}（${o.created}）`);
+      b.onclick = () => read(o.content_id);
+      mine.append(b, h('span', '', ' '));
+    });
+    (d.weaver_stories || []).forEach(w => {
+      const b = h('button', 'btn small', '🧶 ' + w.title);
+      b.onclick = () => read(w.content_id);
+      mine.append(b, h('span', '', ' '));
+    });
+    if (!(d.originals || []).length && !(d.weaver_stories || []).length)
+      mine.append(h('div', 'dim small', 'nothing yet — commission one above'));
+  }
+
+  async function retell(work, btn) {
+    btn.disabled = true;
+    btn.textContent = 'writing… (~1 min)';
+    const job = await WS.api('/api/reader/retell', {work_id: work.id,
+      title: work.title, original: !!work.original, lang: LANG});
+    poll(job.job, btn);
+  }
+  document.getElementById('make-original').onclick = async (e) => {
+    const topic = document.getElementById('topic').value.trim();
+    e.target.disabled = true;
+    document.getElementById('gen-status').textContent = 'writing… (~1 min)';
+    const job = await WS.api('/api/reader/retell', {original: true,
+      topic, lang: LANG});
+    poll(job.job, e.target);
+  };
+  async function poll(key, btn) {
+    for (let i = 0; i < 60; i++) {
+      await new Promise(r => setTimeout(r, 3000));
+      const st = await WS.api(`/api/reader/job?key=${encodeURIComponent(key)}`);
+      if (st.status === 'done') { read(st.content_id); btn.disabled = false; return; }
+      if (st.status === 'failed') {
+        btn.disabled = false; btn.textContent = 'try again';
+        document.getElementById('gen-status').textContent =
+          'that one did not come together — try again';
+        return;
+      }
+    }
+  }
+
+  async function read(cid) {
+    contentId = cid; lookups = 0;
+    const d = await WS.api(`/api/reader/read/${cid}?lang=${LANG}`);
+    if (d.error) return;
+    env = d.envelope;
+    document.getElementById('read-title').textContent = d.title || '';
+    // paginate tokens
+    pages = [];
+    const toks = env.tokens || [];
+    for (let i = 0; i < toks.length; i += PAGE_TOKENS)
+      pages.push(toks.slice(i, i + PAGE_TOKENS));
+    page = Math.min(d.position || 0, pages.length - 1);
+    document.getElementById('shelf-view').hidden = true;
+    document.getElementById('read-view').hidden = false;
+    document.getElementById('chapter-end').hidden = true;
+    showPage();
+  }
+
+  function showPage() {
+    const box = document.getElementById('page-text');
+    WS.renderEnvelope(box, {tokens: pages[page]},
+      {lang: LANG, activity: INTENSIVE ? 'intensive_reading' : 'reader',
+       contextRef: `content:${contentId}`,
+       onQueue: () => {}});
+    box.addEventListener('click', () => lookups++, {capture: true});
+    document.getElementById('page-info').textContent =
+      `page ${page + 1} / ${pages.length}`;
+    WS.api('/api/reader/page_turn', {content_id: contentId, page, lang: LANG,
+      lexeme_ids: pages[page].filter(t => t.lexeme_id && !t.function_word)
+        .map(t => t.lexeme_id)});
+  }
+  document.getElementById('next-page').onclick = () => {
+    if (page < pages.length - 1) { page++; showPage(); }
+    else chapterEnd();
+  };
+  document.getElementById('prev-page').onclick = () => {
+    if (page > 0) { page--; showPage(); }
+  };
+  document.getElementById('hear-page').onclick = () => {
+    const text = pages[page].map(t => t.surface + (t.joiner || '')).join('');
+    WS.playAudio(text.slice(0, 400), LANG);
+  };
+  function chapterEnd() {
+    const endBox = document.getElementById('chapter-end');
+    endBox.hidden = false;
+    endBox.innerHTML = '';
+    endBox.append(h('h3', '', 'chapter end'));
+    const note = lookups <= 8
+      ? `${lookups} lookups — right in the sweet spot`
+      : 'this one ran hot — the next story will sit easier';
+    endBox.append(h('div', 'dim', note));
+    const back = h('button', 'btn primary', '← the shelf');
+    back.onclick = shelf;
+    endBox.append(back);
+  }
+  document.getElementById('back-shelf').onclick = shelf;
+  document.getElementById('drop-book').onclick = async () => {
+    const d = await WS.api('/api/reader/drop', {content_id: contentId});
+    alert(d.message);
+    shelf();
+  };
+  shelf();
+})();
+</script>
+{% endblock %}

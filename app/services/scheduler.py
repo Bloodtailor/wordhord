@@ -1,0 +1,83 @@
+"""PRE-GENERATION scheduler — the feel-critical subsystem (build bible).
+
+Runs at session close + idle: for each unlocked consuming activity, tops up
+its buffer within spend.guard. Priority: cheapest-per-minute-of-use first.
+Everything it makes is envelope-validated before shelving. No activity ever
+blocks on generation except Chat (streamed) and on-demand retellings.
+"""
+from __future__ import annotations
+
+import threading
+import time
+
+from app.core.db import session_scope
+from app.services import content_pool, spend
+
+_lock = threading.Lock()
+_running = False
+
+BUFFERS = [
+    # (kind, target_count, generator) — cheapest-per-minute first
+    ("drill_item", 20, "drills"),      # 2 sessions ahead
+    ("reader", 2, "reader"),           # 2 original stories shelved
+    ("eavesdrop", 1, "eavesdrop"),     # stage 9 wires the generator
+    ("episode", 0, "episode"),         # stage 8: only when >= 15 due
+]
+
+
+def ensure(kind: str, lang: str, count: int) -> int:
+    """Top up one buffer to `count`. Returns how many were added."""
+    with session_scope() as s:
+        have = content_pool.buffer_count(s, kind, lang)
+    if have >= count:
+        return 0
+    if spend.guard(0.01) != spend.ALLOWED:
+        return 0
+    from app.engine import generators
+    added = 0
+    if kind == "drill_item":
+        added = generators.gen_drill_batch(lang, n=min(10, count - have))
+    elif kind == "reader":
+        for _ in range(count - have):
+            if generators.gen_reader_chapter(lang, topic="") is not None:
+                added += 1
+    elif kind == "eavesdrop":
+        try:
+            from app.engine.generators import eavesdrop as gen_e
+            added = gen_e.generate(lang, n=count - have)
+        except (ImportError, AttributeError):
+            pass
+    return added
+
+
+def top_up(lang: str = "ja"):
+    """One pass over all buffers (idempotent, budget-aware, non-reentrant)."""
+    global _running
+    with _lock:
+        if _running:
+            return
+        _running = True
+    try:
+        for kind, target, _gen in BUFFERS:
+            if target <= 0:
+                continue
+            try:
+                ensure(kind, lang, target)
+            except Exception:
+                continue  # a failed buffer never takes the loop down
+    finally:
+        _running = False
+
+
+def kick_async(lang: str = "ja"):
+    threading.Thread(target=top_up, args=(lang,), daemon=True).start()
+
+
+def start_idle_loop(lang: str = "ja", interval_s: int = 600):
+    """Background top-up every `interval_s` while the app runs."""
+    def loop():
+        time.sleep(90)  # let first-run flows finish before spending
+        while True:
+            top_up(lang)
+            time.sleep(interval_s)
+    threading.Thread(target=loop, daemon=True).start()

@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}The Black Book — Wordhord{% endblock %}
+{% block content %}
+<h2>📓 The Black Book</h2>
+<p class="dim small">Your own list of nemesis words — self-managed, reviewed however you like. Conquered words are struck through and kept forever.</p>
+<div class="card" id="suggestions" hidden></div>
+<div class="card" id="entries"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  const h = (t, c, x) => { const e = document.createElement(t);
+    if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+
+  async function load() {
+    const d = await WS.api(`/api/blackbook/list?lang=${LANG}`);
+    const sug = document.getElementById('suggestions');
+    sug.innerHTML = ''; sug.hidden = !(d.suggestions || []).length;
+    if (!sug.hidden) {
+      sug.append(h('h3', '', 'Suggestions'));
+      d.suggestions.forEach(sg => {
+        const row = h('div', '', '');
+        row.append(h('span', '', `${sg.lemma}（${sg.reading}）has slipped past you ${sg.fails} times. `));
+        const add = h('button', 'btn small', 'Add');
+        add.onclick = async () => { await WS.api('/api/blackbook/add',
+          {lexeme_id: sg.lexeme_id, lang: LANG}); load(); };
+        const skip = h('button', 'btn small', 'Not this one');
+        skip.onclick = () => row.remove();
+        row.append(add, skip);
+        sug.append(row);
+      });
+    }
+    const box = document.getElementById('entries');
+    box.innerHTML = '';
+    if (!(d.entries || []).length) {
+      box.append(h('div', 'dim', 'Empty — and that\'s fine. Words earn their way in by being stubborn.'));
+      return;
+    }
+    d.entries.forEach(e => {
+      const row = h('div', '', '');
+      row.style.cssText = 'display:flex;gap:12px;align-items:baseline;margin:10px 0';
+      const word = h('span', '', `${e.lemma}（${e.reading}）`);
+      word.style.fontSize = '22px';
+      if (e.struck) word.style.textDecoration = 'line-through';
+      word.style.cursor = 'pointer';
+      word.onclick = () => WS.playAudio(e.lemma, LANG);
+      row.append(word, h('span', 'dim small', e.gloss));
+      const note = h('input', '', '');
+      note.type = 'text'; note.placeholder = 'your note…'; note.value = e.note || '';
+      note.onchange = () => WS.api('/api/blackbook/note', {id: e.id, note: note.value});
+      row.append(note);
+      if (!e.struck) {
+        const strike = h('button', 'btn small', 'conquered ⚔');
+        strike.onclick = async () => {
+          await WS.api('/api/blackbook/strike', {id: e.id});
+          load();
+        };
+        row.append(strike);
+      } else {
+        row.append(h('span', 'small dim', 'kept forever'));
+      }
+      box.append(row);
+    });
+  }
+  load();
+})();
+</script>
+{% endblock %}

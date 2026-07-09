@@ -123,9 +123,13 @@ def get_state(s: OrmSession, key: str, default=None):
 
 
 def set_state(s: OrmSession, key: str, value):
+    from sqlalchemy.orm.attributes import flag_modified
     from app.core.models import AppState
     row = s.get(AppState, key)
     if row:
+        # value may be the same (mutated) object we handed out — SQLAlchemy's
+        # equality check would skip the UPDATE; force it.
         row.value = value
+        flag_modified(row, "value")
     else:
         s.add(AppState(key=key, value=value))

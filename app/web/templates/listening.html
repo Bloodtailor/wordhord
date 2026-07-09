@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Listening — Wordhord{% endblock %}
+{% block content %}
+<h2>🎧 Extensive Listening</h2>
+<div class="card" id="episodes"></div>
+<div class="card" id="player" hidden>
+  <h3 id="ep-title"></h3>
+  <div class="ws-acts">
+    <button class="btn" id="ep-play">▶</button>
+    <span class="dim small">speed:</span>
+    <button class="btn small" data-speed="0.8">0.8</button>
+    <button class="btn small primary" data-speed="1.0">1.0</button>
+    <button class="btn small" data-speed="1.2">1.2</button>
+  </div>
+  <div id="ep-after" hidden style="margin-top:14px"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  const h = (t, c, x) => { const e = document.createElement(t);
+    if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+  let audio = null, speed = 1.0, current = null;
+
+  async function list() {
+    const d = await WS.api(`/api/listening/queue?lang=${LANG}`);
+    const box = document.getElementById('episodes');
+    box.innerHTML = '';
+    box.append(h('h3', '', 'episodes'));
+    (d.episodes || []).forEach(ep => {
+      const b = h('button', 'btn small', `${ep.kind === 'eavesdrop' ? '🎭' : '📖'} ${ep.title}`);
+      b.style.margin = '4px';
+      b.onclick = () => open(ep);
+      box.append(b);
+    });
+    if (!(d.episodes || []).length)
+      box.append(h('div', 'dim small', 'nothing to hear yet — stories become episodes'));
+  }
+
+  function open(ep) {
+    current = ep;
+    document.getElementById('player').hidden = false;
+    document.getElementById('ep-title').textContent = ep.title;
+    document.getElementById('ep-after').hidden = true;
+    document.getElementById('ep-play').onclick = () => {
+      if (audio) audio.pause();
+      audio = new Audio(`/api/words/audio?text=${encodeURIComponent(ep.text.slice(0, 480))}&lang=${LANG}`);
+      audio.playbackRate = speed;
+      audio.play();
+      audio.onended = finished;
+    };
+  }
+  document.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => {
+    speed = parseFloat(b.dataset.speed);
+    document.querySelectorAll('[data-speed]').forEach(x => x.classList.remove('primary'));
+    b.classList.add('primary');
+    if (audio) audio.playbackRate = speed;
+  });
+
+  async function finished() {
+    const after = document.getElementById('ep-after');
+    after.hidden = false;
+    after.innerHTML = '';
+    after.append(h('div', 'dim small', 'one question? (optional — skipping is fine)'));
+    const ask = h('button', 'btn small', 'sure');
+    const skip = h('button', 'btn small', 'skip');
+    skip.onclick = () => { WS.api('/api/listening/finished',
+      {content_id: current.content_id, understood: null, lang: LANG});
+      after.innerHTML = 'kept. next one when you like.'; };
+    ask.onclick = async () => {
+      const q = await WS.api(`/api/listening/question/${current.content_id}?lang=${LANG}`);
+      after.innerHTML = '';
+      if (q.error) { skip.onclick(); return; }
+      after.append(h('div', '', q.q)).style.fontSize = '19px';
+      (q.options || []).forEach((opt, idx) => {
+        const b = h('button', 'btn small', opt);
+        b.style.margin = '4px';
+        b.onclick = () => {
+          const ok = idx === q.answer;
+          b.style.borderColor = ok ? 'var(--accent2)' : 'var(--danger)';
+          WS.api('/api/listening/finished',
+            {content_id: current.content_id, understood: ok, lang: LANG});
+        };
+        after.append(b);
+      });
+    };
+    const row = h('div', 'ws-acts');
+    row.append(ask, skip);
+    after.append(row);
+  }
+  list();
+})();
+</script>
+{% endblock %}

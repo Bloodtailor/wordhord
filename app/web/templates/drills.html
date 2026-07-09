@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block title %}Drills — Wordhord{% endblock %}
+{% block content %}
+<div class="topbar">
+  {% for d, label in [('cloze','🧩 Cloze'), ('reorder','🔤 Reorder'), ('stranger','🔍 Stranger'), ('dictation','✍️ Dictation')] %}
+  <a class="btn small {{ 'primary' if d == drill }}" href="/drills/{{ d }}">{{ label }}</a>
+  {% endfor %}
+</div>
+{% if drill == 'dictation' %}<p class="dim small">dictation is hard mode — misses are normal</p>{% endif %}
+<div class="card" id="drill-panel" data-kind="{{ drill }}" style="min-height:300px"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  const KIND = document.getElementById('drill-panel').dataset.kind;
+  const panel = document.getElementById('drill-panel');
+  const h = (t, c, x) => { const e = document.createElement(t);
+    if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+  let items = [], i = 0, right = 0;
+
+  async function init() {
+    panel.textContent = 'fetching your batch…';
+    const d = await WS.api(`/api/drills/batch?kind=${KIND}&lang=${LANG}`);
+    items = d.items || [];
+    if (!items.length) { panel.textContent = d.note || 'nothing shelved yet'; return; }
+    i = 0; right = 0;
+    show();
+  }
+
+  function done() {
+    panel.innerHTML = '';
+    panel.append(h('h3', '', `${right} of ${items.length} — every one moved a word.`));
+    const again = h('button', 'btn primary', 'another round');
+    again.onclick = init;
+    panel.append(again);
+  }
+
+  const submit = (item, correct, extra) => WS.api('/api/drills/answer',
+    Object.assign({kind: KIND, lang: LANG, correct,
+      target_lexeme_id: item.target_lexeme_id, content_id: item.content_id,
+      target: item.target}, extra || {}));
+
+  function show() {
+    if (i >= items.length) { done(); return; }
+    const item = items[i];
+    panel.innerHTML = '';
+    panel.append(h('div', 'dim small', `${i + 1} / ${items.length}`));
+
+    if (KIND === 'cloze') {
+      panel.append(h('div', '', item.blanked)).style.cssText = 'font-size:24px;margin:16px 0';
+      const input = h('input'); input.type = 'text'; input.placeholder = 'type the missing word…';
+      input.style.fontSize = '20px';
+      const go = h('button', 'btn primary', '→');
+      go.onclick = async () => {
+        const res = await submit(item, false, {typed: input.value});
+        reveal(res.correct, item.sentence);
+      };
+      input.onkeydown = (e) => { if (e.key === 'Enter') go.click(); };
+      const row = h('div', 'ws-acts'); row.append(input, go);
+      panel.append(row);
+      const pickRow = h('div', 'ws-acts');
+      pickRow.append(h('span', 'dim small', 'or pick: '));
+      (item.choices || []).forEach(c => {
+        const b = h('button', 'btn', c);
+        b.onclick = async () => {
+          const ok = c === item.target;
+          await submit(item, ok, {});
+          reveal(ok, item.sentence);
+        };
+        pickRow.append(b);
+      });
+      panel.append(pickRow);
+      input.focus();
+    }
+
+    else if (KIND === 'reorder') {
+      panel.append(h('div', 'dim small', item.gloss));
+      const built = h('div', '', '');
+      built.style.cssText = 'font-size:22px;min-height:34px;margin:12px 0;border-bottom:1px solid #3a3a4a';
+      panel.append(built);
+      const tiles = h('div', 'ws-acts');
+      let idx = 0;
+      (item.scrambled || []).forEach(w => {
+        const b = h('button', 'btn', w);
+        b.onclick = () => {
+          if (w === item.words[idx]) {
+            built.textContent += w; b.disabled = true; b.style.opacity = .3; idx++;
+            if (idx === item.words.length) {
+              submit(item, true, {});
+              WS.playAudio(item.sentence, LANG);
+              setTimeout(() => { right++; i++; show(); }, 1100);
+            }
+          } else {
+            b.style.borderColor = 'var(--danger)';
+            setTimeout(() => b.style.borderColor = '', 300);
+            if (idx === 0) submit(item, false, {});
+          }
+        };
+        tiles.append(b);
+      });
+      panel.append(tiles);
+    }
+
+    else if (KIND === 'stranger') {
+      panel.append(h('div', 'dim small', 'one word does not belong — tap it'));
+      const row = h('div', '', '');
+      row.style.cssText = 'font-size:24px;margin:16px 0;line-height:2';
+      (item.stranger_words || []).forEach(w => {
+        const sp = h('span', 'ws-tok', w);
+        sp.onclick = async () => {
+          const ok = w === item.stranger;
+          sp.style.background = ok ? 'rgba(127,180,127,.3)' : 'rgba(201,111,111,.3)';
+          await submit(item, ok, {});
+          if (ok) {
+            panel.append(h('div', 'dim', `「${item.stranger}」 — it wandered in from another sentence.`));
+            right++;
+            setTimeout(() => { i++; show(); }, 1300);
+          }
+        };
+        row.append(sp);
+      });
+      panel.append(row);
+    }
+
+    else if (KIND === 'dictation') {
+      let plays = 0;
+      const play = (slow) => { plays++;
+        WS.playAudio(item.sentence, LANG); };
+      panel.append(h('div', 'dim small', '2 replays + 1 slow — type what you hear'));
+      const btns = h('div', 'ws-acts');
+      const p1 = h('button', 'btn', '🔊 play');
+      p1.onclick = () => { if (plays < 3) play(false); if (plays >= 3) p1.disabled = true; };
+      btns.append(p1);
+      panel.append(btns);
+      const input = h('input'); input.type = 'text'; input.style.cssText = 'width:100%;font-size:20px;margin:10px 0';
+      panel.append(input);
+      const go = h('button', 'btn primary', 'check');
+      go.onclick = async () => {
+        const res = await WS.api('/api/drills/dictation_check',
+          {typed: input.value, words: item.words});
+        await submit(item, res.exact, {});
+        panel.append(h('div', '', ''));
+        const diff = h('div', '', '');
+        diff.style.cssText = 'font-size:22px;margin:8px 0';
+        res.diff.forEach(d => {
+          const sp = h('span', '', d.word + ' ');
+          sp.style.color = d.hit ? 'var(--accent2)' : 'var(--danger)';
+          diff.append(sp);
+        });
+        panel.append(diff);
+        panel.append(h('div', 'dim small', `${res.matched}/${res.total} words caught`));
+        if (res.exact) right++;
+        const next = h('button', 'btn', 'next →');
+        next.onclick = () => { i++; show(); };
+        panel.append(next);
+        go.disabled = true;
+      };
+      input.onkeydown = (e) => { if (e.key === 'Enter') go.click(); };
+      panel.append(go);
+      play(false);
+      input.focus();
+    }
+
+    function reveal(ok, sentence) {
+      if (ok) right++;
+      panel.append(h('div', ok ? '' : 'dim', (ok ? '✓ ' : '— ') + sentence))
+        .style.cssText = 'font-size:20px;margin:12px 0;color:' + (ok ? 'var(--accent2)' : 'var(--ink-dim)');
+      WS.playAudio(sentence, LANG);
+      setTimeout(() => { i++; show(); }, 1500);
+    }
+  }
+  init();
+})();
+</script>
+{% endblock %}

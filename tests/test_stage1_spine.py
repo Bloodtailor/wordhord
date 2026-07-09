@@ -304,6 +304,28 @@ def test_status_ladder_and_familiar_count(db_session, stub_arbiter):
     assert p_known(ch.alpha, ch.beta) > 0.85
 
 
+def test_pool_store_persists_resolution(db_session, stub_arbiter):
+    """Regression: JSON column reassignment with in-place-mutated content
+    must still UPDATE (flag_modified) — resolved ids must survive commit."""
+    from app.services import content_pool
+    from app.core.models import Content
+    s = db_session
+    env = {"text": "犬が走る。", "tokens": [
+        {"surface": "犬", "reading": "いぬ", "lemma": "犬", "lemma_reading": "いぬ",
+         "pos": "noun", "gloss_en": "dog"},
+        {"surface": "が", "reading": "が", "lemma": "が", "lemma_reading": "が",
+         "pos": "particle", "gloss_en": "subj", "function_word": True},
+        {"surface": "走る", "reading": "はしる", "lemma": "走る",
+         "lemma_reading": "はしる", "pos": "verb", "gloss_en": "run"},
+        {"surface": "。", "pos": "punct", "gloss_en": ""}], "meta": {}}
+    row = content_pool.store(s, env, "test_kind", "ja", arbiter=stub_arbiter)
+    s.commit()
+    s.expire_all()
+    fresh = s.get(Content, row.id)
+    assert fresh.envelope["tokens"][0]["lexeme_id"] is not None
+    assert fresh.envelope["tokens"][2]["lexeme_id"] is not None
+
+
 def test_explain_trail(db_session, stub_arbiter):
     s = db_session
     tok = {"surface": "鳥", "reading": "とり", "lemma": "鳥",

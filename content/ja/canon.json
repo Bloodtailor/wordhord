@@ -1,0 +1,58 @@
+{
+  "language": "ja",
+  "note": "Seed-curated Canon Shelf — famous-first; named works are traditional/public-domain only (author †+70). Contemporary genres get originals in the genre's spirit, never retellings of copyrighted plots.",
+  "genres": [
+    {
+      "id": "mukashibanashi", "name": "昔話", "name_en": "Folk tales",
+      "works": [
+        {"id": "urashima", "title": "浦島太郎", "reading": "うらしまたろう", "hook": "A fisherman saves a turtle and visits a palace beneath the sea — but time is not what it seems."},
+        {"id": "momotaro", "title": "桃太郎", "reading": "ももたろう", "hook": "A boy born from a peach sets out with three companions to face the oni."},
+        {"id": "kaguya", "title": "かぐや姫", "reading": "かぐやひめ", "hook": "A princess found inside bamboo, and the moon that wants her back."},
+        {"id": "tsuru", "title": "鶴の恩返し", "reading": "つるのおんがえし", "hook": "A rescued crane repays a debt — as long as no one looks."},
+        {"id": "hanasaka", "title": "花咲かじいさん", "reading": "はなさかじいさん", "hook": "A kind old man, a greedy neighbor, and ash that makes dead trees bloom."},
+        {"id": "issunboshi", "title": "一寸法師", "reading": "いっすんぼうし", "hook": "A hero one inch tall sails a soup bowl to the capital."},
+        {"id": "kachikachi", "title": "かちかち山", "reading": "かちかちやま", "hook": "A rabbit's long revenge on a wicked tanuki."},
+        {"id": "shitakiri", "title": "舌切り雀", "reading": "したきりすずめ", "hook": "A sparrow, a pair of scissors, and two very different baskets."}
+      ]
+    },
+    {
+      "id": "rakugo", "name": "落語", "name_en": "Rakugo stories",
+      "works": [
+        {"id": "tokisoba", "title": "時そば", "reading": "ときそば", "hook": "A trick with counting coins at a soba stand — watched by the wrong student."},
+        {"id": "manju", "title": "まんじゅうこわい", "reading": "まんじゅうこわい", "hook": "A man claims to be terrified of sweet buns. His friends test him."},
+        {"id": "meguro", "title": "目黒のさんま", "reading": "めぐろのさんま", "hook": "A lord tastes street-grilled fish once — and never recovers."}
+      ]
+    },
+    {
+      "id": "kindai", "name": "近代文学", "name_en": "Classic literature",
+      "works": [
+        {"id": "wagahai", "title": "吾輩は猫である", "reading": "わがはいはねこである", "hook": "Sōseki: a nameless cat observes the humans, unimpressed."},
+        {"id": "rashomon", "title": "羅生門", "reading": "らしょうもん", "hook": "Akutagawa: a ruined gate, a desperate servant, one choice."},
+        {"id": "melos", "title": "走れメロス", "reading": "はしれメロス", "hook": "Dazai: a man runs to keep a promise, against everything."},
+        {"id": "chumon", "title": "注文の多い料理店", "reading": "ちゅうもんのおおいりょうりてん", "hook": "Miyazawa: a restaurant with many orders — for whom, exactly?"},
+        {"id": "kumo", "title": "蜘蛛の糸", "reading": "くものいと", "hook": "Akutagawa: one thin thread of spider silk hangs down into hell."}
+      ]
+    },
+    {
+      "id": "mystery", "name": "ミステリー", "name_en": "Mystery",
+      "original_spirit": true,
+      "works": [
+        {"id": "mys_original_1", "title": "新作ミステリー", "reading": "しんさくミステリー", "hook": "A new cozy mystery, written for you in the genre's spirit.", "original": true}
+      ]
+    },
+    {
+      "id": "nichijo", "name": "日常", "name_en": "Slice of life",
+      "original_spirit": true,
+      "works": [
+        {"id": "sol_original_1", "title": "新作日常もの", "reading": "しんさくにちじょうもの", "hook": "Small days, noticed properly. An original.", "original": true}
+      ]
+    },
+    {
+      "id": "kaidan", "name": "怪談", "name_en": "Ghost stories",
+      "works": [
+        {"id": "yuki", "title": "雪女", "reading": "ゆきおんな", "hook": "A woman in the snowstorm, and a promise never to tell."},
+        {"id": "mimi", "title": "耳なし芳一", "reading": "みみなしほういち", "hook": "A blind musician plays for an audience he must never see."}
+      ]
+    }
+  ]
+}

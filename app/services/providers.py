@@ -163,6 +163,33 @@ def elevenlabs_tts(text: str, voice_id: str, *, model: str | None = None,
     return r.content
 
 
+def elevenlabs_tts_timestamps(text: str, voice_id: str, *,
+                              model: str | None = None,
+                              timeout: float = 120.0) -> dict:
+    """TTS with character-level alignment (karaoke word-sync). Returns
+    {audio_b64, chars, starts, ends} or raises."""
+    if not config.ELEVENLABS_API_KEY:
+        raise ProviderError("elevenlabs", "no API key configured")
+    state = spend.guard(spend.tts_cost(len(text)), kind="audio")
+    if state in (spend.HALTED, spend.DEGRADED):
+        raise SpendHalted("audio degraded: cache-only")
+    r = httpx.post(
+        f"{config.ELEVENLABS_BASE}/text-to-speech/{voice_id}/with-timestamps",
+        headers={"xi-api-key": config.ELEVENLABS_API_KEY},
+        json={"text": text, "model_id": model or config.ELEVENLABS_MODEL},
+        timeout=timeout)
+    if r.status_code != 200:
+        raise ProviderError("elevenlabs", f"HTTP {r.status_code}: {r.text[:200]}",
+                            r.status_code)
+    spend.record("elevenlabs", spend.tts_cost(len(text)))
+    data = r.json()
+    align = data.get("alignment") or {}
+    return {"audio_b64": data.get("audio_base64", ""),
+            "chars": align.get("characters", []),
+            "starts": align.get("character_start_times_seconds", []),
+            "ends": align.get("character_end_times_seconds", [])}
+
+
 def elevenlabs_voices() -> list[dict]:
     if not config.ELEVENLABS_API_KEY:
         raise ProviderError("elevenlabs", "no API key configured")

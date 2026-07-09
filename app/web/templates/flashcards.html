@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Flashcards — Wordhord{% endblock %}
+{% block content %}
+<h2>⚡ Flashcards</h2>
+<div class="card" id="make-panel" hidden></div>
+<div class="card" id="review-panel" style="text-align:center;min-height:260px"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  const h = (t, c, x) => { const e = document.createElement(t);
+    if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+  const makeP = document.getElementById('make-panel');
+  const revP = document.getElementById('review-panel');
+
+  async function init() {
+    const pend = await WS.api(`/api/cards/pending?lang=${LANG}`);
+    if ((pend.pending || []).length) {
+      makeP.hidden = false;
+      makeP.innerHTML = '';
+      makeP.append(h('h3', '', `${pend.pending.length} new cards ready to make`));
+      const list = h('div', 'small dim',
+        pend.pending.map(p => `${p.lemma}（${p.intent}）`).join(' · '));
+      makeP.append(list);
+      const btn = h('button', 'btn primary', 'Make them');
+      btn.onclick = async () => {
+        await WS.api('/api/cards/make', {lang: LANG});
+        makeP.hidden = true;
+        review();
+      };
+      makeP.append(btn);
+    }
+    review();
+  }
+
+  async function review() {
+    const d = await WS.api(`/api/cards/due?lang=${LANG}`);
+    const cards = d.due || [];
+    let i = 0;
+    function show() {
+      revP.innerHTML = '';
+      if (i >= cards.length) {
+        revP.append(h('h3', '', cards.length
+          ? 'Done — the scheduler knows when they return.'
+          : 'No cards due. Cards are born in conversation — tap “learn this” on any word.'));
+        return;
+      }
+      const c = cards[i];
+      revP.append(h('div', 'dim small', `${i + 1} of ${cards.length}`));
+      const front = h('div', '', c.front);
+      front.style.cssText = 'font-size:42px;margin:26px 0;cursor:pointer';
+      front.onclick = () => WS.playAudio(c.front, LANG);
+      revP.append(front);
+      const flip = h('button', 'btn primary', 'flip');
+      flip.onclick = () => {
+        flip.remove();
+        const back = h('div', '', c.back);
+        back.style.cssText = 'font-size:22px;margin:10px 0;color:var(--accent)';
+        revP.insertBefore(back, buttons);
+        buttons.hidden = false;
+        WS.playAudio(c.front, LANG);
+      };
+      revP.append(flip);
+      const buttons = h('div', 'ws-acts');
+      buttons.style.justifyContent = 'center';
+      buttons.hidden = true;
+      [[1, 'もう一度'], [2, 'Hard'], [3, 'Good'], [4, 'Easy']].forEach(([r, label]) => {
+        const b = h('button', 'btn', label);
+        b.onclick = async () => {
+          const res = await WS.api('/api/cards/rate',
+            {card_id: c.id, rating: r, lang: LANG});
+          if (res.leech && res.lexeme_id) {
+            if (confirm('This one keeps slipping past you. Add it to the Black Book?'))
+              await WS.api('/api/blackbook/add', {lexeme_id: res.lexeme_id, lang: LANG});
+          }
+          i++; show();
+        };
+        buttons.append(b);
+      });
+      revP.append(buttons);
+      document.onkeydown = (e) => {
+        if (!buttons.hidden && '1234'.includes(e.key))
+          buttons.children[+e.key - 1].click();
+        else if (buttons.hidden && (e.key === ' ' || e.key === 'Enter')) flip.click();
+      };
+    }
+    show();
+  }
+  init();
+})();
+</script>
+{% endblock %}

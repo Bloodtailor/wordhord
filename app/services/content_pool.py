@@ -16,8 +16,9 @@ def store(s: OrmSession, env: dict, kind: str, language: str,
           audio_path: str | None = None, verified: bool = False,
           provenance: dict | None = None, arbiter=None) -> Content:
     """Resolve identity (counting corpus occurrences) and shelve the envelope."""
+    from sqlalchemy.orm.attributes import flag_modified
     row = Content(language=language, kind=kind, text=env.get("text", ""),
-                  envelope=env, topics=topics or [],
+                  envelope={}, topics=topics or [],
                   retelling_of=retelling_of, audio_path=audio_path,
                   verified=verified, provenance=provenance or {},
                   difficulty_meta=env.get("meta", {}).get("difficulty_realized", {}))
@@ -25,7 +26,8 @@ def store(s: OrmSession, env: dict, kind: str, language: str,
     s.flush()
     identity.resolve_envelope(s, env, language, arbiter=arbiter, count=True,
                               context_ref=f"content:{row.id}")
-    row.envelope = dict(env)  # re-assign: JSON column needs the mutation
+    row.envelope = env
+    flag_modified(row, "envelope")  # in-place mutations dodge the diff check
     return row
 
 

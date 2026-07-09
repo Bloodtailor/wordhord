@@ -143,8 +143,10 @@ async def queue_pattern(req: Request):
 @router.post("/api/chat/close")
 async def close(req: Request):
     b = await req.json()
-    twopass.close_session(b.get("user", 1), b.get("lang", "ja"),
-                          b.get("chat", "main"))
+    lang = b.get("lang", "ja")
+    twopass.close_session(b.get("user", 1), lang, b.get("chat", "main"))
+    from app.services import scheduler
+    scheduler.kick_async(lang)  # session close = top-up moment (build bible)
     return {"ok": True}
 
 

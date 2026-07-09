@@ -46,6 +46,9 @@ def create_app() -> FastAPI:
 
     app.mount("/static", StaticFiles(
         directory=str(config.REPO_ROOT / "app" / "web" / "static")), name="static")
+
+    from app.services import scheduler
+    scheduler.start_idle_loop()
     return app
 
 
