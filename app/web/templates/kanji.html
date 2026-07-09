@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Kanji Genesis — Wordhord{% endblock %}
+{% block content %}
+<h2>㐂 Kanji Genesis</h2>
+<p class="dim small">Your kanji, taken apart — and their pieces named by you. A kanji you can explain is a kanji you own.</p>
+<div class="card" id="kj-grid"></div>
+<div class="card" id="kj-study" hidden></div>
+<div class="card" id="kj-congress"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  const h = (t, c, x) => { const e = document.createElement(t);
+    if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+
+  async function load() {
+    const d = await WS.api(`/api/kanji/list?lang=${LANG}`);
+    const grid = document.getElementById('kj-grid');
+    grid.innerHTML = '';
+    grid.append(h('h3', '', 'kanji from your own words'));
+    (d.kanji || []).forEach(k => {
+      const b = h('button', 'btn', k.char);
+      b.style.cssText = 'font-size:30px;margin:4px;width:64px;height:64px';
+      b.title = `in ${k.in_words} of your words`;
+      b.onclick = () => study(k.char);
+      grid.append(b);
+    });
+    if (!(d.kanji || []).length)
+      grid.append(h('div', 'dim', 'kanji arrive with your words — meet more in conversation'));
+    const cg = document.getElementById('kj-congress');
+    cg.innerHTML = '';
+    cg.append(h('h3', '', '🏛 the Component Congress'));
+    cg.append(h('div', 'dim small', 'every component needs a name — proposals stand until YOU ratify one (or write your own)'));
+    (d.congress || []).forEach(c => {
+      const row = h('div', '', '');
+      row.style.margin = '10px 0';
+      row.append(h('span', '', c.glyph)).style.cssText = 'font-size:26px;margin-right:10px';
+      if (c.ratified) {
+        row.append(h('span', '', `「${c.ratified}」`)).style.color = 'var(--accent)';
+      } else {
+        (c.candidates || []).forEach(cand => {
+          const b = h('button', 'btn small', cand.name);
+          b.onclick = async () => {
+            await WS.api('/api/kanji/ratify', {component_id: c.id, name: cand.name});
+            load();
+          };
+          b.style.margin = '2px';
+          row.append(b);
+        });
+        const own = h('input'); own.type = 'text'; own.placeholder = 'your own name…';
+        own.style.width = '140px';
+        own.onkeydown = async (e) => {
+          if (e.key === 'Enter' && own.value.trim()) {
+            await WS.api('/api/kanji/ratify', {component_id: c.id, name: own.value.trim()});
+            load();
+          }
+        };
+        row.append(own);
+      }
+      cg.append(row);
+    });
+  }
+
+  async function study(char) {
+    const box = document.getElementById('kj-study');
+    box.hidden = false;
+    box.innerHTML = '';
+    box.append(h('div', '', char)).style.cssText = 'font-size:90px;text-align:center';
+    box.append(h('div', 'dim small', 'taking it apart…')).style.textAlign = 'center';
+    const d = await WS.api(`/api/kanji/study/${encodeURIComponent(char)}`, {lang: LANG});
+    box.innerHTML = '';
+    if (d.error) { box.textContent = d.error; return; }
+    box.append(h('div', '', d.char)).style.cssText = 'font-size:90px;text-align:center';
+    box.append(h('div', '', (d.meanings || []).join(' · '))).style.textAlign = 'center';
+    (d.components || []).forEach(c => {
+      box.append(h('div', 'small', `${c.glyph}（${c.role}） — proposals: ${(c.name_candidates || []).join(' / ')}`));
+    });
+    if (d.story) box.append(h('div', 'ws-bridge', d.story));
+    if (d.stroke_note) box.append(h('div', 'dim small', '✍ ' + d.stroke_note));
+    load();
+  }
+  load();
+})();
+</script>
+{% endblock %}

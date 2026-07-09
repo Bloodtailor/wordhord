@@ -1,0 +1,164 @@
+"""The Atlas — the map made visible: Words · Truth · Spend · About you.
+Always viewable from day one (the motivation engine is never locked).
+'Demote this word' writes contrary evidence (ledger)."""
+from __future__ import annotations
+
+import datetime as dt
+
+from fastapi import APIRouter, Request
+from fastapi.responses import HTMLResponse
+from sqlalchemy import func, select
+
+from app.core import estimator, evidence
+from app.core.db import session_scope
+from app.core.models import Evidence, KnowledgeState, Lexeme, Sense
+from app.services import memories, spend
+from app.web import render
+
+router = APIRouter()
+
+POSITIVE = estimator.POSITIVE_SIGNALS
+NEGATIVE = {"reveal_click", "produce_fail", "cloze_wrong", "teacher_check_fail",
+            "fsrs_again", "translation_fail", "stranger_missed", "game_wrong",
+            "symbol_wrong", "reorder_wrong"}
+
+
+@router.get("/atlas", response_class=HTMLResponse)
+def page(request: Request):
+    with session_scope() as s:
+        return render.page(request, s, "atlas.html", active="atlas")
+
+
+@router.get("/api/atlas/words")
+def words(status: str = "", lang: str = "ja", user: int = 1, limit: int = 200):
+    with session_scope() as s:
+        q = select(KnowledgeState).where(
+            KnowledgeState.user == user, KnowledgeState.language == lang,
+            KnowledgeState.item_type == "lexeme",
+            KnowledgeState.channel == estimator.OVERALL)
+        if status:
+            q = q.where(KnowledgeState.status == status)
+        rows = s.execute(q.order_by(KnowledgeState.last_seen.desc())
+                         .limit(limit)).scalars().all()
+        out = []
+        for ks in rows:
+            lx = s.get(Lexeme, ks.item_id)
+            if lx is None or lx.is_function_word or lx.non_study:
+                continue
+            sense = s.execute(select(Sense).where(Sense.lexeme == lx.id)
+                              .order_by(Sense.id)).scalars().first()
+            out.append({"lexeme_id": lx.id, "lemma": lx.lemma,
+                        "reading": lx.lemma_reading, "band": lx.band,
+                        "status": ks.status,
+                        "gloss": sense.gloss_native if sense else ""})
+        counts = dict(s.execute(
+            select(KnowledgeState.status, func.count()).where(
+                KnowledgeState.user == user, KnowledgeState.language == lang,
+                KnowledgeState.item_type == "lexeme",
+                KnowledgeState.channel == estimator.OVERALL)
+            .group_by(KnowledgeState.status)).all())
+    return {"words": out, "counts": counts}
+
+
+@router.get("/api/atlas/explain/{lexeme_id}")
+def explain(lexeme_id: int, user: int = 1):
+    with session_scope() as s:
+        trail = evidence.explain(s, user, "lexeme", lexeme_id)
+        lx = s.get(Lexeme, lexeme_id)
+        if lx:
+            trail["lemma"] = lx.lemma
+            trail["reading"] = lx.lemma_reading
+        # plain-words rendering of beliefs
+        plain = []
+        for ch, b in (trail.get("beliefs") or {}).items():
+            p = b["p_known"]
+            word = ("almost certainly known" if p > 0.9 else
+                    "probably known" if p > 0.7 else
+                    "uncertain" if p > 0.4 else "probably not yet known")
+            conf = ("well-tested" if b["observations"] >= 8 else
+                    "lightly tested" if b["observations"] >= 3 else "barely tested")
+            plain.append(f"{ch}: {word} ({conf})")
+        trail["plain"] = plain
+    return trail
+
+
+@router.post("/api/atlas/demote")
+async def demote(req: Request):
+    """'You overestimate me' — one button, contrary evidence."""
+    b = await req.json()
+    with session_scope() as s:
+        evidence.post(s, user=b.get("user", 1), language=b.get("lang", "ja"),
+                      item_type="lexeme", item_id=b["lexeme_id"],
+                      channel="read_kanji_ctx", signal="demote",
+                      activity="atlas")
+    return {"ok": True}
+
+
+@router.get("/api/atlas/truth")
+def truth(lang: str = "ja", user: int = 1):
+    """Calibration: per band, mean predicted P(known) vs observed positive
+    rate over recent behavioral evidence. Shown even when unflattering."""
+    week_ago = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7)
+    with session_scope() as s:
+        total_ev = s.execute(select(func.count()).select_from(Evidence).where(
+            Evidence.user == user, Evidence.language == lang)).scalar() or 0
+        if total_ev < 60:
+            return {"calibrating": True,
+                    "note": "calibrating — come back in a week"}
+        bands = {}
+        rows = s.execute(select(Evidence).where(
+            Evidence.user == user, Evidence.language == lang,
+            Evidence.item_type == "lexeme")).scalars().all()
+        lex_band: dict[int, int] = {}
+        for ev in rows:
+            if ev.item_id not in lex_band:
+                lx = s.get(Lexeme, ev.item_id)
+                lex_band[ev.item_id] = lx.band if lx else 3
+            band = lex_band[ev.item_id]
+            slot = bands.setdefault(band, {"pos": 0, "neg": 0, "p_sum": 0.0,
+                                           "p_n": 0})
+            if ev.signal in POSITIVE:
+                slot["pos"] += 1
+            elif ev.signal in NEGATIVE:
+                slot["neg"] += 1
+        ks_rows = s.execute(select(KnowledgeState).where(
+            KnowledgeState.user == user, KnowledgeState.language == lang,
+            KnowledgeState.item_type == "lexeme",
+            KnowledgeState.channel == estimator.OVERALL)).scalars().all()
+        for ks in ks_rows:
+            band = lex_band.get(ks.item_id)
+            if band is None:
+                lx = s.get(Lexeme, ks.item_id)
+                band = lx.band if lx else 3
+            slot = bands.setdefault(band, {"pos": 0, "neg": 0, "p_sum": 0.0,
+                                           "p_n": 0})
+            slot["p_sum"] += estimator.p_known(ks.alpha, ks.beta)
+            slot["p_n"] += 1
+    out = []
+    defect = False
+    for band in sorted(bands):
+        b = bands[band]
+        obs_n = b["pos"] + b["neg"]
+        if obs_n < 5 or b["p_n"] == 0:
+            out.append({"band": band, "unmeasured": True})
+            continue
+        predicted = b["p_sum"] / b["p_n"]
+        observed = b["pos"] / obs_n
+        gap = abs(predicted - observed)
+        if gap > 0.25:
+            defect = True
+        out.append({"band": band, "predicted": round(predicted, 2),
+                    "observed": round(observed, 2), "n": obs_n,
+                    "gap": round(gap, 2)})
+    return {"calibrating": False, "bands": out, "defect": defect}
+
+
+@router.get("/api/atlas/spend")
+def spend_tab():
+    return spend.summary()
+
+
+@router.get("/api/atlas/about")
+def about(lang: str = "ja", user: int = 1):
+    with session_scope() as s:
+        return {"memories": memories.list_memories(s, user, lang)}

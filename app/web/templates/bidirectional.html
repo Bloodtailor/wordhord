@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Translation — Wordhord{% endblock %}
+{% block content %}
+<h2>⇄ Bidirectional Translation</h2>
+<div class="topbar">
+  <button class="btn small primary" data-dir="l2l1">日本語 → English</button>
+  <button class="btn small" data-dir="l1l2">English → 日本語</button>
+</div>
+<div class="card" id="bidi-panel" style="min-height:240px"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  let dir = 'l2l1';
+  const h = (t, c, x) => { const e = document.createElement(t);
+    if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+  const panel = document.getElementById('bidi-panel');
+  document.querySelectorAll('[data-dir]').forEach(b => b.onclick = () => {
+    dir = b.dataset.dir;
+    document.querySelectorAll('[data-dir]').forEach(x => x.classList.remove('primary'));
+    b.classList.add('primary');
+    next();
+  });
+
+  async function next() {
+    const d = await WS.api(`/api/bidi/item?direction=${dir}&lang=${LANG}`);
+    panel.innerHTML = '';
+    if (d.error) { panel.textContent = d.error; return; }
+    const show = h('div', '', d.show);
+    show.style.cssText = 'font-size:24px;margin:14px 0';
+    if (dir === 'l2l1') { show.style.cursor = 'pointer';
+      show.onclick = () => WS.playAudio(d.sentence, LANG); }
+    panel.append(show);
+    const input = h('input'); input.type = 'text';
+    input.style.cssText = 'width:100%;font-size:19px';
+    input.placeholder = dir === 'l2l1' ? 'the meaning, in English…' : '日本語で…';
+    panel.append(input);
+    const go = h('button', 'btn primary', 'judge it');
+    go.onclick = async () => {
+      go.disabled = true;
+      const res = await WS.api('/api/bidi/judge', {direction: dir,
+        sentence: d.sentence, gloss: d.gloss, answer: input.value,
+        content_id: d.content_id, lang: LANG});
+      const v = h('div', res.pass ? 'ws-bridge' : 'dim',
+        (res.pass ? '✓ ' : '— ') + (res.note || ''));
+      panel.append(v);
+      if (res.better) panel.append(h('div', 'dim small', 'native way: ' + res.better));
+      if (dir === 'l1l2') panel.append(h('div', 'dim small', 'the original: ' + d.sentence));
+      const nx = h('button', 'btn', 'next →');
+      nx.onclick = next;
+      panel.append(nx);
+    };
+    input.onkeydown = (e) => { if (e.key === 'Enter') go.click(); };
+    panel.append(go);
+    input.focus();
+  }
+  next();
+})();
+</script>
+{% endblock %}

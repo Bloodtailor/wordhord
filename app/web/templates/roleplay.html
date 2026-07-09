@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Roleplay — Wordhord{% endblock %}
+{% block content %}
+<h2>🎬 Roleplay</h2>
+<div class="card" id="rp-pick">
+  <h3>pick a scene</h3>
+  <div class="grid">
+    {% for sc in scenarios %}
+    <div class="tile" data-scenario="{{ sc.id }}">
+      <span class="emoji">{{ sc.emoji }}</span> {{ sc.name }}
+      <div class="small dim">{{ sc.goal }}</div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+<div class="card" id="rp-scene" hidden>
+  <div id="rp-log" style="min-height:200px"></div>
+  <div class="chat-input">
+    <input type="text" id="rp-box" placeholder="あなたのばん…">
+    <button class="btn primary" id="rp-send">▶</button>
+    <button class="btn small" id="rp-end">end scene</button>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  const h = (t, c, x) => { const e = document.createElement(t);
+    if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+  let scenario = null, history = [], goalDone = false;
+
+  document.querySelectorAll('[data-scenario]').forEach(t => t.onclick = () => {
+    scenario = t.dataset.scenario;
+    history = []; goalDone = false;
+    document.getElementById('rp-pick').hidden = true;
+    document.getElementById('rp-scene').hidden = false;
+    document.getElementById('rp-log').innerHTML = '';
+    partnerTurn();
+  });
+
+  function addLine(role, text) {
+    const log = document.getElementById('rp-log');
+    const b = h('div', 'bubble ' + (role === 'partner' ? 'teacher' : 'student'), text);
+    if (role === 'partner') {
+      b.style.cursor = 'pointer';
+      b.onclick = () => WS.playAudio(text, LANG);
+    }
+    log.append(b);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  async function partnerTurn() {
+    const d = await WS.api('/api/roleplay/turn',
+      {scenario, history, lang: LANG});
+    history.push({role: 'partner', text: d.text});
+    addLine('partner', d.text);
+    WS.playAudio(d.text, LANG);
+    if (d.done) { goalDone = true; endScene(); }
+  }
+
+  document.getElementById('rp-send').onclick = async () => {
+    const box = document.getElementById('rp-box');
+    const text = box.value.trim();
+    if (!text) return;
+    box.value = '';
+    history.push({role: 'student', text});
+    addLine('student', text);
+    partnerTurn();
+  };
+  document.getElementById('rp-box').onkeydown = (e) => {
+    if (e.key === 'Enter') document.getElementById('rp-send').click();
+  };
+  async function endScene() {
+    const d = await WS.api('/api/roleplay/finish',
+      {scenario, history, goal_done: goalDone, lang: LANG});
+    const log = document.getElementById('rp-log');
+    log.append(h('div', 'ws-bridge',
+      '★'.repeat(d.stars) + '☆'.repeat(3 - d.stars) + ' — ' + d.note +
+      ' (stars inform, never lock — every scene stays open)'));
+    const again = h('button', 'btn', 'another scene');
+    again.onclick = () => { document.getElementById('rp-pick').hidden = false;
+      document.getElementById('rp-scene').hidden = true; };
+    log.append(again);
+  }
+  document.getElementById('rp-end').onclick = endScene;
+})();
+</script>
+{% endblock %}

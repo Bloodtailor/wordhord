@@ -67,6 +67,35 @@ def get_explain(lexeme_id: int, user: int = 1):
         return evidence.explain(s, user, "lexeme", lexeme_id)
 
 
+@router.post("/mine")
+async def mine(req: Request):
+    """Sentence mining — the ⛏ verb (long-press or popover). Default
+    destination: a cloze flashcard from the sentence; optional: a Dojo line."""
+    b = await req.json()
+    user, lang = b.get("user", 1), b.get("lang", "ja")
+    sentence = (b.get("sentence") or "").strip()
+    word = (b.get("word") or "").strip()
+    if not sentence:
+        return {"error": "empty"}
+    from app.core.db import get_state, set_state
+    from app.core.models import Card
+    from app.services import fsrs_adapter
+    with session_scope() as s:
+        if b.get("to") == "dojo":
+            mined = get_state(s, f"dojo_mined:{user}:{lang}") or []
+            mined.append(sentence)
+            set_state(s, f"dojo_mined:{user}:{lang}", mined[-20:])
+        else:
+            front = sentence.replace(word, "＿＿", 1) if word else sentence
+            state, due = fsrs_adapter.new_state()
+            s.add(Card(user=user, language=lang, item_type="pattern",
+                       item_id=b.get("lexeme_id") or 0, card_type="cloze",
+                       front=front, back=sentence,
+                       context_ref=b.get("context_ref", ""),
+                       fsrs_state=state, due=due))
+    return {"ok": True}
+
+
 @router.get("/audio")
 def get_audio(text: str = Query(..., max_length=500), lang: str = "ja",
               speed: float = 1.0):

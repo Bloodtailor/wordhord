@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Goldlist — Wordhord{% endblock %}
+{% block content %}
+<h2>✒️ Goldlist</h2>
+<p class="dim small">Write a list by hand, walk away, come back in two weeks and keep only what stayed. The forgetting does the choosing.</p>
+<div class="card" id="gl-new"></div>
+<div id="gl-lists"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  const h = (t, c, x) => { const e = document.createElement(t);
+    if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+
+  async function load() {
+    const d = await WS.api(`/api/goldlist/lists?lang=${LANG}`);
+    const nw = document.getElementById('gl-new');
+    nw.innerHTML = '';
+    nw.append(h('h3', '', 'a new headlist'));
+    const picks = [];
+    (d.candidates || []).forEach(c => {
+      const b = h('button', 'btn small', `${c.lemma}（${c.reading}）`);
+      b.onclick = () => {
+        b.classList.toggle('primary');
+        const i = picks.findIndex(p => p.lexeme_id === c.lexeme_id);
+        if (i >= 0) picks.splice(i, 1);
+        else picks.push({lexeme_id: c.lexeme_id, text: c.lemma, gloss: c.reading});
+      };
+      b.style.margin = '3px';
+      nw.append(b);
+    });
+    const mk = h('button', 'btn primary', 'write the list');
+    mk.onclick = async () => {
+      if (!picks.length) return;
+      await WS.api('/api/goldlist/create', {items: picks, lang: LANG});
+      load();
+    };
+    nw.append(h('div'), mk);
+
+    const box = document.getElementById('gl-lists');
+    box.innerHTML = '';
+    (d.lists || []).forEach(gl => {
+      const card = h('div', 'card');
+      card.append(h('h3', '', `list #${gl.id} · ${gl.age_days} days old`));
+      Object.entries(gl.generations).forEach(([gen, entries]) => {
+        card.append(h('div', 'dim small', gen === '0' ? 'headlist' : `distill ${gen}`));
+        const live = entries.filter(e => !e.distilled);
+        const keeps = new Set();
+        entries.forEach(e => {
+          const row = h('span', 'badge', e.text);
+          row.style.margin = '3px';
+          if (e.distilled) row.style.opacity = .4;
+          else if (gl.ripe) {
+            row.style.cursor = 'pointer';
+            row.onclick = () => {
+              if (keeps.has(e.id)) { keeps.delete(e.id); row.style.borderColor = ''; }
+              else { keeps.add(e.id); row.style.border = '1px solid var(--accent)'; }
+            };
+          }
+          card.append(row);
+        });
+        if (gl.ripe && live.length) {
+          const b = h('button', 'btn small', 'distill — keep the marked ones');
+          b.onclick = async () => {
+            await WS.api('/api/goldlist/distill', {list_id: gl.id,
+              generation: parseInt(gen), keep: [...keeps], lang: LANG});
+            load();
+          };
+          card.append(h('div'), b);
+        } else if (!gl.ripe) {
+          card.append(h('div', 'small dim',
+            `distills in ${14 - gl.age_days} days — let it rest`));
+        }
+      });
+      box.append(card);
+    });
+  }
+  load();
+})();
+</script>
+{% endblock %}

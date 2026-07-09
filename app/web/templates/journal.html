@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Journal — Wordhord{% endblock %}
+{% block content %}
+<h2>📔 Journal</h2>
+<div class="card">
+  <div id="jprompt" class="dim small"></div>
+  <textarea id="jtext" rows="5" style="width:100%;font-size:18px"
+    placeholder="きょうのこと、なんでも…"></textarea>
+  <div class="ws-acts">
+    <button class="btn primary" id="jwrite">write it in</button>
+    <label class="small dim"><input type="checkbox" id="jpriv"> keep this private</label>
+    <span id="jstatus" class="small dim"></span>
+  </div>
+</div>
+<div id="jentries"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  const h = (t, c, x) => { const e = document.createElement(t);
+    if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+
+  async function load() {
+    const d = await WS.api(`/api/journal/list?lang=${LANG}`);
+    document.getElementById('jprompt').textContent = d.prompt || '';
+    const box = document.getElementById('jentries');
+    box.innerHTML = '';
+    (d.entries || []).forEach(e => {
+      const card = h('div', 'card');
+      card.append(h('div', 'small dim', e.ts + (e.private ? ' · 🔒 private' : '')));
+      card.append(h('div', '', e.text)).style.fontSize = '18px';
+      if (e.reply) {
+        const r = h('div', 'ws-bridge', e.reply);
+        r.style.cursor = 'pointer';
+        r.onclick = () => WS.playAudio(e.reply, LANG);
+        card.append(r);
+      } else {
+        card.append(h('div', 'small dim', 'the teacher is reading…'));
+      }
+      box.append(card);
+    });
+  }
+  document.getElementById('jwrite').onclick = async () => {
+    const text = document.getElementById('jtext').value.trim();
+    if (!text) return;
+    document.getElementById('jstatus').textContent = 'kept.';
+    await WS.api('/api/journal/write', {text, lang: LANG,
+      private: document.getElementById('jpriv').checked});
+    document.getElementById('jtext').value = '';
+    load();
+    setTimeout(load, 20000);  // the reply lands async
+  };
+  load();
+})();
+</script>
+{% endblock %}

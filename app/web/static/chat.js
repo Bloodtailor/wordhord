@@ -40,7 +40,12 @@
     const body = h("div");
     if (msg.envelope) {
       WS.renderEnvelope(body, msg.envelope, {lang: LANG, activity: "chat:" + CHAT,
-        contextRef: "chatmsg:" + msg.id});
+        contextRef: "chatmsg:" + msg.id,
+        onMine: (tok) => {                      // ⛏ long-press / popover
+          WS.api("/api/words/mine", {sentence: msg.text, word: tok.surface,
+            lexeme_id: tok.lexeme_id, lang: LANG,
+            context_ref: "chatmsg:" + msg.id});
+        }});
       b.classList.remove("annotating");
     } else {
       body.textContent = msg.text;

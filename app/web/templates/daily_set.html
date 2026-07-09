@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Daily Set — Wordhord{% endblock %}
+{% block content %}
+<h2>🌅 Daily Set</h2>
+{% if wing %}
+<p class="dim">Today's mini-set:</p>
+<div class="card">
+  {% for step in wing_set %}
+  <div style="margin:10px 0"><a class="btn" href="{{ step.href }}">{{ step.label }}</a></div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="dim">How much time do you have?{% if due %} ({{ due }} cards are ready){% endif %}</p>
+<div class="topbar">
+  <button class="btn" data-set="5">5 min</button>
+  <button class="btn primary" data-set="10">10 min</button>
+  <button class="btn" data-set="20">20 min</button>
+</div>
+{% for size, steps in sets.items() %}
+<div class="card set-card" data-size="{{ size }}" {{ 'hidden' if size != 10 }}>
+  {% for step in steps %}
+  <div style="margin:10px 0">
+    <span class="dim small">{{ loop.index }}.</span>
+    <a class="btn" href="{{ step.href }}">{{ step.label }}</a>
+  </div>
+  {% endfor %}
+  <p class="small dim">the conversation always comes last — it's the dessert</p>
+</div>
+{% endfor %}
+<script>
+document.querySelectorAll('[data-set]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-set]').forEach(x => x.classList.remove('primary'));
+  b.classList.add('primary');
+  document.querySelectorAll('.set-card').forEach(c =>
+    c.hidden = c.dataset.size !== b.dataset.set);
+});
+</script>
+{% endif %}
+{% endblock %}

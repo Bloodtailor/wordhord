@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Eavesdropper — Wordhord{% endblock %}
+{% block content %}
+<h2>🎭 The Eavesdropper</h2>
+<div class="card" id="ev-list"></div>
+<div class="card" id="ev-stage" hidden></div>
+<div class="card" id="ev-codex" hidden></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  const h = (t, c, x) => { const e = document.createElement(t);
+    if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+  let drop = null, cid = null, rungReached = 'cold';
+
+  async function list() {
+    const d = await WS.api(`/api/eavesdrop/list?lang=${LANG}`);
+    const box = document.getElementById('ev-list');
+    box.innerHTML = '';
+    box.append(h('h3', '', 'conversations to overhear'));
+    (d.drops || []).forEach(dr => {
+      const b = h('button', 'btn small', '☕ ' + dr.title);
+      b.style.margin = '4px';
+      b.onclick = () => open(dr.content_id);
+      box.append(b);
+    });
+    const gen = h('button', 'btn primary', 'brew a new one (~1 min)');
+    gen.onclick = async () => {
+      gen.disabled = true; gen.textContent = 'two strangers are sitting down…';
+      await WS.api('/api/eavesdrop/make', {lang: LANG});
+      list();
+    };
+    box.append(h('div'), gen);
+    if ((d.codex || []).length) {
+      const cx = document.getElementById('ev-codex');
+      cx.hidden = false; cx.innerHTML = '';
+      cx.append(h('h3', '', '📖 decoder codex'));
+      d.codex.forEach(c => cx.append(
+        h('div', 'small', `${c.surface} → ${c.canonical} — ${c.note}`)));
+    }
+  }
+
+  async function open(contentId) {
+    cid = contentId;
+    drop = await WS.api(`/api/eavesdrop/${cid}?lang=${LANG}`);
+    rungReached = 'cold';
+    const st = document.getElementById('ev-stage');
+    st.hidden = false;
+    st.innerHTML = '';
+    st.append(h('h3', '', '☕ ' + drop.title));
+    st.append(h('div', 'dim small', 'two voices, natural speed — listen cold first'));
+    const playBtn = h('button', 'btn primary', '▶ listen');
+    let playing = false;
+    playBtn.onclick = async () => {
+      if (playing) return;
+      playing = true;
+      for (const t of drop.turns) {
+        const a = new Audio(`/api/words/audio?text=${encodeURIComponent(t.text)}&lang=${LANG}`);
+        a.play().catch(()=>{});
+        await new Promise(r => { a.onended = r; a.onerror = r; });
+      }
+      playing = false;
+    };
+    st.append(playBtn);
+    const ladder = h('div', 'ws-acts');
+    const anchorsBox = h('div', '', '');
+    const transcriptBox = h('div', '', '');
+    const anchorBtn = h('button', 'btn', '2 · anchors');
+    anchorBtn.onclick = () => {
+      rungReached = 'anchors';
+      anchorsBox.innerHTML = '';
+      (drop.anchors || []).forEach(a => {
+        const sp = h('span', 'badge', a);
+        sp.style.margin = '4px'; sp.style.fontSize = '17px';
+        sp.style.cursor = 'pointer';
+        sp.onclick = () => WS.playAudio(a, LANG);
+        anchorsBox.append(sp);
+      });
+    };
+    const transBtn = h('button', 'btn', '3 · transcript');
+    transBtn.onclick = () => {
+      rungReached = 'transcript';
+      transcriptBox.innerHTML = '';
+      drop.turns.forEach(t => {
+        const line = h('div', '', `${t.speaker}: ${t.text}`);
+        line.style.cssText = 'margin:4px 0;font-size:17px';
+        // decoder: contracted forms glow
+        (drop.contractions || []).forEach(c => {
+          if (t.text.includes(c.surface)) {
+            line.innerHTML = line.innerHTML.replace(c.surface,
+              `<span class="decode" style="color:var(--accent);cursor:pointer" data-s="${c.surface}" data-c="${c.canonical}" data-n="${c.note}">${c.surface}</span>`);
+          }
+        });
+        transcriptBox.append(line);
+      });
+      transcriptBox.querySelectorAll('.decode').forEach(el => el.onclick = async () => {
+        el.style.color = 'var(--accent2)';
+        el.title = `${el.dataset.c} — ${el.dataset.n}`;
+        const note = h('span', 'small dim', ` → ${el.dataset.c}（${el.dataset.n}）`);
+        el.after(note);
+        await WS.api('/api/eavesdrop/decode', {surface: el.dataset.s,
+          canonical: el.dataset.c, note: el.dataset.n, lang: LANG});
+      });
+    };
+    const checkBtn = h('button', 'btn', '5 · one check');
+    checkBtn.onclick = () => {
+      if (!drop.check) return;
+      transcriptBox.append(h('div', '', drop.check.q)).style.fontSize = '18px';
+      (drop.check.options || []).forEach((opt, idx) => {
+        const b = h('button', 'btn small', opt);
+        b.onclick = () => b.style.borderColor =
+          idx === drop.check.answer ? 'var(--accent2)' : 'var(--danger)';
+        transcriptBox.append(b);
+      });
+    };
+    const doneBtn = h('button', 'btn primary', 'done');
+    doneBtn.onclick = async () => {
+      await WS.api('/api/eavesdrop/finished',
+        {content_id: cid, rung: rungReached, lang: LANG});
+      st.append(h('div', 'dim', 'kept — re-listens welcome.'));
+      list();
+    };
+    ladder.append(anchorBtn, transBtn, checkBtn, doneBtn);
+    st.append(ladder, anchorsBox, transcriptBox);
+  }
+  list();
+})();
+</script>
+{% endblock %}

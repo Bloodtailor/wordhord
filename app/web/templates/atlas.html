@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}Atlas — Wordhord{% endblock %}
+{% block content %}
+<h2>🗺 The Atlas</h2>
+<div class="topbar">
+  <button class="btn small primary" data-tab="words">Words</button>
+  <button class="btn small" data-tab="truth">Truth</button>
+  <button class="btn small" data-tab="spend">Spend</button>
+  <button class="btn small" data-tab="about">About you</button>
+  <span style="margin-left:auto"></span>
+  <a class="btn small" href="/api/settings/export">export JSON</a>
+</div>
+<div class="card" id="atlas-panel" style="min-height:300px"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  const h = (t, c, x) => { const e = document.createElement(t);
+    if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+  const panel = document.getElementById('atlas-panel');
+  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+    document.querySelectorAll('[data-tab]').forEach(x => x.classList.remove('primary'));
+    b.classList.add('primary');
+    TABS[b.dataset.tab]();
+  });
+
+  async function words(filterStatus) {
+    const d = await WS.api(`/api/atlas/words?lang=${LANG}` +
+      (filterStatus ? `&status=${filterStatus}` : ''));
+    panel.innerHTML = '';
+    const counts = d.counts || {};
+    const filters = h('div', 'ws-acts');
+    ['', 'learning', 'familiar', 'mastered'].forEach(st => {
+      const b = h('button', 'btn small' + (st === (filterStatus || '') ? ' primary' : ''),
+        (st || 'all') + (counts[st] ? ` (${counts[st]})` : ''));
+      b.onclick = () => words(st);
+      filters.append(b);
+    });
+    panel.append(filters);
+    const field = h('div', '', '');
+    field.style.cssText = 'line-height:2.4;margin-top:10px';
+    (d.words || []).forEach(w => {
+      const sp = h('span', 'badge', w.lemma);
+      sp.style.cssText = 'font-size:17px;margin:3px;cursor:pointer;' +
+        (w.status === 'mastered' ? 'border:1px solid var(--accent)' :
+         w.status === 'familiar' ? 'border:1px solid var(--accent2)' : '');
+      sp.onclick = () => explain(w);
+      field.append(sp);
+    });
+    if (!(d.words || []).length)
+      field.append(h('div', 'dim', 'The map fills as you meet words.'));
+    panel.append(field);
+  }
+
+  async function explain(w) {
+    const d = await WS.api(`/api/atlas/explain/${w.lexeme_id}`);
+    panel.innerHTML = '';
+    panel.append(h('h3', '', `${d.lemma}（${d.reading}）— ${d.status}`));
+    (d.plain || []).forEach(p => panel.append(h('div', '', p)));
+    panel.append(h('h4', 'dim', 'the receipts'));
+    (d.trail || []).slice(0, 15).forEach(t => panel.append(
+      h('div', 'small dim', `${t.ts.slice(0, 10)} · ${t.activity} · ${t.signal}`)));
+    const demote = h('button', 'btn small', 'demote this word — you overestimate me');
+    demote.onclick = async () => {
+      await WS.api('/api/atlas/demote', {lexeme_id: w.lexeme_id, lang: LANG});
+      demote.replaceWith(h('span', 'dim small', 'noted — contrary evidence written'));
+    };
+    const back = h('button', 'btn small', '← the map');
+    back.onclick = () => words();
+    panel.append(h('div'), demote, back);
+  }
+
+  async function truth() {
+    const d = await WS.api(`/api/atlas/truth?lang=${LANG}`);
+    panel.innerHTML = '';
+    panel.append(h('h3', '', 'Does the map tell the truth?'));
+    if (d.calibrating) { panel.append(h('div', 'dim', d.note)); return; }
+    if (d.defect) panel.append(h('div', '', '⚠ a band is running off-calibration — this is a defect, not a secret'))
+      .style.color = 'var(--danger)';
+    (d.bands || []).forEach(b => {
+      if (b.unmeasured) {
+        panel.append(h('div', 'dim small', `band ${b.band}: unmeasured`));
+        return;
+      }
+      const row = h('div', '', '');
+      row.append(h('span', '', `band ${b.band}: predicted ${Math.round(b.predicted * 100)}% · observed ${Math.round(b.observed * 100)}% (${b.n} signals)`));
+      panel.append(row);
+    });
+    panel.append(h('p', 'small dim', 'when predicted and observed agree, the map is honest — a persistent miss is a project-level defect, never hidden'));
+  }
+
+  async function spendTab() {
+    const d = await WS.api('/api/atlas/spend');
+    panel.innerHTML = '';
+    panel.append(h('h3', '', `$${d.total_usd.toFixed(2)} this month`));
+    Object.entries(d.by_provider || {}).forEach(([p, amt]) =>
+      panel.append(h('div', '', `${p}: $${amt.toFixed(2)}`)));
+    panel.append(h('div', 'dim small',
+      `target $${d.soft_cap} (audio degrades) · cap $${d.hard_cap} (paid calls pause) · ${d.calls} calls`));
+    panel.append(h('a', '', 'change caps in Settings')).href = '/settings';
+  }
+
+  async function about() {
+    const d = await WS.api(`/api/atlas/about?lang=${LANG}`);
+    panel.innerHTML = '';
+    panel.append(h('h3', '', 'What your teacher knows about you'));
+    (d.memories || []).forEach(m => {
+      const row = h('div', 'small');
+      row.append(h('span', 'dim', `[${m.kind}] `), h('span', '', m.text + ' '));
+      const del = h('a', 'ws-why', 'forget');
+      del.href = '#';
+      del.onclick = async (e) => { e.preventDefault();
+        await WS.api('/api/chat/memories/edit', {id: m.id, delete: true});
+        row.remove(); };
+      row.append(del);
+      panel.append(row);
+    });
+    if (!(d.memories || []).length)
+      panel.append(h('div', 'dim', 'Your teacher is still getting to know you.'));
+  }
+
+  const TABS = {words: () => words(), truth, spend: spendTab, about};
+  words();
+})();
+</script>
+{% endblock %}

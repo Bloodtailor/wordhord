@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Islands — Wordhord{% endblock %}
+{% block content %}
+<h2>🏝 Language Islands</h2>
+<p class="dim small">Polished personal scripts, drilled until automatic — safe ground to swim back to in any conversation.</p>
+<div class="card" id="isl-box"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const LANG = '{{ lang }}';
+  const h = (t, c, x) => { const e = document.createElement(t);
+    if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+
+  async function load() {
+    const d = await WS.api(`/api/islands/list?lang=${LANG}`);
+    const box = document.getElementById('isl-box');
+    box.innerHTML = '';
+    if (d.self_intro_offered) {
+      box.append(h('p', '', 'Every archipelago starts with one island: yourself.'));
+      const b = h('button', 'btn primary', 'build my self-introduction island');
+      b.onclick = () => build('self-introduction', b);
+      box.append(b);
+    }
+    (d.islands || []).forEach(isl => {
+      const card = h('div', 'card');
+      card.style.background = 'var(--panel2)';
+      card.append(h('h3', '', '🏝 ' + isl.name));
+      card.append(h('div', 'dim small',
+        `live use spotted in your own chat: ${isl.live_hits} sentence(s)`));
+      (isl.sentences || []).forEach((sent, i) => {
+        const row = h('div', '', '');
+        row.style.margin = '8px 0';
+        const t = h('span', '', sent.text);
+        t.style.cssText = 'font-size:19px;cursor:pointer';
+        t.onclick = () => WS.playAudio(sent.text, LANG);
+        row.append(t, h('div', 'small dim', sent.gloss || ''));
+        const reps = (isl.reps || {})[String(i)] || 0;
+        const meter = h('span', 'small', ' ' + '●'.repeat(Math.min(10, reps)) +
+          '○'.repeat(Math.max(0, 10 - reps)));
+        meter.style.color = 'var(--accent)';
+        const rep = h('button', 'btn small', 'said it ✓');
+        rep.onclick = async () => {
+          await WS.api('/api/islands/rep', {island_id: isl.id, index: i, lang: LANG});
+          load();
+        };
+        row.append(meter, rep);
+        card.append(row);
+      });
+      box.append(card);
+    });
+    const topic = h('input'); topic.type = 'text';
+    topic.placeholder = 'new island: my work, my hometown, ordering coffee…';
+    const mk = h('button', 'btn', 'build it');
+    mk.onclick = () => topic.value.trim() && build(topic.value.trim(), mk);
+    const row = h('div', 'ws-acts');
+    row.append(topic, mk);
+    box.append(row);
+  }
+  async function build(topic, btn) {
+    btn.disabled = true; btn.textContent = 'building… (~30s)';
+    await WS.api('/api/islands/build', {topic, lang: LANG});
+    load();
+  }
+  load();
+})();
+</script>
+{% endblock %}
