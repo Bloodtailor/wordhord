@@ -19,7 +19,7 @@ for _p in ENV_SEARCH_PATHS:
     if _p.exists():
         load_dotenv(_p, override=False)
 
-DATA_DIR = REPO_ROOT / "data"
+DATA_DIR = Path(os.getenv("WORDHORD_DATA") or (REPO_ROOT / "data"))
 DB_PATH = DATA_DIR / "compendium.db"
 AUDIO_CACHE_DIR = DATA_DIR / "content-cache"
 BACKUP_DIR = DATA_DIR / "backups"
