@@ -22,6 +22,56 @@ _voice_lock = threading.Lock()
 _voice_cache: dict[str, str] = {}
 
 
+LANG_ACCENTS = {"ja": ("japanese",), "ko": ("korean",), "de": ("german",),
+                "es": ("spanish", "mexican", "castilian", "latin american"),
+                "en": ("american", "british", "australian", "irish", "english")}
+
+
+def _is_native(voice: dict, lang: str) -> bool:
+    """Native means the voice's OWN language/accent label is the target.
+    ElevenLabs 'verified_languages' only means the voice may SPEAK the
+    language — George (British) is 'verified' for ja and sounds exactly like
+    the accent bug this rule exists to prevent (V-7)."""
+    labels = voice.get("labels") or {}
+    if str(labels.get("language", "")).lower() == lang:
+        return True
+    accent = str(labels.get("accent", "")).lower()
+    return any(a in accent for a in LANG_ACCENTS.get(lang, (lang,)))
+
+
+def _pick_native_voice(lang: str) -> str | None:
+    """The cascade: account voice verified for the language → pull one from
+    the shared Voice Library (native-speaker filter) → None, never an
+    accented fallback (the V-7 rule: no EN voice speaks the target language)."""
+    try:
+        for v in providers.elevenlabs_voices():
+            if _is_native(v, lang):
+                return v["voice_id"]
+    except Exception:
+        return None
+    if lang == "en":
+        # stock ElevenLabs voices are EN-native; first is fine for narration
+        try:
+            voices = providers.elevenlabs_voices()
+            return voices[0]["voice_id"] if voices else None
+        except Exception:
+            return None
+    try:
+        for cand in providers.elevenlabs_shared_voices(lang):
+            # the library item's own language field is the speaker's language
+            if (cand.get("language") or "").lower().startswith(lang) or \
+                    _is_native(cand, lang):
+                try:
+                    return providers.elevenlabs_add_shared_voice(
+                        cand["public_owner_id"], cand["voice_id"],
+                        f"Wordhord {lang} - {cand.get('name', 'native')}"[:40])
+                except Exception:
+                    continue  # slot/tier issue on this one: try the next
+    except Exception:
+        pass
+    return None
+
+
 def resolve_voice(lang: str) -> str | None:
     if lang in _voice_cache:
         return _voice_cache[lang]
@@ -31,20 +81,49 @@ def resolve_voice(lang: str) -> str | None:
         with session_scope() as s:
             row = s.get(Language, lang)
             v = (row.settings or {}).get("teacher_voice") if row else None
-            if not v:
-                v = (get_state(s, "fallback_voice") or {}).get("voice_id")
-            if not v:
-                try:
-                    voices = providers.elevenlabs_voices()
-                except Exception:
-                    return None
-                if not voices:
-                    return None
-                v = voices[0]["voice_id"]
-                set_state(s, "fallback_voice",
-                          {"voice_id": v, "name": voices[0]["name"]})
-        _voice_cache[lang] = v
+        if not v:
+            v = _pick_native_voice(lang)
+            if v:
+                with session_scope() as s:
+                    row = s.get(Language, lang)
+                    if row:
+                        settings = dict(row.settings or {})
+                        settings["teacher_voice"] = v
+                        row.settings = settings
+                        from sqlalchemy.orm.attributes import flag_modified
+                        flag_modified(row, "settings")
+        if v:
+            _voice_cache[lang] = v
         return v
+
+
+def resolve_voice_pair(lang: str) -> tuple[str | None, str | None]:
+    """Two DISTINCT native voices (Eavesdropper's two speakers). Falls back
+    to (native, native) — one crisp voice beats two accented ones."""
+    a = resolve_voice(lang)
+    if not a:
+        return None, None
+    try:
+        for v in providers.elevenlabs_voices():
+            if v["voice_id"] != a and _is_native(v, lang):
+                return a, v["voice_id"]
+    except Exception:
+        return a, a
+    try:
+        for cand in providers.elevenlabs_shared_voices(lang):
+            if cand["voice_id"] == a:
+                continue
+            if (cand.get("language") or "").lower().startswith(lang):
+                try:
+                    b = providers.elevenlabs_add_shared_voice(
+                        cand["public_owner_id"], cand["voice_id"],
+                        f"Wordhord {lang} B - {cand.get('name', '')}"[:40])
+                    return a, b
+                except Exception:
+                    continue
+    except Exception:
+        pass
+    return a, a
 
 
 def _path_for(text: str, lang: str, voice: str, speed: float) -> Path:

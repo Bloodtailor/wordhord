@@ -98,8 +98,8 @@ async def mine(req: Request):
 
 @router.get("/audio")
 def get_audio(text: str = Query(..., max_length=500), lang: str = "ja",
-              speed: float = 1.0):
-    path = tts_cache.speak(text, lang, speed=speed)
+              speed: float = 1.0, voice: str | None = None):
+    path = tts_cache.speak(text, lang, voice=voice, speed=speed)
     if path is None:
         return HTMLResponse(status_code=503,
                             content="audio unavailable (degraded or offline)")

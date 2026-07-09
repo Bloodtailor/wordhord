@@ -56,7 +56,8 @@
       if (playing) return;
       playing = true;
       for (const t of drop.turns) {
-        const a = new Audio(`/api/words/audio?text=${encodeURIComponent(t.text)}&lang=${LANG}`);
+        const a = new Audio(`/api/words/audio?text=${encodeURIComponent(t.text)}&lang=${LANG}` +
+          (t.voice ? `&voice=${encodeURIComponent(t.voice)}` : ''));
         a.play().catch(()=>{});
         await new Promise(r => { a.onended = r; a.onerror = r; });
       }

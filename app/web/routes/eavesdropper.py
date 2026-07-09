@@ -19,14 +19,11 @@ VOICE_CACHE: dict = {}
 
 
 def _two_voices(lang: str) -> tuple[str | None, str | None]:
+    """Two distinct NATIVE voices (V-7 rule — never an accented speaker)."""
     if lang in VOICE_CACHE:
         return VOICE_CACHE[lang]
     try:
-        from app.services import providers
-        voices = providers.elevenlabs_voices()
-        a = voices[0]["voice_id"] if voices else None
-        b = voices[1]["voice_id"] if len(voices) > 1 else a
-        VOICE_CACHE[lang] = (a, b)
+        VOICE_CACHE[lang] = tts_cache.resolve_voice_pair(lang)
     except Exception:
         VOICE_CACHE[lang] = (None, None)
     return VOICE_CACHE[lang]

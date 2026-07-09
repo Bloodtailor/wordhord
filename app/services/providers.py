@@ -198,7 +198,42 @@ def elevenlabs_voices() -> list[dict]:
     if r.status_code != 200:
         raise ProviderError("elevenlabs", f"HTTP {r.status_code}", r.status_code)
     return [{"voice_id": v["voice_id"], "name": v["name"],
-             "labels": v.get("labels", {})} for v in r.json().get("voices", [])]
+             "labels": v.get("labels", {}),
+             "verified_languages": [vl.get("language")
+                                    for vl in v.get("verified_languages", [])
+                                    if isinstance(vl, dict)]}
+            for v in r.json().get("voices", [])]
+
+
+def elevenlabs_shared_voices(language: str, page_size: int = 12) -> list[dict]:
+    """Voice Library search filtered to native speakers of `language`
+    (the V-7 rule: no EN voice ever speaks the target language)."""
+    if not config.ELEVENLABS_API_KEY:
+        raise ProviderError("elevenlabs", "no API key configured")
+    r = httpx.get(f"{config.ELEVENLABS_BASE}/shared-voices",
+                  headers={"xi-api-key": config.ELEVENLABS_API_KEY},
+                  params={"language": language, "page_size": page_size,
+                          "sort": "cloned_by_count"},
+                  timeout=30)
+    if r.status_code != 200:
+        raise ProviderError("elevenlabs", f"HTTP {r.status_code}: {r.text[:200]}",
+                            r.status_code)
+    return r.json().get("voices", [])
+
+
+def elevenlabs_add_shared_voice(public_owner_id: str, voice_id: str,
+                                new_name: str) -> str:
+    """Pull a library voice into the account; returns the new voice_id."""
+    if not config.ELEVENLABS_API_KEY:
+        raise ProviderError("elevenlabs", "no API key configured")
+    r = httpx.post(
+        f"{config.ELEVENLABS_BASE}/voices/add/{public_owner_id}/{voice_id}",
+        headers={"xi-api-key": config.ELEVENLABS_API_KEY},
+        json={"new_name": new_name}, timeout=30)
+    if r.status_code != 200:
+        raise ProviderError("elevenlabs", f"HTTP {r.status_code}: {r.text[:200]}",
+                            r.status_code)
+    return r.json().get("voice_id", voice_id)
 
 
 def elevenlabs_stt(audio: bytes, mime: str = "audio/webm",
