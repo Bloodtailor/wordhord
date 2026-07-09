@@ -176,8 +176,16 @@ def student_two():
     if due:
         api("POST", "/api/cards/rate", {"card_id": due[0]["id"], "rating": 3,
                                         "lang": "ja"})
-    batch = api("GET", "/api/drills/batch?kind=cloze&lang=ja")
-    items = batch.get("items", [])
+    # session close kicks the pre-generation scheduler (the product's real
+    # flow: "drills generate in the background after your conversation")
+    api("POST", "/api/chat/close", {"chat": "main", "lang": "ja"})
+    items = []
+    for _ in range(50):
+        time.sleep(5)
+        batch = api("GET", "/api/drills/batch?kind=cloze&lang=ja")
+        items = batch.get("items", [])
+        if len(items) >= 3:
+            break
     check("cloze batch serves from the pool", len(items) >= 3, f"{len(items)}")
     gate_lex = None
     for it in items[:6]:

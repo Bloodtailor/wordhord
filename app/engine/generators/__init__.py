@@ -90,7 +90,7 @@ def gen_reader_chapter(lang: str, user: int = 1, *, retelling_of: str = "",
         if feedback:
             m.append({"role": "user", "content": feedback})
         return providers.deepseek_chat(m, json_mode=True, temperature=0.9,
-                                       max_tokens=6000)["text"]
+                                       max_tokens=8000)["text"]
 
     try:
         env, _ = eng_envelope.generate_validated(call, language=lang)

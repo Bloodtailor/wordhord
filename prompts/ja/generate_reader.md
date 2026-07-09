@@ -8,7 +8,7 @@ TASK: {{TASK_DESC}}
 THE LEVEL CONTRACT: the reader knows roughly these words (sample): {{KNOWN_SAMPLE}}
 Write so that almost every content word is from this level; introduce roughly ONE new word per sentence, only where context makes it guessable. Natural Japanese, real narrative voice — never word-list prose. {{DENSITY_NOTE}}
 
-LENGTH: one chapter of 300–600 Japanese characters. If the story needs more chapters, end this one at a natural pause and add "has_next": true.
+LENGTH: one chapter of 300–400 Japanese characters (hard ceiling 450 — the full annotation must fit in your reply). If the story needs more chapters, end this one at a natural pause and add "has_next": true.
 
 {{INCLUDE:ja/_rulebook.md}}
 
