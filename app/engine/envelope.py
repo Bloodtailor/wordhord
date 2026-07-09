@@ -27,6 +27,32 @@ class EnvelopeError(Exception):
         super().__init__("; ".join(problems[:5]))
 
 
+def _repair_joiners(text: str, tokens: list[dict]) -> None:
+    """Mechanical joiner repair (convention enforcement, not trust): if the
+    token SURFACES match text in order, recompute each joiner as the exact
+    gap between consecutive surfaces. Fixes models that guess whitespace."""
+    pos = 0
+    spans = []
+    for t in tokens:
+        surf = t.get("surface", "")
+        if not surf:
+            return
+        idx = text.find(surf, pos)
+        # gaps between surfaces may only be whitespace — anything else means
+        # the tokenization itself is wrong and must bounce back to the model
+        if idx == -1 or idx - pos > 4 or not text[pos:idx].isspace() and idx != pos:
+            return
+        spans.append((t, idx, idx + len(surf)))
+        pos = idx + len(surf)
+    if spans and spans[0][1] != 0:
+        return
+    if pos != len(text) and not text[pos:].isspace():
+        return
+    for k, (t, _start, end) in enumerate(spans):
+        nxt = spans[k + 1][1] if k + 1 < len(spans) else len(text)
+        t["joiner"] = text[end:nxt]
+
+
 def validate(env: dict, language: str = "ja") -> list[str]:
     """Returns a list of problems; empty list = valid."""
     problems: list[str] = []
@@ -42,10 +68,15 @@ def validate(env: dict, language: str = "ja") -> list[str]:
         return problems
 
     # D4 — concat-exactness with token-attached joiners.
+    _repair_joiners(text, tokens)
     rebuilt = "".join(t.get("surface", "") + t.get("joiner", "") for t in tokens)
     if rebuilt != text:
+        i = next((k for k in range(min(len(rebuilt), len(text)))
+                  if rebuilt[k] != text[k]), min(len(rebuilt), len(text)))
         problems.append(
-            f"concat mismatch: rebuilt {len(rebuilt)} chars != text {len(text)}")
+            "concat mismatch at char %d: text has %r, your tokens rebuild to %r "
+            "— token surfaces must be exact contiguous substrings of text"
+            % (i, text[max(0, i - 5):i + 8], rebuilt[max(0, i - 5):i + 8]))
 
     for i, tok in enumerate(tokens):
         if rulebook.is_punct_token(tok):
@@ -86,7 +117,7 @@ def known_rate(env: dict, known_check: Callable[[dict], bool]) -> float:
 
 
 def parse_llm_json(raw: str) -> dict:
-    """LLM output → dict, tolerating markdown fences."""
+    """LLM output → dict, tolerating markdown fences and truncated closers."""
     raw = raw.strip()
     if raw.startswith("```"):
         raw = raw.split("\n", 1)[1] if "\n" in raw else raw
@@ -94,7 +125,27 @@ def parse_llm_json(raw: str) -> dict:
             raw = raw.rstrip()[:-3]
         if raw.lstrip().startswith("json"):
             raw = raw.lstrip()[4:]
-    return json.loads(raw)
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        # brace-balance repair for responses cut off mid-closer
+        stack = []
+        in_str = esc = False
+        for ch in raw:
+            if esc:
+                esc = False
+            elif ch == "\\" and in_str:
+                esc = True
+            elif ch == '"':
+                in_str = not in_str
+            elif not in_str:
+                if ch in "{[":
+                    stack.append("}" if ch == "{" else "]")
+                elif ch in "}]" and stack:
+                    stack.pop()
+        if in_str:
+            raw += '"'
+        return json.loads(raw + "".join(reversed(stack)))
 
 
 def generate_validated(call: Callable[[str | None], str], *, language: str = "ja",

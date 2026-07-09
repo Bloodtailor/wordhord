@@ -446,3 +446,14 @@ class AppState(Base):
     __tablename__ = "app_state"
     key: Mapped[str] = mapped_column(String(80), primary_key=True)
     value: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class SpendRow(Base):
+    """Append-only spend ledger — insert-only kills cross-process races."""
+    __tablename__ = "spend_row"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ts: Mapped[dt.datetime] = mapped_column(DateTime, default=now)
+    month: Mapped[str] = mapped_column(String(7), index=True)
+    provider: Mapped[str] = mapped_column(String(24))
+    usd: Mapped[float] = mapped_column(Float)
+    detail: Mapped[str] = mapped_column(String(80), default="")

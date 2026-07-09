@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Wordhord{% endblock %}</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/word_services.js"></script>
+</head>
+<body>
+<div class="shell">
+  {% if not hide_nav %}
+  <nav class="sidebar">
+    <div class="brand">Wordhord</div>
+    {% for item in nav %}
+      {% if item.section %}<div class="section">{{ item.section }}</div>
+      {% elif item.locked %}<a class="locked" title="{{ item.hint }}">{{ item.label }}</a>
+      {% else %}<a href="{{ item.href }}" class="{{ 'active' if item.active }}">{{ item.label }}</a>{% endif %}
+    {% endfor %}
+  </nav>
+  {% endif %}
+  <main class="main">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% block scripts %}{% endblock %}
+</body>
+</html>

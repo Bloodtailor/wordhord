@@ -83,7 +83,9 @@ def test_d4_whitespace_joiners_spaced_language():
     assert not any("concat" in p for p in probs), probs
 
 
-def test_d4_missing_joiner_caught():
+def test_d4_missing_joiners_mechanically_repaired():
+    """Whitespace joiners a model forgot are machine-derived (D4: the
+    convention is enforced, not trusted) — non-whitespace gaps still fail."""
     env = {
         "text": "Ich stehe auf.",
         "tokens": [
@@ -95,7 +97,19 @@ def test_d4_missing_joiner_caught():
         ],
         "meta": {"language": "de"},
     }
-    assert any("concat" in p for p in envelope.validate(env, "de"))
+    assert not any("concat" in p for p in envelope.validate(env, "de"))
+    assert env["tokens"][0]["joiner"] == " " and env["tokens"][2]["joiner"] == ""
+    # a non-whitespace gap (dropped character) is NOT repairable
+    bad = {
+        "text": "Ich stehe auf.",
+        "tokens": [
+            {"surface": "Ic", "reading": "x", "lemma": "ich",
+             "lemma_reading": "x", "pos": "pronoun", "gloss_en": "I"},
+            {"surface": "stehe auf.", "pos": "punct", "gloss_en": ""},
+        ],
+        "meta": {"language": "de"},
+    }
+    assert any("concat" in p for p in envelope.validate(bad, "de"))
 
 
 def test_reading_script_rule():

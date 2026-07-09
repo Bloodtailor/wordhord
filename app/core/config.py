@@ -38,14 +38,14 @@ ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
 DEEPSEEK_BASE = "https://api.deepseek.com"
 DEEPSEEK_MODEL = "deepseek-chat"
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
-GEMINI_MODEL = "gemini-2.0-flash"
+GEMINI_MODEL = "gemini-flash-latest"   # rolling alias — survives model retirements
 ELEVENLABS_BASE = "https://api.elevenlabs.io/v1"
 ELEVENLABS_MODEL = "eleven_multilingual_v2"
 
 # $/1M tokens — [ESTIMATE] price table; spend is computed usage × these.
 PRICES = {
     "deepseek-chat": {"input": 0.28, "output": 0.42},
-    "gemini-2.0-flash": {"input": 0.10, "output": 0.40},
+    "gemini-flash-latest": {"input": 0.30, "output": 2.50},
     # ElevenLabs: dollars per 1k characters on the starter tier [ESTIMATE].
     "elevenlabs_per_1k_chars": 0.30,
 }
@@ -142,4 +142,5 @@ LONG_ABSENCE_DAYS = 14
 
 # ------------------------------------------------------------------ server
 HOST = "127.0.0.1"
-PORT = int(os.getenv("WORDHORD_PORT", "8765"))
+# PORT: dev harnesses (preview) inject PORT; WORDHORD_PORT overrides; 8765 default.
+PORT = int(os.getenv("WORDHORD_PORT") or os.getenv("PORT") or "8765")

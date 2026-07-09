@@ -1,57 +1,42 @@
 """Spend meter — self-computed, never provider-queried.
 
 Every LLM response reports exact token usage; ElevenLabs reports characters;
-multiply by the price table. Caps degrade gracefully: audio first (Degraded),
-then paid calls halt (Halted). Copy for the banners lives in the copy deck.
+multiply by the price table. Append-only ledger (INSERT only — safe across
+processes); summaries aggregate. Caps degrade gracefully: audio first
+(Degraded), then paid calls halt (Halted).
 """
 from __future__ import annotations
 
 import datetime as dt
-import threading
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core import config
 from app.core.db import session_scope
-from app.core.models import AppState
+from app.core.models import SpendRow
 
 ALLOWED, DEGRADED, HALTED = "allowed", "degraded", "halted"
-_lock = threading.Lock()
-_MONTH_KEY = "spend_month"
 
 
 def _month() -> str:
     return dt.date.today().strftime("%Y-%m")
 
 
-def _load() -> dict:
-    with session_scope() as s:
-        row = s.get(AppState, _MONTH_KEY)
-        data = row.value if row else {}
-    if data.get("month") != _month():
-        data = {"month": _month(), "total_usd": 0.0, "by_provider": {}, "calls": 0}
-    return data
-
-
 def record(provider: str, usd: float, detail: str = ""):
-    with _lock, session_scope() as s:
-        row = s.get(AppState, _MONTH_KEY)
-        data = row.value if row else {}
-        if data.get("month") != _month():
-            data = {"month": _month(), "total_usd": 0.0, "by_provider": {}, "calls": 0}
-        data["total_usd"] = round(data.get("total_usd", 0.0) + usd, 6)
-        by = data.setdefault("by_provider", {})
-        by[provider] = round(by.get(provider, 0.0) + usd, 6)
-        data["calls"] = data.get("calls", 0) + 1
-        if row:
-            row.value = dict(data)
-        else:
-            s.add(AppState(key=_MONTH_KEY, value=data))
+    with session_scope() as s:
+        s.add(SpendRow(month=_month(), provider=provider,
+                       usd=round(usd, 6), detail=detail[:80]))
+
+
+def month_total() -> float:
+    with session_scope() as s:
+        return s.execute(select(func.coalesce(func.sum(SpendRow.usd), 0.0))
+                         .where(SpendRow.month == _month())).scalar() or 0.0
 
 
 def guard(call_cost_est: float = 0.0, kind: str = "text") -> str:
-    """Allowed | Degraded (audio halts, text continues) | Halted (paid calls stop)."""
-    total = _load().get("total_usd", 0.0)
+    """Allowed | Degraded (audio halts, text continues) | Halted (paid stops)."""
+    total = month_total()
     if total + call_cost_est >= config.SPEND_HARD_CAP_USD:
         return HALTED
     if total + call_cost_est >= config.SPEND_SOFT_CAP_USD:
@@ -60,10 +45,16 @@ def guard(call_cost_est: float = 0.0, kind: str = "text") -> str:
 
 
 def summary() -> dict:
-    data = _load()
-    data["soft_cap"] = config.SPEND_SOFT_CAP_USD
-    data["hard_cap"] = config.SPEND_HARD_CAP_USD
-    return data
+    with session_scope() as s:
+        rows = s.execute(
+            select(SpendRow.provider, func.sum(SpendRow.usd), func.count())
+            .where(SpendRow.month == _month())
+            .group_by(SpendRow.provider)).all()
+    by = {p: round(u, 6) for p, u, _ in rows}
+    return {"month": _month(), "total_usd": round(sum(by.values()), 6),
+            "by_provider": by, "calls": sum(c for _, _, c in rows),
+            "soft_cap": config.SPEND_SOFT_CAP_USD,
+            "hard_cap": config.SPEND_HARD_CAP_USD}
 
 
 def llm_cost(model: str, tokens_in: int, tokens_out: int) -> float:
