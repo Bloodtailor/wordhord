@@ -40,7 +40,9 @@ DEEPSEEK_MODEL = "deepseek-chat"
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
 GEMINI_MODEL = "gemini-flash-latest"   # rolling alias — survives model retirements
 ELEVENLABS_BASE = "https://api.elevenlabs.io/v1"
-ELEVENLABS_MODEL = "eleven_multilingual_v2"
+# turbo v2.5 honors language_code — multilingual_v2 GUESSES the language per
+# clip (kanji → Mandarin readings on short text; measured live on tour).
+ELEVENLABS_MODEL = "eleven_turbo_v2_5"
 
 # $/1M tokens — [ESTIMATE] price table; spend is computed usage × these.
 PRICES = {

@@ -79,12 +79,17 @@ async def set_prefs(req: Request):
 @router.post("/api/settings/voice")
 async def set_voice(req: Request):
     b = await req.json()
+    from sqlalchemy.orm.attributes import flag_modified
     with session_scope() as s:
         row = s.get(Language, b["language"])
         if row:
             settings = dict(row.settings or {})
             settings["teacher_voice"] = b.get("voice_id") or None
+            # explicit choice is law; empty selection returns to auto-native
+            settings["teacher_voice_source"] = "user" if b.get("voice_id") \
+                else "auto"
             row.settings = settings
+            flag_modified(row, "settings")
     from app.services import tts_cache
     tts_cache._voice_cache.clear()
     return {"ok": True}

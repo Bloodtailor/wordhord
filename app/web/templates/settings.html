@@ -35,7 +35,7 @@
     {{ l.name }} {% if l.active %}<span class="small" style="color:var(--accent2)">active</span>{% endif %}
     {% if l.active %}
     · voice: <select data-voice-lang="{{ l.code }}">
-        <option value="">(first on your account)</option>
+        <option value="">(auto: native speaker)</option>
         {% for v in voices %}<option value="{{ v.voice_id }}" {{ 'selected' if v.voice_id == l.voice }}>{{ v.name }}</option>{% endfor %}
       </select>
     · <a href="/placement" onclick="fetch('/api/placement/start', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({lang:'{{ l.code }}'})})">test me again</a>

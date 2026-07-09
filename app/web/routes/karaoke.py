@@ -57,7 +57,8 @@ def prepare(content_id: int, lang: str = "ja", user: int = 1):
     if not voice:
         return {"error": "no voice available"}
     try:
-        res = providers.elevenlabs_tts_timestamps(text, voice)
+        res = providers.elevenlabs_tts_timestamps(text, voice,
+                                                  language_code=lang)
     except Exception as e:
         return {"error": f"audio failed: {str(e)[:100]}"}
     audio_path = config.AUDIO_CACHE_DIR / lang / (

@@ -72,6 +72,16 @@ def _pick_native_voice(lang: str) -> str | None:
     return None
 
 
+def _voice_is_native_now(voice_id: str, lang: str) -> bool:
+    try:
+        for v in providers.elevenlabs_voices():
+            if v["voice_id"] == voice_id:
+                return _is_native(v, lang)
+    except Exception:
+        return True  # can't check offline: trust the pin
+    return False  # pinned voice no longer on the account
+
+
 def resolve_voice(lang: str) -> str | None:
     if lang in _voice_cache:
         return _voice_cache[lang]
@@ -80,7 +90,14 @@ def resolve_voice(lang: str) -> str | None:
             return _voice_cache[lang]
         with session_scope() as s:
             row = s.get(Language, lang)
-            v = (row.settings or {}).get("teacher_voice") if row else None
+            settings = (row.settings or {}) if row else {}
+            v = settings.get("teacher_voice")
+            source = settings.get("teacher_voice_source", "auto")
+        # a USER-chosen voice is law; an AUTO pick self-heals if it turns
+        # out non-native (stale pins from earlier versions included)
+        if v and source == "auto" and lang != "en" and \
+                not _voice_is_native_now(v, lang):
+            v = None
         if not v:
             v = _pick_native_voice(lang)
             if v:
@@ -89,6 +106,7 @@ def resolve_voice(lang: str) -> str | None:
                     if row:
                         settings = dict(row.settings or {})
                         settings["teacher_voice"] = v
+                        settings["teacher_voice_source"] = "auto"
                         row.settings = settings
                         from sqlalchemy.orm.attributes import flag_modified
                         flag_modified(row, "settings")
@@ -127,7 +145,10 @@ def resolve_voice_pair(lang: str) -> tuple[str | None, str | None]:
 
 
 def _path_for(text: str, lang: str, voice: str, speed: float) -> Path:
-    h = hashlib.sha256(f"{lang}|{voice}|{speed}|{text}".encode()).hexdigest()[:32]
+    # model + forced language are part of the identity: clips rendered under
+    # the old guess-the-language model must never be served again
+    key = f"{config.ELEVENLABS_MODEL}|{lang}|{voice}|{speed}|{text}"
+    h = hashlib.sha256(key.encode()).hexdigest()[:32]
     d = config.AUDIO_CACHE_DIR / lang
     d.mkdir(parents=True, exist_ok=True)
     return d / f"{h}.mp3"
@@ -146,7 +167,7 @@ def speak(text: str, lang: str, voice: str | None = None,
     if spend.guard(spend.tts_cost(len(text)), kind="audio") != spend.ALLOWED:
         return None
     try:
-        audio = providers.elevenlabs_tts(text, voice)
+        audio = providers.elevenlabs_tts(text, voice, language_code=lang)
     except Exception:
         return None
     p.write_bytes(audio)

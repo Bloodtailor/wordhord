@@ -145,17 +145,28 @@ def gemini_generate(prompt: str, *, json_mode: bool = False,
 # ---------------------------------------------------------------- ElevenLabs
 
 def elevenlabs_tts(text: str, voice_id: str, *, model: str | None = None,
+                   language_code: str | None = None,
                    timeout: float = 60.0) -> bytes:
+    """language_code FORCES the output language (turbo/flash v2.5) — without
+    it the model guesses per clip and reads kanji as Mandarin on short text."""
     if not config.ELEVENLABS_API_KEY:
         raise ProviderError("elevenlabs", "no API key configured")
     state = spend.guard(spend.tts_cost(len(text)), kind="audio")
     if state in (spend.HALTED, spend.DEGRADED):
         raise SpendHalted("audio degraded: cache-only")
+    body = {"text": text, "model_id": model or config.ELEVENLABS_MODEL}
+    if language_code:
+        body["language_code"] = language_code
     r = httpx.post(
         f"{config.ELEVENLABS_BASE}/text-to-speech/{voice_id}",
         headers={"xi-api-key": config.ELEVENLABS_API_KEY},
-        json={"text": text, "model_id": model or config.ELEVENLABS_MODEL},
-        timeout=timeout)
+        json=body, timeout=timeout)
+    if r.status_code == 400 and language_code and "language" in r.text.lower():
+        body.pop("language_code")  # model without enforcement: retry plain
+        r = httpx.post(
+            f"{config.ELEVENLABS_BASE}/text-to-speech/{voice_id}",
+            headers={"xi-api-key": config.ELEVENLABS_API_KEY},
+            json=body, timeout=timeout)
     if r.status_code != 200:
         raise ProviderError("elevenlabs", f"HTTP {r.status_code}: {r.text[:200]}",
                             r.status_code)
@@ -165,6 +176,7 @@ def elevenlabs_tts(text: str, voice_id: str, *, model: str | None = None,
 
 def elevenlabs_tts_timestamps(text: str, voice_id: str, *,
                               model: str | None = None,
+                              language_code: str | None = None,
                               timeout: float = 120.0) -> dict:
     """TTS with character-level alignment (karaoke word-sync). Returns
     {audio_b64, chars, starts, ends} or raises."""
@@ -173,11 +185,13 @@ def elevenlabs_tts_timestamps(text: str, voice_id: str, *,
     state = spend.guard(spend.tts_cost(len(text)), kind="audio")
     if state in (spend.HALTED, spend.DEGRADED):
         raise SpendHalted("audio degraded: cache-only")
+    body = {"text": text, "model_id": model or config.ELEVENLABS_MODEL}
+    if language_code:
+        body["language_code"] = language_code
     r = httpx.post(
         f"{config.ELEVENLABS_BASE}/text-to-speech/{voice_id}/with-timestamps",
         headers={"xi-api-key": config.ELEVENLABS_API_KEY},
-        json={"text": text, "model_id": model or config.ELEVENLABS_MODEL},
-        timeout=timeout)
+        json=body, timeout=timeout)
     if r.status_code != 200:
         raise ProviderError("elevenlabs", f"HTTP {r.status_code}: {r.text[:200]}",
                             r.status_code)
