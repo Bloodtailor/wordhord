@@ -28,9 +28,10 @@ first. Check items off as you redline them.
       guesses; prototype parity but untuned.
 - [ ] **Share card** — the hoard card has no export-as-image yet (stub:
       screenshot works). Design wanted.
-- [ ] **Voice picks** — teacher voice defaults to the first voice on your
-      ElevenLabs account; pick real ones per language in Settings. The Dojo
-      uses stock voice as model — your clone flow (IVC) not wired tonight.
+- [ ] **Voice picks** — the app now auto-pulls a NATIVE speaker per language
+      from the ElevenLabs Voice Library (ja: Otani; Eavesdropper adds a
+      second, Ishibashi). Override anytime in Settings. The Dojo uses the
+      native stock voice as model — your clone flow (IVC) not wired yet.
 - [ ] **Hoard composition line** ("rich in: food · games") — data exists via
       content topics but the line is not rendered yet; wants your call on
       how topics aggregate.
