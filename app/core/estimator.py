@@ -35,8 +35,12 @@ def observations(alpha: float, beta: float) -> float:
 
 def get_or_create_ks(s: OrmSession, user: int, language: str, item_type: str,
                      item_id: int, channel: str) -> KnowledgeState:
+    # language MUST be part of the key: symbol ids deliberately repeat across
+    # languages (base 1000), and without this filter Korean garden practice
+    # updated the Japanese kana rows (found live, session 4).
     ks = s.execute(select(KnowledgeState).where(
-        KnowledgeState.user == user, KnowledgeState.item_type == item_type,
+        KnowledgeState.user == user, KnowledgeState.language == language,
+        KnowledgeState.item_type == item_type,
         KnowledgeState.item_id == item_id, KnowledgeState.channel == channel,
     )).scalar_one_or_none()
     if ks is None:
@@ -69,7 +73,8 @@ def derive_item_status(s: OrmSession, user: int, language: str,
                        item_type: str, item_id: int) -> str:
     """The status ladder for one item, from its channel rows + evidence gates."""
     rows = s.execute(select(KnowledgeState).where(
-        KnowledgeState.user == user, KnowledgeState.item_type == item_type,
+        KnowledgeState.user == user, KnowledgeState.language == language,
+        KnowledgeState.item_type == item_type,
         KnowledgeState.item_id == item_id,
         KnowledgeState.channel != OVERALL)).scalars().all()
     if not rows:

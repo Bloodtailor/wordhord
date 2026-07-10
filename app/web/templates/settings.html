@@ -18,6 +18,7 @@
       </select>
       <span class="small dim voice-loading">loading voices…</span>
       · <a href="#" data-retest="{{ l.code }}">test me again</a>
+      · <a href="#" class="small" data-restart-lang="{{ l.code }}" style="color:var(--danger)">restart from scratch</a>
     {% else %}
       <button class="btn small" onclick="location.href='/onboarding'">start {{ l.name }} →</button>
     {% endif %}
@@ -108,11 +109,15 @@
   restores the archive exactly as it was.</p>
   <button class="btn danger" id="restart">Archive and restart {{ lang }}</button>
   {% if archived %}
-  <h4>Archived runs</h4>
+  <h4>Archived runs — restore any of them, exactly as they were</h4>
+  <p class="small dim" style="margin-top:-6px">Restoring archives the current
+  run of that language first, so you can flip between runs freely.</p>
   {% for a in archived %}
-  <div class="small">{{ a.language }} · {{ a.created }}
-    {% if not a.has_archive %}<span class="dim">(profile only — predates data archives)</span>{% endif %}
-    <button class="btn small" data-restore="{{ a.id }}">bring back</button></div>
+  <div class="small" style="margin:5px 0">
+    <b>{{ a.language }}</b> · started {{ a.created }}
+    {% if a.summary %}<span class="dim">· {{ a.summary.words }} words · {{ a.summary.chats }} chat messages · {{ a.summary.cards }} cards</span>
+    {% elif not a.has_archive %}<span class="dim">(profile only — predates data archives; restores empty)</span>{% endif %}
+    <button class="btn small" data-restore="{{ a.id }}">⤺ restore this run</button></div>
   {% endfor %}
   {% endif %}
 </div>
@@ -138,6 +143,15 @@
     await api('/api/settings/active_language', {language: a.dataset.retest});
     await api('/api/placement/start', {lang: a.dataset.retest});
     location.href = '/placement';
+  });
+  // restart ANY started language, not just the current one
+  document.querySelectorAll('[data-restart-lang]').forEach(a => a.onclick = async (e) => {
+    e.preventDefault();
+    const l = a.dataset.restartLang;
+    if (!confirm('Start ' + l + ' completely over as a brand-new student? Current progress is archived to a file first and can be restored below.')) return;
+    const d = await api('/api/settings/restart', {lang: l});
+    if (l === LANG) location.href = d.next;   // restarting the language you're in → onboarding
+    else location.reload();                   // another language → it now shows as startable
   });
 
   // ------- microphone -------

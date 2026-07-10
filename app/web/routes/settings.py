@@ -48,7 +48,9 @@ def settings_page(request: Request, user: int = 1, lang: str = ""):
                            archived=[{"id": p.id, "language": p.language,
                                       "created": p.created.strftime("%Y-%m-%d"),
                                       "has_archive": bool((p.trigger_snapshot or {})
-                                                          .get("archive_file"))}
+                                                          .get("archive_file")),
+                                      "summary": (p.trigger_snapshot or {})
+                                                 .get("archive_summary")}
                                      for p in profiles if p.archived],
                            backups=[{"name": b.name,
                                      "when": dt.datetime.fromtimestamp(
@@ -186,9 +188,12 @@ async def restart(req: Request):
 
 @router.post("/api/settings/restore")
 async def restore_profile(req: Request):
-    """Bring back an archived run: the active run of that language (if any)
-    is archived the same way first, then the chosen archive reimports."""
+    """Bring back an archived run, exactly as it was. The live run of that
+    language (if any) is archived the same way first — you can flip between
+    runs freely. Any orphaned learner data is archived too, never merged:
+    importing on top of leftovers would double-count knowledge."""
     b = await req.json()
+    from app.services import languages as lang_svc
     from app.services import profile_archive
     with session_scope() as s:
         prof = s.get(Profile, b["profile_id"])
@@ -198,9 +203,15 @@ async def restore_profile(req: Request):
         if active and active.id != prof.id:
             profile_archive.archive_and_wipe(s, prof.user, prof.language, active)
             active.archived = True
+        elif active is None:
+            # no live profile, but stray rows may exist (pre-archive-era
+            # restarts): archive them unattached, then start clean
+            profile_archive.archive_and_wipe(s, prof.user, prof.language, None)
         fname = (prof.trigger_snapshot or {}).get("archive_file")
         imported = profile_archive.import_archive(s, fname) if fname else False
         prof.archived = False
+        # "back to how it was" includes being IN that language
+        lang_svc.set_active(s, prof.user, prof.language)
     return {"ok": True, "imported": imported,
             "note": "" if imported else
             "profile restored; no data archive existed for it (it predates "

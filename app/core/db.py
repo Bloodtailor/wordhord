@@ -103,7 +103,8 @@ def _backup():
 
 
 def init_db():
-    """Create-or-migrate. Fresh db → v3 direct; older → backup then migrate."""
+    """Create-or-migrate. Fresh db → current version direct; older → backup
+    then migrate."""
     fresh = not config.DB_PATH.exists()
     with engine.connect() as conn:
         ver = _user_version(conn)
@@ -111,10 +112,42 @@ def init_db():
             conn.close()
             _backup()
     Base.metadata.create_all(engine)
+    if not fresh:
+        _migrate_v4()
     with engine.connect() as conn:
         conn.execute(text(f"PRAGMA user_version={config.SCHEMA_VERSION}"))
         conn.commit()
     _seed()
+
+
+def _migrate_v4():
+    """v3→v4: knowledge_state's unique key gains `language` — symbol ids
+    repeat across languages by design, and the v3 key made cross-language
+    rows collide (ko garden practice landed on ja kana rows)."""
+    with engine.connect() as conn:
+        if _user_version(conn) >= 4:
+            return
+        row = conn.execute(text(
+            "SELECT sql FROM sqlite_master WHERE type='table' "
+            "AND name='knowledge_state'")).scalar()
+        import re as _re
+        has_v4_key = bool(row) and bool(_re.search(
+            r'UNIQUE\s*\(\s*"?user"?\s*,\s*"?language"?', row, _re.I))
+        if not row or has_v4_key:
+            return  # already has the v4 constraint
+        conn.execute(text("ALTER TABLE knowledge_state RENAME TO ks_v3"))
+        # the rename drags named indexes along — free the names for create_all
+        conn.execute(text("DROP INDEX IF EXISTS ix_knowledge_user_lang"))
+        conn.commit()
+    Base.metadata.create_all(engine)   # recreates knowledge_state at v4
+    with engine.connect() as conn:
+        conn.execute(text(
+            "INSERT INTO knowledge_state (id, user, language, item_type, "
+            "item_id, channel, alpha, beta, status, exposures, last_seen) "
+            "SELECT id, user, language, item_type, item_id, channel, alpha, "
+            "beta, status, exposures, last_seen FROM ks_v3"))
+        conn.execute(text("DROP TABLE ks_v3"))
+        conn.commit()
 
 
 def _seed():

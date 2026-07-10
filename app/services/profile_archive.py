@@ -106,10 +106,20 @@ def archive_and_wipe(s: OrmSession, user: int, lang: str,
     fname = f"{lang}-{stamp}.json"
     (ARCHIVE_DIR / fname).write_text(
         json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    # a one-line fingerprint so multiple archived runs are tellable apart
+    ks = data["tables"].get("knowledge_state", [])
+    summary = {
+        "words": sum(1 for r in ks if r.get("item_type") == "lexeme"
+                     and r.get("channel") == "overall"
+                     and r.get("status") in ("familiar", "mastered")),
+        "chats": len(data["tables"].get("chat_message", [])),
+        "cards": len(data["tables"].get("card", [])),
+    }
     wipe_learner_data(s, user, lang)
     if profile is not None:
         snap = dict(profile.trigger_snapshot or {})
         snap["archive_file"] = fname
+        snap["archive_summary"] = summary
         profile.trigger_snapshot = snap
         from sqlalchemy.orm.attributes import flag_modified
         flag_modified(profile, "trigger_snapshot")

@@ -200,7 +200,9 @@ class KnowledgeState(Base):
     exposures: Mapped[int] = mapped_column(Integer, default=0)
     last_seen: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
     __table_args__ = (
-        UniqueConstraint("user", "item_type", "item_id", "channel",
+        # language IS part of the key — symbol ids repeat across languages
+        # by design (schema v4; v3 omitted it and ko practice collided with ja)
+        UniqueConstraint("user", "language", "item_type", "item_id", "channel",
                          name="uq_knowledge"),
         Index("ix_knowledge_user_lang", "user", "language", "item_type"),
     )
