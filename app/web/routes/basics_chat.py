@@ -16,7 +16,7 @@ from sqlalchemy import select
 from app.core.db import session_scope
 from app.core.models import ChatMessage, Language, User
 from app.engine import prompts, twopass
-from app.services import memories, providers, wing_pool
+from app.services import memories, providers
 from app.web import render
 
 router = APIRouter()
@@ -189,8 +189,6 @@ async def send(req: Request):
         s.add(msg)
         s.flush()
         msg_id, prev_text = msg.id, prev.text if prev else ""
-        prof = render.get_profile(s, user, lang)
-        stage = _stage(prof) if prof else 0
 
     def retro():
         try:

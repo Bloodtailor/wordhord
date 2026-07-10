@@ -11,8 +11,8 @@ from sqlalchemy import func, select
 
 from app.core import config, estimator
 from app.core.db import get_state, session_scope
-from app.core.models import (BlackBook, Card, ChatMessage, Evidence,
-                             KnowledgeState, Lexeme, Profile, Session, User)
+from app.core.models import (BlackBook, Card, Evidence, KnowledgeState,
+                             Profile, Session, User)
 from app.services import celebrations, spend, unlocks
 from app.web import render
 

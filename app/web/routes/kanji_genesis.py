@@ -4,15 +4,14 @@ candidates are original proposals only — no Heisig names verbatim (ledger:
 derivative-work hygiene)."""
 from __future__ import annotations
 
-import json
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select
 
-from app.core import estimator, evidence
+from app.core import evidence
 from app.core.db import session_scope
-from app.core.models import Component, Kanji, KnowledgeState, Lexeme, LexemeKanji
+from app.core.models import Component, Kanji, Lexeme, LexemeKanji
 from app.engine import envelope as eng_envelope
 from app.services import providers
 from app.web import render

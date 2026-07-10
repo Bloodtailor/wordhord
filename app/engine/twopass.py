@@ -8,8 +8,6 @@ crediting (exposure at annotate-complete; produce via retroactive annotation).
 """
 from __future__ import annotations
 
-import json
-import random
 from typing import Iterator
 
 from sqlalchemy import select
@@ -17,7 +15,7 @@ from sqlalchemy.orm import Session as OrmSession
 
 from app.core import config, estimator, evidence
 from app.core.db import session_scope
-from app.core.models import ChatMessage, Language, Lexeme, Profile
+from app.core.models import ChatMessage, Language, Profile
 from app.engine import envelope as eng_envelope
 from app.engine import identity, prompts, rulebook
 from app.services import content_pool, frontier, memories, providers, unlocks
@@ -283,7 +281,7 @@ def _revealed_ids(s: OrmSession, user: int, teacher_msg: ChatMessage) -> set[int
     from app.core.models import Evidence
     rows = s.execute(select(Evidence.item_id).where(
         Evidence.user == user, Evidence.signal == "reveal_click",
-        Evidence.context_ref.like(f"%content:%"))).scalars().all()
+        Evidence.context_ref.like("%content:%"))).scalars().all()
     # cheap over-approximation: any recently revealed word counts as revealed
     return set(rows)
 

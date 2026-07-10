@@ -2,7 +2,6 @@
 Borderline judge-doubt → the student passes (ledger)."""
 from __future__ import annotations
 
-import json
 import random
 
 from fastapi import APIRouter, Request

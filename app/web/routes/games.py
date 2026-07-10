@@ -5,12 +5,10 @@ interaction contracts; these serve real data to the same interactions."""
 from __future__ import annotations
 
 import datetime as dt
-import json
 import random
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy import select
 
 from app.core import config, evidence
 from app.core.db import get_state, session_scope, set_state

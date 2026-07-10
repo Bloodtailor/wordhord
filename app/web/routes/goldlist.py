@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from app.core import evidence
 from app.core.db import session_scope
-from app.core.models import GoldList, GoldListEntry, Lexeme
+from app.core.models import GoldList, GoldListEntry
 from app.services import frontier
 from app.web import render
 

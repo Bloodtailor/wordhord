@@ -14,7 +14,7 @@ import threading
 from pathlib import Path
 
 from app.core import config
-from app.core.db import get_state, session_scope, set_state
+from app.core.db import session_scope
 from app.core.models import Language
 from app.services import providers, spend
 

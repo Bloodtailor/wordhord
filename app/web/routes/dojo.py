@@ -15,7 +15,7 @@ from app.core import config, evidence
 from app.core.db import get_state, session_scope, set_state
 from app.core.models import Content, PronArchive
 from app.engine import rulebook
-from app.services import content_pool, providers, tts_cache
+from app.services import content_pool, providers
 from app.web import render
 
 router = APIRouter()

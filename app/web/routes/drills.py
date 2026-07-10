@@ -7,7 +7,6 @@ import random
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
-from sqlalchemy import select
 
 from app.core import evidence
 from app.core.db import session_scope
@@ -47,8 +46,6 @@ def batch(kind: str = "cloze", n: int = 10, lang: str = "ja", user: int = 1):
                 "target_lexeme_id": _target_lexeme(row, target)}
         if kind == "cloze":
             item["blanked"] = row.text.replace(target, "＿＿", 1)
-            others = [w for w in words if w != target and
-                      not rulebook.is_punct_token({"surface": w, "pos": ""})]
             item["choices"] = _choices(target, rows, row.id)
         elif kind == "stranger":
             if not d.get("stranger_sentence"):

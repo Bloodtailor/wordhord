@@ -3,7 +3,6 @@ Always viewable from day one (the motivation engine is never locked).
 'Demote this word' writes contrary evidence (ledger)."""
 from __future__ import annotations
 
-import datetime as dt
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
@@ -98,7 +97,6 @@ async def demote(req: Request):
 def truth(lang: str = "ja", user: int = 1):
     """Calibration: per band, mean predicted P(known) vs observed positive
     rate over recent behavioral evidence. Shown even when unflattering."""
-    week_ago = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7)
     with session_scope() as s:
         total_ev = s.execute(select(func.count()).select_from(Evidence).where(
             Evidence.user == user, Evidence.language == lang)).scalar() or 0

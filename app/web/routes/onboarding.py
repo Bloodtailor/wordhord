@@ -3,8 +3,6 @@ test. Keys land in the repo-local .env, sent only to their provider, never
 logged."""
 from __future__ import annotations
 
-import os
-import re
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse

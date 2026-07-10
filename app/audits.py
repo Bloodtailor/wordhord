@@ -10,7 +10,7 @@ import datetime as dt
 import json
 import sys
 
-from app.core.db import init_db, session_scope, set_state, get_state
+from app.core.db import init_db, session_scope, set_state
 from app.engine import envelope, prompts, rulebook
 from app.services import providers, spend
 
@@ -86,8 +86,6 @@ def v5(paragraphs: int = 10) -> dict:
 
 def v1(sample_size: int = 200) -> dict:
     """Gloss audit: token glosses from V-5 envelopes, Gemini-refereed."""
-    with session_scope() as s:
-        v5_res = get_state(s, "audit_v5") or {}
     # V-5's referee already covered gloss field on every token it checked.
     envs_needed = max(0, 4)
     gloss_errors = checked = 0
@@ -192,7 +190,6 @@ def v9() -> dict:
         [{"role": "system", "content": ask},
          {"role": "user", "content": json.dumps(PICTURABLE, ensure_ascii=False)}],
         json_mode=True, temperature=0.0, max_tokens=2000)["text"]).get("emoji", {})
-    import unicodedata
 
     def is_emoji_like(s: str) -> bool:
         if not s or len(s) > 8:

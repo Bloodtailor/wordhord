@@ -4,7 +4,6 @@ LLM-generated (P5 flagged for sponsor review; shippable before review).
 """
 from __future__ import annotations
 
-import json
 import random
 
 from app.core.db import get_state, session_scope, set_state

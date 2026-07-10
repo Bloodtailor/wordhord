@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app.core.db import session_scope
 from app.core.models import ChatMessage, Island
-from app.engine import prompts, rulebook
+from app.engine import rulebook
 from app.services import memories, providers
 from app.web import render
 

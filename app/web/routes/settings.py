@@ -7,7 +7,7 @@ import json
 import shutil
 
 from fastapi import APIRouter, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import select
 
 from app.core import config
@@ -142,7 +142,7 @@ def export_json(user: int = 1, lang: str = "ja", download: int = 0):
     """JSON export = the whole story (evidence + lexicon + state).
     Default response reports WHERE the file landed (pywebview has no
     download UI); ?download=1 streams the file itself."""
-    from app.core.models import Evidence, KnowledgeState, Lexeme
+    from app.core.models import Evidence, Lexeme
     out_path = config.DATA_DIR / f"wordhord-export-{lang}.json"
     with session_scope() as s:
         data = {

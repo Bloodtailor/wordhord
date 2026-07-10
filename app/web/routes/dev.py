@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import delete, select
 
 from app.core import config, estimator, evidence
-from app.core.db import get_state, session_scope, set_state
+from app.core.db import session_scope, set_state
 from app.core.models import (Card, ChatMessage, Celebration, KnowledgeState,
                              Lexeme, Queue)
 from app.services import celebrations, media, unlocks, wing_pool

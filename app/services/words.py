@@ -9,7 +9,7 @@ from __future__ import annotations
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as OrmSession
 
-from app.core import config, estimator, evidence
+from app.core import estimator, evidence
 from app.core.models import (BlackBook, Evidence, KnowledgeState, Lexeme,
                              Profile, Queue, Sense)
 from app.engine import rulebook
