@@ -81,7 +81,10 @@ def open_window(path: str = "/"):
     import webview
     webview.create_window(
         "Wordhord", f"http://{config.HOST}:{config.PORT}{path}",
-        width=1200, height=820, min_size=(900, 640))
+        width=1200, height=820, min_size=(900, 640),
+        # pywebview blocks text selection by default — highlight-to-ask
+        # (and copying anything at all) needs it on
+        text_select=True)
     webview.start()
 
 
