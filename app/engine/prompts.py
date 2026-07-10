@@ -26,6 +26,11 @@ def _raw(lang: str, task: str) -> str:
     return _INCLUDE.sub(sub, text)
 
 
+def pack_exists(lang: str) -> bool:
+    """A language is startable only when its prompt pack is on disk."""
+    return (PROMPTS_DIR / lang).is_dir()
+
+
 def load(lang: str, task: str, **vars) -> str:
     text = _raw(lang, task)
     for k, v in vars.items():

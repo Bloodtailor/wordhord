@@ -13,6 +13,14 @@ from app.services import unlocks
 templates = Jinja2Templates(directory=str(
     config.REPO_ROOT / "app" / "web" / "templates"))
 
+# Cache-buster: static URLs carry the newest file mtime, so every deploy of
+# app.css/js invalidates WebView2's (aggressive) HTTP cache. Without this the
+# window keeps running last week's JavaScript after an update.
+_STATIC_DIR = config.REPO_ROOT / "app" / "web" / "static"
+STATIC_VERSION = str(int(max(
+    (p.stat().st_mtime for p in _STATIC_DIR.glob("*")), default=0)))
+templates.env.globals["static_v"] = STATIC_VERSION
+
 FEATURE_LABELS = {
     "flashcards": ("🗂 Flashcards", "/flashcards"),
     "black_book": ("📓 Black Book", "/black-book"),

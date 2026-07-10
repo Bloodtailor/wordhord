@@ -37,12 +37,14 @@ def _write_env_key(var: str, value: str):
 
 @router.get("/onboarding", response_class=HTMLResponse)
 def onboarding_page(request: Request):
+    from app.engine import prompts as eng_prompts
     with session_scope() as s:
         langs = s.query(Language).all()
         have = {p: bool(getattr(config, v)) for p, v in KEY_VARS.items()}
         return render.templates.TemplateResponse(request, "onboarding.html", {
             "languages": [{"code": l.code, "name": l.name,
-                           "full": l.code == "ja"} for l in langs],
+                           "ready": eng_prompts.pack_exists(l.code)}
+                          for l in langs],
             "have_keys": have,
         })
 

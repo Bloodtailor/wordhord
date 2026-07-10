@@ -35,9 +35,9 @@
     (d.congress || []).forEach(c => {
       const row = h('div', '', '');
       row.style.margin = '10px 0';
-      row.append(h('span', '', c.glyph)).style.cssText = 'font-size:26px;margin-right:10px';
+      { const gl = h('span', '', c.glyph); gl.style.cssText = 'font-size:26px;margin-right:10px'; row.append(gl); }
       if (c.ratified) {
-        row.append(h('span', '', `「${c.ratified}」`)).style.color = 'var(--accent)';
+        const rt = h('span', '', `「${c.ratified}」`); rt.style.color = 'var(--accent)'; row.append(rt);
       } else {
         (c.candidates || []).forEach(cand => {
           const b = h('button', 'btn small', cand.name);
@@ -66,13 +66,13 @@
     const box = document.getElementById('kj-study');
     box.hidden = false;
     box.innerHTML = '';
-    box.append(h('div', '', char)).style.cssText = 'font-size:90px;text-align:center';
-    box.append(h('div', 'dim small', 'taking it apart…')).style.textAlign = 'center';
+    { const big = h('div', '', char); big.style.cssText = 'font-size:90px;text-align:center'; box.append(big); }
+    { const wait = h('div', 'dim small', 'taking it apart…'); wait.style.textAlign = 'center'; box.append(wait); }
     const d = await WS.api(`/api/kanji/study/${encodeURIComponent(char)}`, {lang: LANG});
     box.innerHTML = '';
     if (d.error) { box.textContent = d.error; return; }
-    box.append(h('div', '', d.char)).style.cssText = 'font-size:90px;text-align:center';
-    box.append(h('div', '', (d.meanings || []).join(' · '))).style.textAlign = 'center';
+    { const big = h('div', '', d.char); big.style.cssText = 'font-size:90px;text-align:center'; box.append(big); }
+    { const mn = h('div', '', (d.meanings || []).join(' · ')); mn.style.textAlign = 'center'; box.append(mn); }
     (d.components || []).forEach(c => {
       box.append(h('div', 'small', `${c.glyph}（${c.role}） — proposals: ${(c.name_candidates || []).join(' / ')}`));
     });

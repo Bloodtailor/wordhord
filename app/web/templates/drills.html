@@ -48,7 +48,7 @@
     panel.append(h('div', 'dim small', `${i + 1} / ${items.length}`));
 
     if (KIND === 'cloze') {
-      panel.append(h('div', '', item.blanked)).style.cssText = 'font-size:24px;margin:16px 0';
+      { const bl = h('div', '', item.blanked); bl.style.cssText = 'font-size:24px;margin:16px 0'; panel.append(bl); }
       const input = h('input'); input.type = 'text'; input.placeholder = 'type the missing word…';
       input.style.fontSize = '20px';
       const go = h('button', 'btn primary', '→');
@@ -106,10 +106,13 @@
       panel.append(h('div', 'dim small', 'one word does not belong — tap it'));
       const row = h('div', '', '');
       row.style.cssText = 'font-size:24px;margin:16px 0;line-height:2';
+      let solved = false;
       (item.stranger_words || []).forEach(w => {
         const sp = h('span', 'ws-tok', w);
         sp.onclick = async () => {
+          if (solved) return;
           const ok = w === item.stranger;
+          if (ok) solved = true;
           sp.style.background = ok ? 'rgba(127,180,127,.3)' : 'rgba(201,111,111,.3)';
           await submit(item, ok, {});
           if (ok) {
@@ -126,11 +129,16 @@
     else if (KIND === 'dictation') {
       let plays = 0;
       const play = (slow) => { plays++;
-        WS.playAudio(item.sentence, LANG); };
+        WS.playAudio(item.sentence, LANG, slow ? 0.7 : 1); };
       panel.append(h('div', 'dim small', '2 replays + 1 slow — type what you hear'));
       const btns = h('div', 'ws-acts');
       const p1 = h('button', 'btn', '🔊 play');
-      p1.onclick = () => { if (plays < 3) play(false); if (plays >= 3) p1.disabled = true; };
+      p1.onclick = () => {
+        if (plays < 2) play(false);
+        else if (plays < 3) { play(true); p1.textContent = '🔊 played slow'; }
+        if (plays >= 3) p1.disabled = true;
+        else if (plays === 2) p1.textContent = '🐢 one slow replay left';
+      };
       btns.append(p1);
       panel.append(btns);
       const input = h('input'); input.type = 'text'; input.style.cssText = 'width:100%;font-size:20px;margin:10px 0';
@@ -164,8 +172,11 @@
 
     function reveal(ok, sentence) {
       if (ok) right++;
-      panel.append(h('div', ok ? '' : 'dim', (ok ? '✓ ' : '— ') + sentence))
-        .style.cssText = 'font-size:20px;margin:12px 0;color:' + (ok ? 'var(--accent2)' : 'var(--ink-dim)');
+      if (window.UI) UI.SFX.play(ok ? 'correct' : 'wrong');
+      const rv = h('div', ok ? '' : 'dim', (ok ? '✓ ' : '— ') + sentence);
+      rv.style.cssText = 'font-size:20px;margin:12px 0;color:' +
+        (ok ? 'var(--accent2)' : 'var(--ink-dim)');
+      panel.append(rv);
       WS.playAudio(sentence, LANG);
       setTimeout(() => { i++; show(); }, 1500);
     }

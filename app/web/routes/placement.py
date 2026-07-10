@@ -34,7 +34,17 @@ def placement_page(request: Request):
 async def start(req: Request):
     b = await req.json()
     user, lang = b.get("user", 1), b.get("lang", "ja")
-    items = placement_items.ensure_items(lang)
+    from app.engine import prompts as eng_prompts
+    if not eng_prompts.pack_exists(lang):
+        return {"ok": False, "error": "language_not_ready",
+                "message": "This language's content pack isn't built yet — "
+                           "Japanese shipped first."}
+    try:
+        items = placement_items.ensure_items(lang)
+    except Exception:
+        return {"ok": False, "error": "generation_failed",
+                "message": "Couldn't prepare placement items — check your "
+                           "keys and connection, then try again."}
     state = {
         "rung": "p1", "idx": 0, "correct": 0, "wrong": 0, "streak": 0,
         "results": {}, "p1": placement_items.p1_items(8),
@@ -46,6 +56,12 @@ async def start(req: Request):
     with session_scope() as s:
         set_state(s, _key(user, lang), state)
     return {"ok": True}
+
+
+def _flat_emoji(e) -> str:
+    """Generated scene emojis sometimes arrive as arrays (["☕","🌅"]) —
+    flatten to one string so display and equality both work."""
+    return "".join(e) if isinstance(e, (list, tuple)) else (e or "")
 
 
 def _item_payload(state) -> dict:
@@ -60,11 +76,12 @@ def _item_payload(state) -> dict:
                 "answer": it["answer"]}
     if rung in ("p2", "p3"):
         it = state[rung][state["idx"]]
-        opts = [it["emoji"]] + it["distractors"][:3]
+        opts = [_flat_emoji(it["emoji"])] + \
+            [_flat_emoji(x) for x in it["distractors"][:3]]
         random.seed(state["idx"] * 7 + (1 if rung == "p2" else 2))
         random.shuffle(opts)
         payload = {"rung": rung, "framing_key": framing, "kind": "word-picture",
-                   "choices": opts, "answer_emoji": it["emoji"]}
+                   "choices": opts, "answer_emoji": _flat_emoji(it["emoji"])}
         if rung == "p2":
             # kana reading, not surface — a lone kanji makes TTS guess
             payload["audio_text"] = it.get("reading") or it["word"]
@@ -73,12 +90,13 @@ def _item_payload(state) -> dict:
         return payload
     if rung == "p4":
         it = state["p4"][state["idx"]]
-        opts = [it["scene_emoji"]] + it["distractor_scenes"][:3]
+        opts = [_flat_emoji(it["scene_emoji"])] + \
+            [_flat_emoji(x) for x in it["distractor_scenes"][:3]]
         random.seed(state["idx"] * 13)
         random.shuffle(opts)
         return {"rung": "p4", "framing_key": framing, "kind": "sentence-scene",
                 "sentence": it["sentence"], "choices": opts,
-                "answer_emoji": it["scene_emoji"]}
+                "answer_emoji": _flat_emoji(it["scene_emoji"])}
     # p5 — micro-dialogue
     dlg = state["p5"][state["p5_dialogue"]]
     turns = dlg["turns"]

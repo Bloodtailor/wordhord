@@ -50,7 +50,10 @@
       revP.append(h('div', 'dim small', `${i + 1} of ${cards.length}`));
       const front = h('div', '', c.front);
       front.style.cssText = 'font-size:42px;margin:26px 0;cursor:pointer';
-      front.onclick = () => WS.playAudio(c.front, LANG);
+      // kana reading to TTS — a bare kanji front makes the voice guess.
+      // cloze fronts stay silent: the audio would say the missing word.
+      const speakable = c.type === 'cloze' ? null : (c.reading || c.front);
+      if (speakable) front.onclick = () => WS.playAudio(speakable, LANG);
       revP.append(front);
       const flip = h('button', 'btn primary', 'flip');
       flip.onclick = () => {
@@ -59,7 +62,7 @@
         back.style.cssText = 'font-size:22px;margin:10px 0;color:var(--accent)';
         revP.insertBefore(back, buttons);
         buttons.hidden = false;
-        WS.playAudio(c.front, LANG);
+        WS.playAudio(c.type === 'cloze' ? c.back : (c.reading || c.front), LANG);
       };
       revP.append(flip);
       const buttons = h('div', 'ws-acts');

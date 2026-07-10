@@ -55,7 +55,11 @@ def batch(kind: str = "cloze", n: int = 10, lang: str = "ja", user: int = 1):
                 continue
             item["sentence"] = d["stranger_sentence"]
             item["stranger"] = d["stranger_word"]
-            item["stranger_words"] = _split_stranger(d)
+            words_out = _split_stranger(d)
+            if d.get("stranger_word") not in words_out:
+                continue  # can't reconstruct the swap — an unanswerable
+                          # drill is worse than one fewer item
+            item["stranger_words"] = words_out
         elif kind == "reorder":
             item["scrambled"] = random.sample(words, len(words))
         items.append(item)
@@ -66,16 +70,20 @@ def batch(kind: str = "cloze", n: int = 10, lang: str = "ja", user: int = 1):
 
 
 def _split_stranger(d: dict) -> list[str]:
-    """Word list of the stranger sentence (swap the replaced word in)."""
+    """Word list of the stranger sentence (swap the replaced word in).
+    `words` come from the ORIGINAL sentence, so the replaced word is simply
+    the one that no longer appears in the stranger sentence — the old extra
+    `w in d["sentence"]` guard bailed whenever meta lacked a "sentence" key,
+    shipping the original word list with NO stranger in it (unanswerable)."""
     words = list(d.get("words", []))
-    stranger, target_sentence = d.get("stranger_word", ""), d.get("sentence", "")
+    stranger = d.get("stranger_word", "")
+    ss = d.get("stranger_sentence", "")
     replaced = None
     for w in words:
-        if w and w not in d.get("stranger_sentence", "") and \
-                w in target_sentence and w != d.get("target"):
+        if w and w != d.get("target") and w not in ss:
             replaced = w
             break
-    if replaced:
+    if replaced and stranger:
         return [stranger if w == replaced else w for w in words]
     return words
 

@@ -116,8 +116,14 @@
     }
   }
 
+  let counterArmed = false;
   async function read(cid) {
     contentId = cid; lookups = 0;
+    if (!counterArmed) {   // once — re-arming every page multiplied the count
+      counterArmed = true;
+      document.getElementById('page-text').addEventListener('click',
+        () => lookups++, {capture: true});
+    }
     const d = await WS.api(`/api/reader/read/${cid}?lang=${LANG}`);
     if (d.error) return;
     env = d.envelope;
@@ -140,7 +146,6 @@
       {lang: LANG, activity: INTENSIVE ? 'intensive_reading' : 'reader',
        contextRef: `content:${contentId}`,
        onQueue: () => {}});
-    box.addEventListener('click', () => lookups++, {capture: true});
     document.getElementById('page-info').textContent =
       `page ${page + 1} / ${pages.length}`;
     WS.api('/api/reader/page_turn', {content_id: contentId, page, lang: LANG,

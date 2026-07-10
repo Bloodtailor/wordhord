@@ -27,9 +27,17 @@ def home(request: Request, user: int = 1, lang: str = "ja"):
             Profile.onboarded == True)).scalars().all()  # noqa: E712
         if not profiles:
             return RedirectResponse("/onboarding")
-        prof = next((p for p in profiles if p.language == lang), profiles[0])
+        # Prefer a PLACED profile — an abandoned half-onboarded language must
+        # never wall off a working one (the ko-wedge, redline session 2).
+        placed = [p for p in profiles if p.placed]
+        prof = (next((p for p in placed if p.language == lang), None)
+                or (placed[0] if placed else None)
+                or next((p for p in profiles if p.language == lang), profiles[0]))
         lang = prof.language
         if not prof.placed:
+            from app.engine import prompts as eng_prompts
+            if eng_prompts.pack_exists(lang):
+                return RedirectResponse("/placement")  # resume where they left off
             return RedirectResponse("/onboarding")
         pend = [{"id": c.id, "kind": c.kind, "payload": c.payload}
                 for c in celebrations.pending(s, user, lang)]

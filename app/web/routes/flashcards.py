@@ -99,7 +99,12 @@ def due(user: int = 1, lang: str = "ja"):
                 if status == "mastered":
                     c.suspended = True
                     continue
+            reading = None
+            if c.item_type == "lexeme":
+                lx = s.get(Lexeme, c.item_id)
+                reading = lx.lemma_reading if lx else None
             out.append({"id": c.id, "front": c.front, "back": c.back,
+                        "reading": reading,
                         "lexeme_id": c.item_id if c.item_type == "lexeme" else None,
                         "type": c.card_type})
         return {"due": out}

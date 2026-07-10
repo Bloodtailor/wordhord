@@ -29,7 +29,7 @@
     (d.entries || []).forEach(e => {
       const card = h('div', 'card');
       card.append(h('div', 'small dim', e.ts + (e.private ? ' · 🔒 private' : '')));
-      card.append(h('div', '', e.text)).style.fontSize = '18px';
+      { const tx = h('div', '', e.text); tx.style.fontSize = '18px'; card.append(tx); }
       if (e.reply) {
         const r = h('div', 'ws-bridge', e.reply);
         r.style.cursor = 'pointer';

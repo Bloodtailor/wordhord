@@ -72,7 +72,7 @@
       const q = await WS.api(`/api/listening/question/${current.content_id}?lang=${LANG}`);
       after.innerHTML = '';
       if (q.error) { skip.onclick(); return; }
-      after.append(h('div', '', q.q)).style.fontSize = '19px';
+      { const qq = h('div', '', q.q); qq.style.fontSize = '19px'; after.append(qq); }
       (q.options || []).forEach((opt, idx) => {
         const b = h('button', 'btn small', opt);
         b.style.margin = '4px';

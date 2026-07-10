@@ -66,9 +66,19 @@
     if (d.error) {
       if (!autostarted) {          // fresh visit: start a run right here
         autostarted = true;
-        await fetch('/api/placement/start', {method:'POST',
+        const st = await fetch('/api/placement/start', {method:'POST',
           headers:{'Content-Type':'application/json'},
-          body: JSON.stringify({lang: LANG})});
+          body: JSON.stringify({lang: LANG})}).then(r => r.json());
+        if (st && st.error) {      // pack missing / generation failed: say so
+          probe.innerHTML = '';
+          probe.append(h('div', '', '🚧'));
+          probe.lastChild.style.fontSize = '44px';
+          probe.append(h('p', '', st.message || 'This language is not ready yet.'));
+          const home = h('button', 'btn primary', '← back home');
+          home.onclick = () => window.location.href = '/';
+          probe.append(home);
+          return;
+        }
         return next();
       }
       window.location.href = '/onboarding'; return;
@@ -96,7 +106,7 @@
         probe.append(spk);
         setTimeout(() => playAudio(d.audio_text), 300);
       } else {
-        probe.append(h('div', '', d.word)).style.fontSize = '40px';
+        { const w = h('div', '', d.word); w.style.fontSize = '40px'; probe.append(w); }
       }
       probe.append(h('div'));
       d.choices.forEach(c => {
@@ -105,7 +115,7 @@
         probe.append(b);
       });
     } else if (d.kind === 'sentence-scene') {
-      probe.append(h('div', '', d.sentence)).style.fontSize = '26px';
+      { const sn = h('div', '', d.sentence); sn.style.fontSize = '26px'; probe.append(sn); }
       probe.append(h('div'));
       d.choices.forEach(c => {
         const b = choiceButton(c, c === d.answer_emoji, true);

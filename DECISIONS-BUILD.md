@@ -25,3 +25,16 @@ One line per decision made where a spec was silent, per the ultracode protocol. 
 - **Toast layer + per-page help (`ui.js`)** — pending celebrations toast on non-Home pages (Home still runs the ceremony); a ？ fab opens per-activity instructions. Auto-read toggle in chat topbars (basics defaults ON).
 - **Symbol id bases moved to config (SYMBOL_HIRA_BASE/KATA_BASE).** Why: dev room needed them and rooms may not import rooms (the lint enforced it).
 - **/placement auto-starts a run when none is active.** Why: reset→/placement used to bounce to onboarding.
+
+## Room-by-room sweep (2026-07-10, "improve everything one by one")
+
+Every activity was PLAYED to completion in a real browser this session; each defect below was found by hitting it live, fixed, and re-played green.
+
+- **`parent.append(h(...)).style` crash pattern (13 sites, 9 rooms).** `Element.append()` returns undefined, so every one of these threw mid-render and killed the rest of the screen: drills (cloze sentence), dojo (practice line), kanji (×6, whole study panel), journal (entries), listening (question), eavesdropper (check), garden (lesson-close), **placement P3/P4 (choices never rendered — the ladder dead-ended)**. All rewritten as create→style→append.
+- **Static assets now cache-busted (`?v=<mtime>` via a Jinja global).** WebView2 kept serving week-old JavaScript after updates — fixes shipped but the window never ran them. This alone explains a chunk of "still shit."
+- **P4 scene emojis flattened server-side.** The generator returns `["☕","🌅"]` arrays; the client compared them to strings — every P4 answer scored wrong and the buttons showed commas. `_flat_emoji` normalizes p2/p3/p4 options + answers.
+- **Safari: missed words re-queue at most once** (a struggling player could previously circle forever and never clear the scene); found-tile labels no longer stack.
+- **Stranger drill was unanswerable**: `_split_stranger` bailed on a missing meta key and shipped the original word list with no stranger in it; now reconstructs from the stranger sentence and skips unanswerable items. Double-tap over-count guarded.
+- **Rule 11 (rulebook + prompt): digit surfaces may read in katakana** (０→ゼロ). The validator killed whole-turn annotation over one fullwidth zero (found live on ３対０).
+- **Language wedge fixed** (see task): Home prefers placed profiles; placement /start fails kindly for pack-less languages; onboarding locks them with "content pack coming soon". Aaron's state repaired: empty ko profile archived, latest ja profile restored — knowledge/chat data is keyed by user+language and was never lost.
+- **Reader lookup counter armed once** (was re-attached per page, inflating counts). **Dictation actually plays the promised slow third replay** (0.7×). **Flashcards speak the kana reading, never bare kanji; cloze fronts stay silent** (audio would say the answer). **Garden lessons: exit button, clean-hits counter, unseen tiles show faint kana instead of a dot wall, SFX, working end screen.**

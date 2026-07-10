@@ -95,7 +95,7 @@
 
   function practice(line) {
     panel.innerHTML = '';
-    panel.append(h('div', '', line)).style.cssText = 'font-size:26px;margin:14px 0';
+    { const ln = h('div', '', line); ln.style.cssText = 'font-size:26px;margin:14px 0'; panel.append(ln); }
     const modes = h('div', 'ws-acts');
     let takeCount = 0;
     const doTake = async (mode) => {

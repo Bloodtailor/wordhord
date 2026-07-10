@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><title>Wordhord</title>
-<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/app.css?v={{ static_v }}">
 </head>
 <body>
 <main class="main" style="max-width:620px;margin:0 auto;padding-top:8vh">
@@ -60,9 +60,15 @@
   <h2>What are we learning?</h2>
   <div class="grid">
     {% for l in languages %}{% if l.code != 'en' %}
+    {% if l.ready %}
     <div class="tile" data-target="{{ l.code }}">{{ l.name }}
-      <div class="small dim">{{ 'fully supported' if l.full else 'core supported' }}</div>
+      <div class="small dim">fully supported</div>
     </div>
+    {% else %}
+    <div class="tile locked">{{ l.name }}
+      <div class="small dim">content pack coming soon</div>
+    </div>
+    {% endif %}
     {% endif %}{% endfor %}
   </div>
 </section>

@@ -107,7 +107,7 @@
     const checkBtn = h('button', 'btn', '5 · one check');
     checkBtn.onclick = () => {
       if (!drop.check) return;
-      transcriptBox.append(h('div', '', drop.check.q)).style.fontSize = '18px';
+      { const q = h('div', '', drop.check.q); q.style.fontSize = '18px'; transcriptBox.append(q); }
       (drop.check.options || []).forEach((opt, idx) => {
         const b = h('button', 'btn small', opt);
         b.onclick = () => b.style.borderColor =

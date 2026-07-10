@@ -9,3 +9,4 @@ CANONICALIZATION RULEBOOK ja-0.1 (follow exactly; these are conventions, not sug
 8. Numbers take "pos": "number"; counters (本, 枚, 匹…) are their own tokens with "pos": "counter".
 9. Orthographic variants (見る/観る) are distinct lemmas; gloss the nuance.
 10. Particle readings are ORTHOGRAPHIC, not phonetic: は reads は (never わ), へ reads へ, を reads を.
+11. Digit surfaces (０, 3, 100…) may read in katakana where that is the natural reading (０ reading ゼロ is fine).

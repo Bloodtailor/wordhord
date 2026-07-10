@@ -292,7 +292,12 @@ body.lookup-mode .game-tile, body.lookup-mode [data-lex] { cursor: help;
 @media (max-width: 760px) {
   .shell { flex-direction: column; }
   .sidebar { width: 100%; height: auto; position: static; flex-direction: row;
-    flex-wrap: wrap; }
+    flex-wrap: wrap; gap: 4px; align-items: center; padding: 10px 12px; }
+  .sidebar .brand { font-size: 16px; margin: 0 8px 0 0; padding: 0; }
+  .sidebar .brand-sub, .sidebar .section, .sidebar .foot { display: none; }
+  .sidebar a { font-size: 13px; padding: 4px 9px; background: var(--panel2);
+    border-radius: 999px; }
   .main { padding: 18px 16px 40px; }
   .game-grid.c4 { grid-template-columns: repeat(3, 1fr); }
+  .meter-row .lbl { width: 96px; font-size: 12px; }
 }

@@ -195,7 +195,7 @@
     const words = await getWords(9);
     if (words.length < 3) { needWords("Meet a few words in Basics Chat first — the teacher hands them out freely.", {label: "💬 open Basics Chat", href: "/basics-chat"}); return; }
     let queue = shuffle(words.slice());
-    const firstTap = {}, misses = {};
+    const firstTap = {}, misses = {}, requeued = {};
     let current = null;
     panel.innerHTML = "";
     panel.append(progress("hear the word — tap it in the scene"));
@@ -210,11 +210,16 @@
           const first = !(current.lexeme_id in misses);
           firstTap[current.lexeme_id] = first;
           evid(current.lexeme_id, true, {strength: first ? 1.0 : 0.5});
-          const label = h("span", "cap over", current.kana);
-          tile.append(label);
+          if (!tile.querySelector(".cap"))
+            tile.append(h("span", "cap over", current.kana));
           queue = queue.filter(x => x.lexeme_id !== current.lexeme_id);
-          if (misses[current.lexeme_id]) queue.splice(
-            Math.min(3, queue.length), 0, current), delete misses[current.lexeme_id];
+          // a missed word comes back once for a clean pass — once, or a
+          // struggling player circles forever and the scene never clears
+          if (misses[current.lexeme_id] && !requeued[current.lexeme_id]) {
+            queue.splice(Math.min(3, queue.length), 0, current);
+            requeued[current.lexeme_id] = true;
+          }
+          delete misses[current.lexeme_id];
           setTimeout(next, 500);
         } else {
           mark(tile, false);
@@ -740,7 +745,7 @@
         const all = story.join(" ");
         const hearAll = h("button", "btn primary", "🔊 ぜんぶ きく");
         hearAll.onclick = () => play(all);
-        endCard("🧶", "Your story is woven!", [], [hearAll]);
+        endCard("🧶", "Your story is woven!", story, [hearAll]);
         api("/api/games/weaver_save", {story, lang: LANG});
         return;
       }

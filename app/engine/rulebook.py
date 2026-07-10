@@ -61,18 +61,23 @@ def is_content_word(tok: dict) -> bool:
 
 KANA_ONLY = re.compile(r"^[぀-ゟ゠-ヿー・]+$")
 HAS_KATAKANA = re.compile(r"[゠-ヿ]")
+NUMERIC_SURFACE = re.compile(r"^[0-9０-９〇,，.．%％]+$")
 
 
 def valid_reading_script(tok: dict) -> bool:
     """Rule 1: readings in hiragana; katakana loanword (segments) keep
     katakana — so ジョージ先生 may read ジョージせんせい, but a pure-kanji
-    surface never takes a katakana reading."""
+    surface never takes a katakana reading.
+    Rule 11 (redline session 2 — found live on ３対０): numeral surfaces may
+    read in katakana (０→ゼロ is the natural loanword reading); rejecting it
+    killed whole-turn annotation over one digit."""
     reading = tok.get("reading", "")
     if not reading:
         return is_punct_token(tok)
     if not KANA_ONLY.match(reading):
         return False
-    if HAS_KATAKANA.search(reading) and not HAS_KATAKANA.search(tok.get("surface", "")):
+    if HAS_KATAKANA.search(reading) and not HAS_KATAKANA.search(tok.get("surface", "")) \
+            and not NUMERIC_SURFACE.match(tok.get("surface", "")):
         return False
     return True
 
