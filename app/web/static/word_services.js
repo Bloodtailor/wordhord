@@ -162,6 +162,10 @@ const WS = (() => {
     if (opts.interactive === false) return el;
 
     el.addEventListener("click", (e) => {
+      // a drag-selection ends with a click on the same token — the student
+      // is highlighting to ask, not tapping to look up; don't fight them
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && sel.toString().trim()) return;
       e.stopPropagation();
       // furigana-dropped word: first tap = just the furigana; second = popover
       if (el.dataset.furiganaHidden === "1") {

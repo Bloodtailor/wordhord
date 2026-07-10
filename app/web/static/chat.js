@@ -120,9 +120,18 @@
   document.body.append(askFloat);
   let askSel = null;   // {fragment, msgId}
 
+  function selectionFragment(sel) {
+    // selections over kanji drag the ruby furigana along (点差 → 点差てんさ);
+    // clone the range and drop the <rt> readings before reading the text
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return "";
+    const frag = sel.getRangeAt(0).cloneContents();
+    frag.querySelectorAll && frag.querySelectorAll("rt").forEach(rt => rt.remove());
+    return (frag.textContent || "").trim();
+  }
+
   document.addEventListener("selectionchange", () => {
     const sel = window.getSelection();
-    const text = (sel && sel.toString().trim()) || "";
+    const text = selectionFragment(sel);
     if (!text || text.length > 200) { askFloat.hidden = true; return; }
     const node = sel.anchorNode && sel.anchorNode.parentElement;
     const bubble = node && node.closest(".bubble.teacher");
