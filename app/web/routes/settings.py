@@ -80,12 +80,16 @@ def list_voices():
 
 @router.post("/api/settings/caps")
 async def set_caps(req: Request):
+    """Caps apply immediately AND persist to .env (they used to silently
+    reset on restart)."""
     b = await req.json()
     if b.get("soft") is not None:
         config.SPEND_SOFT_CAP_USD = float(b["soft"])
+        config.write_env_key("WORDHORD_SOFT_CAP", str(config.SPEND_SOFT_CAP_USD))
     if b.get("hard") is not None:
         config.SPEND_HARD_CAP_USD = float(b["hard"])
-    return {"ok": True, "note": "applies immediately; restart resets to .env values"}
+        config.write_env_key("WORDHORD_HARD_CAP", str(config.SPEND_HARD_CAP_USD))
+    return {"ok": True, "note": "saved — applies now and survives restarts"}
 
 
 @router.post("/api/settings/prefs")
@@ -177,12 +181,16 @@ async def restart(req: Request):
     b = await req.json()
     user, lang = b.get("user", 1), b.get("lang", "ja")
     await backup_now()
-    from app.services import profile_archive
+    from app.services import media, profile_archive
     with session_scope() as s:
         prof = render.get_profile(s, user, lang)
         fname = profile_archive.archive_and_wipe(s, user, lang, prof)
+        # restart means FROM SCRATCH: generated pools, audio and images for
+        # this language go too — a new run rebuilds its own world
+        profile_archive.purge_generated_caches(s, lang)
         if prof:
             prof.archived = True
+    media.purge_language_media(lang)
     return {"ok": True, "archived_to": fname, "next": "/onboarding"}
 
 

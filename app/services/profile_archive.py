@@ -126,6 +126,26 @@ def archive_and_wipe(s: OrmSession, user: int, lang: str,
     return fname
 
 
+def purge_generated_caches(s: OrmSession, lang: str):
+    """RESTART-only (restores keep caches — same words, same art): drop the
+    language's generated content pools so a new run builds everything fresh:
+    wing pool, placement items, script curriculum, cached game rounds, and
+    this language's scene-prompt registrations."""
+    from app.core.db import get_state, set_state
+    for key in (f"wing_pool:{lang}", f"placement_items:{lang}",
+                f"script_config:{lang}"):
+        s.execute(delete(AppState).where(AppState.key == key))
+    s.execute(delete(AppState).where(
+        AppState.key.like(f"game_rounds:%:{lang}"),))
+    s.execute(delete(AppState).where(
+        AppState.key.like(f"game_rounds:%:{lang}:%"),))
+    prompts = get_state(s, "media_scene_prompts") or {}
+    kept = {k: v for k, v in prompts.items()
+            if not (isinstance(v, dict) and v.get("lang") == lang)}
+    if len(kept) != len(prompts):
+        set_state(s, "media_scene_prompts", kept)
+
+
 def import_archive(s: OrmSession, fname: str) -> bool:
     """Re-insert an archive's rows. New primary keys are assigned; goldlist
     parent/child links are remapped. context_ref strings that pointed at old

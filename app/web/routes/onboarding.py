@@ -24,14 +24,7 @@ KEY_VARS = {"deepseek": "DEEPSEEK_API_KEY", "elevenlabs": "ELEVENLABS_API_KEY",
 
 def _write_env_key(var: str, value: str):
     """Upsert one key into wordhord/.env. Never logged, never echoed."""
-    lines = []
-    if ENV_PATH.exists():
-        lines = ENV_PATH.read_text(encoding="utf-8").splitlines()
-    pattern = re.compile(rf"^{re.escape(var)}=")
-    lines = [ln for ln in lines if not pattern.match(ln)]
-    lines.append(f"{var}={value}")
-    ENV_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    os.environ[var] = value
+    config.write_env_key(var, value)
     setattr(config, var, value)
 
 

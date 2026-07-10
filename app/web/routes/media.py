@@ -39,10 +39,16 @@ def word_image(lexeme_id: int, lang: str = "ja"):
 def scene_image(key: str):
     with session_scope() as s:
         prompts = get_state(s, "media_scene_prompts") or {}
-    desc = prompts.get(key)
+    entry = prompts.get(key)
+    if not entry:
+        return Response(status_code=404)
+    if isinstance(entry, str):          # pre-isolation format
+        desc, lang = entry, "shared"
+    else:
+        desc, lang = entry.get("desc", ""), entry.get("lang", "shared")
     if not desc:
         return Response(status_code=404)
-    path = media.scene_image(key, desc)
+    path = media.scene_image(key, desc, lang)
     if not path:
         return Response(status_code=404)
     return FileResponse(path, media_type="image/png",

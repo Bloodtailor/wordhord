@@ -21,15 +21,24 @@ BASE_ID = 1000
 GROUP_STRIDE = 100        # group n starts at BASE_ID + n*stride (ja legacy)
 
 
+def _ja_sound(c: str) -> str:
+    """TTS text for a lone kana. A bare kana makes the voice guess the
+    language (い came back as English 'eye', ん as near-silence — measured
+    via STT round-trip, session 5). The elongated 「Xー。」 form forces a
+    sustained Japanese mora: いー, んー, かー all verified correct."""
+    return f"{c}ー。"
+
+
 def _ja_script() -> dict:
     return {"learner_knows_script": False,
             "groups": [
                 {"name": "Hiragana", "name_native": "ひらがな",
-                 "symbols": [{"id": BASE_ID + i, "char": c, "sound": c}
+                 "symbols": [{"id": BASE_ID + i, "char": c,
+                              "sound": _ja_sound(c)}
                              for i, c in enumerate(JA_HIRAGANA)]},
                 {"name": "Katakana", "name_native": "カタカナ",
                  "symbols": [{"id": BASE_ID + GROUP_STRIDE + i, "char": c,
-                              "sound": c}
+                              "sound": _ja_sound(c)}
                              for i, c in enumerate(JA_KATAKANA)]},
             ]}
 

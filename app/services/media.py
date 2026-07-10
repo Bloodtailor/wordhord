@@ -33,9 +33,13 @@ _SCENE_STYLE = (
     "captions, no watermarks anywhere in the image.")
 
 
-def _img_path(key: str) -> Path:
+def _img_path(key: str, lang: str = "shared") -> Path:
+    """Per-language subdirectories so a restart can purge one language's
+    images without touching another's (nothing is shared across languages)."""
     h = hashlib.sha256(key.encode()).hexdigest()[:32]
-    return config.IMAGE_CACHE_DIR / f"{h}.png"
+    d = config.IMAGE_CACHE_DIR / lang
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"{h}.png"
 
 
 def _generate_to(path: Path, prompt: str) -> str | None:
@@ -62,7 +66,7 @@ def _generate_to(path: Path, prompt: str) -> str | None:
 def word_image(lexeme_id: int, lang: str, lemma: str, gloss: str,
                emoji: str = "") -> str | None:
     """Cached path for a word illustration, generating on first miss."""
-    p = _img_path(f"word|{lang}|{lexeme_id}")
+    p = _img_path(f"word|{lang}|{lexeme_id}", lang)
     if p.exists():
         return str(p)
     subject = gloss or lemma
@@ -71,33 +75,43 @@ def word_image(lexeme_id: int, lang: str, lemma: str, gloss: str,
     return _generate_to(p, _WORD_STYLE.format(subject=subject))
 
 
-def scene_image(key: str, description: str) -> str | None:
+def scene_image(key: str, description: str, lang: str = "shared") -> str | None:
     """Cached path for a scene illustration keyed by content hash."""
-    p = _img_path(f"scene|{key}")
+    p = _img_path(f"scene|{lang}|{key}", lang)
     if p.exists():
         return str(p)
     return _generate_to(p, _SCENE_STYLE.format(subject=description))
 
 
-def scene_key(description: str) -> str:
-    return hashlib.sha256(description.encode()).hexdigest()[:20]
+def scene_key(description: str, lang: str = "shared") -> str:
+    return hashlib.sha256(f"{lang}|{description}".encode()).hexdigest()[:20]
 
 
-def register_scene(description: str) -> str:
+def register_scene(description: str, lang: str = "shared") -> str:
     """Store a scene brief server-side; returns the key the client fetches.
     Keeps prompt text out of client hands — the URL is just a hash."""
     from app.core.db import get_state, session_scope, set_state
-    key = scene_key(description)
+    key = scene_key(description, lang)
     with session_scope() as s:
         prompts = get_state(s, "media_scene_prompts") or {}
-        if key not in prompts:
-            prompts[key] = description
+        if key not in prompts or prompts[key].get("lang") != lang:
+            prompts[key] = {"desc": description, "lang": lang}
             # keep the map bounded — old scenes age out with their cache files
             if len(prompts) > 400:
                 for k in list(prompts)[:100]:
                     prompts.pop(k, None)
             set_state(s, "media_scene_prompts", prompts)
     return key
+
+
+def purge_language_media(lang: str):
+    """Restart-from-scratch, media edition: this language's generated audio
+    and images are deleted so a new run rebuilds everything fresh. Shared UI
+    sound effects stay — they are app chrome, not language content."""
+    import shutil
+    for d in (config.AUDIO_CACHE_DIR / lang, config.IMAGE_CACHE_DIR / lang):
+        if d.is_dir():
+            shutil.rmtree(d, ignore_errors=True)
 
 
 # ------------------------------------------------------------------- sfx

@@ -188,11 +188,16 @@ def _hoard_ctx(s, user, lang, prof) -> dict:
 @router.get("/api/notifications")
 def notifications(user: int = 1, lang: str = "ja"):
     """Pending celebrations for the toast layer (read-only — Home's ceremony
-    is still what fires them)."""
+    is still what fires them) + system health the student must SEE (a silent
+    audio blackout looked like the app breaking — session 5)."""
     with session_scope() as s:
         pend = celebrations.pending(s, user, lang)
+        summary = spend.summary()
         return {"celebrations": [{"id": c.id, "kind": c.kind,
-                                  "payload": c.payload} for c in pend]}
+                                  "payload": c.payload} for c in pend],
+                "audio_degraded": summary["total_usd"] >= summary["soft_cap"],
+                "spend_total": round(summary["total_usd"], 2),
+                "soft_cap": summary["soft_cap"]}
 
 
 @router.post("/api/home/celebration_fired")

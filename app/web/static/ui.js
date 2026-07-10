@@ -55,12 +55,29 @@ const UI = (() => {
     "Audio Sessions", eavesdropper: "The Eavesdropper", islands: "Islands",
     journal: "Journal", roleplay: "Roleplay", bidirectional: "Translation",
     goldlist: "Goldlist", daily_set: "Daily Set", pitch: "Pitch"};
+  // system-health banner: a silent audio blackout looks like the app broke
+  function healthBanner(d) {
+    let bar = document.getElementById("ui-health-bar");
+    if (!d.audio_degraded) { if (bar) bar.remove(); return; }
+    if (bar) return;
+    bar = h("div", "health-bar");
+    bar.id = "ui-health-bar";
+    bar.append(h("span", "",
+      `🔇 New audio is paused: spending ($${d.spend_total}) reached the ` +
+      `monthly target ($${d.soft_cap}). Cached audio still plays.`));
+    const fix = h("a", "", "raise the target in Settings →");
+    fix.href = "/settings";
+    bar.append(fix);
+    document.body.prepend(bar);
+  }
+
   async function pollCelebrations() {
-    if (location.pathname === "/") return;   // home runs the ceremony
     try {
       const r = await fetch("/api/notifications");
       if (!r.ok) return;
       const d = await r.json();
+      healthBanner(d);
+      if (location.pathname === "/") return;   // home runs the ceremony
       const seen = JSON.parse(localStorage.getItem("toast_seen") || "[]");
       (d.celebrations || []).forEach(c => {
         if (seen.includes(c.id)) return;

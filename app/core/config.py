@@ -62,8 +62,10 @@ PRICES = {
 }
 
 # ------------------------------------------------------------------- spend
-SPEND_SOFT_CAP_USD = float(os.getenv("WORDHORD_SOFT_CAP", "5.0"))   # audio degrades
-SPEND_HARD_CAP_USD = float(os.getenv("WORDHORD_HARD_CAP", "10.0"))  # paid calls halt
+# Defaults raised after the $5 soft cap silently killed audio while image
+# generation ate half the budget (session 5). Settings edits persist to .env.
+SPEND_SOFT_CAP_USD = float(os.getenv("WORDHORD_SOFT_CAP", "10.0"))  # audio degrades
+SPEND_HARD_CAP_USD = float(os.getenv("WORDHORD_HARD_CAP", "20.0"))  # paid calls halt
 
 # --------------------------------------------------------------- estimator
 # Beta-belief increments per evidence signal: signal -> (d_alpha, d_beta).
@@ -180,6 +182,20 @@ GARDEN_LESSON_NEW = 4         # new symbols per micro-lesson
 GARDEN_LESSON_REVIEW = 7      # ~7 review items per lesson (ledger)
 SYMBOL_HIRA_BASE = 1000       # knowledge_state item_id base for hiragana
 SYMBOL_KATA_BASE = 1100       # …and katakana
+
+def write_env_key(var: str, value: str):
+    """Upsert one var into wordhord/.env AND the live process. Never logged."""
+    import re as _re
+    env_path = REPO_ROOT / ".env"
+    lines = []
+    if env_path.exists():
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+    pattern = _re.compile(rf"^{_re.escape(var)}=")
+    lines = [ln for ln in lines if not pattern.match(ln)]
+    lines.append(f"{var}={value}")
+    env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.environ[var] = value
+
 
 # ------------------------------------------------------------------ server
 HOST = "127.0.0.1"
