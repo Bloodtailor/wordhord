@@ -56,7 +56,8 @@ def _item_payload(state) -> dict:
     if rung == "p1":
         it = state["p1"][state["idx"]]
         return {"rung": "p1", "framing_key": framing, "kind": "audio-symbol",
-                "audio_text": it["audio_text"], "choices": it["choices"]}
+                "audio_text": it["audio_text"], "choices": it["choices"],
+                "answer": it["answer"]}
     if rung in ("p2", "p3"):
         it = state[rung][state["idx"]]
         opts = [it["emoji"]] + it["distractors"][:3]
@@ -65,7 +66,8 @@ def _item_payload(state) -> dict:
         payload = {"rung": rung, "framing_key": framing, "kind": "word-picture",
                    "choices": opts, "answer_emoji": it["emoji"]}
         if rung == "p2":
-            payload["audio_text"] = it["word"]
+            # kana reading, not surface — a lone kanji makes TTS guess
+            payload["audio_text"] = it.get("reading") or it["word"]
         else:
             payload["word"] = it["word"]
         return payload

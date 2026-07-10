@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Dev Tools — Wordhord{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h2>🛠 Developer Tools</h2>
+  <div class="dim">Trigger any event without the hours. Every button writes real
+  state through the same services the app uses.</div>
+</div>
+
+<div class="card">
+  <h3>Current state</h3>
+  <div class="badges" style="flex-wrap:wrap">
+    <span class="badge">stage: {{ stage }}</span>
+    <span class="badge">placed: {{ placed }}</span>
+    <span class="badge">familiar+ words: {{ fam }}</span>
+    <span class="badge">symbols familiar: {{ symbols }}</span>
+    <span class="badge">queued: {{ queued }}</span>
+    <span class="badge">tl_share: {{ snap.get('tl_share', 0) }}</span>
+    <span class="badge">typed_share: {{ snap.get('typed_share', 0) }}</span>
+    <span class="badge">basics stage: S{{ snap.get('basics_stage', 0) }}</span>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Progress simulation</h3>
+  <div class="dev-row">
+    <button class="btn" data-post="/api/dev/grant_words" data-body='{"n":10}'>+10 familiar words</button>
+    <button class="btn" data-post="/api/dev/grant_words" data-body='{"n":50}'>+50 familiar words</button>
+    <button class="btn" data-post="/api/dev/grant_symbols" data-body='{"n":46}'>all hiragana familiar</button>
+    <button class="btn" data-post="/api/dev/grant_symbols" data-body='{"n":15}'>15 hiragana familiar</button>
+    <button class="btn" data-post="/api/dev/queue_words" data-body='{"n":12}'>queue 12 words</button>
+    <button class="btn" data-post="/api/dev/due_cards">make all cards due now</button>
+  </div>
+  <div class="dev-row">
+    <button class="btn" data-post="/api/dev/signals" data-body='{"tl_share":0.8,"typed_share":0.3}'>graduation-ready chat signals</button>
+    <button class="btn" data-post="/api/dev/signals" data-body='{"basics_stage":3}'>basics chat → S3</button>
+    <button class="btn" data-post="/api/dev/signals" data-body='{"basics_stage":0,"tl_share":0,"typed_share":0}'>reset chat signals</button>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Events &amp; ceremonies</h3>
+  <div class="dev-row">
+    <select id="dev-feature">
+      {% for f in features %}<option value="{{ f }}">{{ f }}</option>{% endfor %}
+    </select>
+    <button class="btn" id="dev-unlock-btn">fire unlock celebration</button>
+    <button class="btn" data-post="/api/dev/celebrate" data-body='{"kind":"graduation"}'>fire graduation ceremony</button>
+    <button class="btn" data-post="/api/dev/celebrate" data-body='{"kind":"milestone","text":"100 words — a real hoard now."}'>fire milestone</button>
+  </div>
+  <div class="dev-row">
+    <button class="btn" data-post="/api/dev/unlock_check">re-check unlocks now</button>
+    <button class="btn" data-post="/api/dev/clear_celebrations">clear pending celebrations</button>
+  </div>
+  <div class="small dim">Celebrations play on the Home screen — fire one, then go Home.</div>
+</div>
+
+<div class="card">
+  <h3>State jumps</h3>
+  <div class="dev-row">
+    <button class="btn" data-post="/api/dev/stage" data-body='{"stage":"graduated"}'>jump to graduated (main app)</button>
+    <button class="btn" data-post="/api/dev/stage" data-body='{"stage":"wing"}'>back to the Basics wing</button>
+    <button class="btn" data-post="/api/dev/reset_placement" data-goto="/placement">reset &amp; rerun placement</button>
+  </div>
+  <div class="dev-row">
+    <button class="btn danger" data-post="/api/dev/clear_chat" data-body='{"chat":"basics"}'>clear Basics Chat history</button>
+    <button class="btn danger" data-post="/api/dev/clear_chat" data-body='{"chat":"main"}'>clear main Chat history</button>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Media cache</h3>
+  <div class="dev-row">
+    <button class="btn" data-post="/api/dev/warm_media">generate SFX + word images now (background)</button>
+  </div>
+  <div class="small dim">Images and sounds also generate lazily the first time
+  a game needs them — this just front-loads the wait.</div>
+</div>
+
+<div class="card"><div id="dev-out" class="small dim">ready.</div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const out = document.getElementById('dev-out');
+  async function post(url, body) {
+    out.textContent = '… ' + url;
+    try {
+      const r = await fetch(url, {method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body || {})});
+      const d = await r.json();
+      out.textContent = url + ' → ' + JSON.stringify(d);
+      return d;
+    } catch (e) { out.textContent = url + ' failed: ' + e; }
+  }
+  document.querySelectorAll('[data-post]').forEach(b => {
+    b.onclick = async () => {
+      const d = await post(b.dataset.post,
+        b.dataset.body ? JSON.parse(b.dataset.body) : {});
+      if (b.dataset.goto && d && d.ok) location.href = b.dataset.goto;
+    };
+  });
+  document.getElementById('dev-unlock-btn').onclick = () =>
+    post('/api/dev/celebrate', {kind: 'unlock',
+      feature: document.getElementById('dev-feature').value});
+})();
+</script>
+{% endblock %}

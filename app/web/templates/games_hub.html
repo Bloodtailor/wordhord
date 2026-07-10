@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Games — Wordhord{% endblock %}
 {% block content %}
-<h2>🎪 The Games</h2>
+<div class="page-head">
+  <h2>🎪 The Games</h2>
+  <div class="dim">Eleven small games, one shared word hoard. Nothing here is a
+  test — a wrong guess just shows the app what to teach next. In any game,
+  press-and-hold a word (or flip on 🔍 look-up mode) to see what it means.</div>
+</div>
 <div class="grid">
   {% for g in games %}
-  {% if g.locked %}
-  <div class="tile locked"><span class="emoji">{{ g.emoji }}</span> {{ g.name }}
-    <div class="small dim">unlocks as your words grow — {{ g.to_go }} to go</div></div>
-  {% else %}
   <div class="tile" onclick="location.href='/games/{{ g.id }}'">
-    <span class="emoji">{{ g.emoji }}</span> {{ g.name }}
+    <span class="emoji">{{ g.emoji }}</span> <b>{{ g.name }}</b>
     <div class="small dim">{{ g.blurb }}</div></div>
-  {% endif %}
   {% endfor %}
 </div>
 {% endblock %}

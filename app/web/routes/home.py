@@ -60,10 +60,19 @@ def _wing_ctx(s, user, lang, prof) -> dict:
     typed_share = snap.get("typed_share", 0.0)
     g = config.GRADUATION
     bars = [
-        {"label": "sounds", "value": coverage / g["garden_coverage"]},
-        {"label": "words", "value": fam / g["words"]},
-        {"label": "日本語", "value": tl_share / g["tl_share"]},
-        {"label": "typed", "value": typed_share / g["typed_share"]},
+        {"label": "sounds you can read", "value": coverage / g["garden_coverage"],
+         "now": f"{round(coverage * 100)}%", "goal": f"{round(g['garden_coverage'] * 100)}%",
+         "how": "Script Garden lessons", "href": "/garden"},
+        {"label": "words you know", "value": fam / g["words"],
+         "now": str(fam), "goal": str(g["words"]),
+         "how": "games and Basics Chat", "href": "/games"},
+        {"label": "teacher speaks 日本語", "value": tl_share / g["tl_share"],
+         "now": f"{round(tl_share * 100)}%", "goal": f"{round(g['tl_share'] * 100)}%",
+         "how": "keep talking — the teacher shifts as you grow", "href": "/basics-chat"},
+        {"label": "you reply in Japanese", "value": typed_share / g["typed_share"],
+         "now": f"{round(typed_share * 100)}%", "goal": f"{round(g['typed_share'] * 100)}%",
+         "how": "type answers yourself in Basics Chat (chips count less)",
+         "href": "/basics-chat"},
     ]
     for b in bars:
         b["value"] = min(1.0, round(b["value"], 2))
@@ -73,21 +82,35 @@ def _wing_ctx(s, user, lang, prof) -> dict:
         games.append({"id": gid, "emoji": emoji, "name": name, "blurb": blurb,
                       "locked": fam < min_words,
                       "to_go": max(0, min_words - fam)})
-    # suggestion cascade (no LLM)
+    # suggestion cascade (no LLM) — with a human reason attached
     today = dt.date.today().isoformat()
     weather_done = (get_state(s, f"weather:{user}:{lang}") or {}).get(today)
     if coverage < 0.3:
         suggested = "garden"
+        suggest_card = {"emoji": "🌱", "name": "Script Garden", "href": "/garden",
+                        "why": "Learn to read the sounds first — a few minutes "
+                               "here makes every game and chat easier."}
     elif snap.get("basics_last_day") != today:
         suggested = "basics_chat"
+        suggest_card = {"emoji": "💬", "name": "Basics Chat", "href": "/basics-chat",
+                        "why": "You haven't talked with your teacher today — "
+                               "conversation is where words become yours."}
     elif not weather_done:
         suggested = "weather"
+        suggest_card = {"emoji": "⛅", "name": "Weather Report",
+                        "href": "/games/weather",
+                        "why": "One tiny true question about today — the "
+                               "smallest possible win."}
     else:
         suggested = "safari"
+        suggest_card = {"emoji": "🦁", "name": "Sound Safari",
+                        "href": "/games/safari",
+                        "why": "Meet a few new words by sound and picture."}
     # self-serve door (X3): enabled after a P1-equivalent script check
     door_enabled = coverage >= 0.25 or (prof.cefr_seed not in ("", "A0"))
     return {"games": games, "bars": bars, "grad_ready": ready,
             "garden_pct": round(coverage * 100), "suggested": suggested,
+            "suggest_card": suggest_card,
             "door_enabled": door_enabled, "words_known": fam,
             "greeting": _wing_greeting(coverage, fam)}
 
@@ -141,6 +164,16 @@ def _hoard_ctx(s, user, lang, prof) -> dict:
             "cefr": cefr, "due_cards": due_cards, "bb_count": bb_count,
             "absent": absent, "tree": tree,
             "spend": spend.summary()}
+
+
+@router.get("/api/notifications")
+def notifications(user: int = 1, lang: str = "ja"):
+    """Pending celebrations for the toast layer (read-only — Home's ceremony
+    is still what fires them)."""
+    with session_scope() as s:
+        pend = celebrations.pending(s, user, lang)
+        return {"celebrations": [{"id": c.id, "kind": c.kind,
+                                  "payload": c.payload} for c in pend]}
 
 
 @router.post("/api/home/celebration_fired")

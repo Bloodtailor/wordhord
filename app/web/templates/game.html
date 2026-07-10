@@ -1,11 +1,14 @@
 {% extends "base.html" %}
 {% block title %}{{ gname }} — Wordhord{% endblock %}
 {% block content %}
-<div class="topbar">
+<div class="game-head">
   <button class="btn small" onclick="location.href='/games'">← games</button>
-  <h2 style="margin:0">{{ gname }}</h2>
+  <h2>{{ gname }}</h2>
+  <div class="game-controls" id="game-controls"></div>
 </div>
 <div class="card" id="game-panel" data-game="{{ gid }}" data-lang="{{ lang }}"
-     style="min-height:360px"></div>
+     style="min-height:380px"></div>
+<div class="lookup-hint">press-and-hold anything to look it up ·
+  or turn on 🔍 look-up mode above and just tap · ? for how to play</div>
 {% endblock %}
 {% block scripts %}<script src="/static/games.js"></script>{% endblock %}

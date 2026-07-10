@@ -142,6 +142,40 @@ def gemini_generate(prompt: str, *, json_mode: bool = False,
     raise last_err
 
 
+def gemini_image(prompt: str, *, model: str | None = None,
+                 timeout: float = 90.0, retries: int = 1) -> bytes:
+    """Image generation (game illustrations). Returns PNG bytes."""
+    if not config.GEMINI_API_KEY:
+        raise ProviderError("gemini", "no API key configured")
+    if spend.guard(config.PRICES["gemini_image_per_image"]) != spend.ALLOWED:
+        raise SpendHalted("image generation paused by spend cap")
+    import base64
+    model = model or config.GEMINI_IMAGE_MODEL
+    body = {"contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"responseModalities": ["IMAGE"]}}
+    last_err: Exception = ProviderError("gemini", "no attempt")
+    for _ in range(retries + 1):
+        r = httpx.post(
+            f"{config.GEMINI_BASE}/models/{model}:generateContent",
+            params={"key": config.GEMINI_API_KEY}, json=body, timeout=timeout)
+        if r.status_code == 200:
+            data = r.json()
+            for part in (data.get("candidates") or [{}])[0] \
+                    .get("content", {}).get("parts", []):
+                blob = part.get("inlineData") or part.get("inline_data")
+                if blob and blob.get("data"):
+                    spend.record("gemini",
+                                 config.PRICES["gemini_image_per_image"])
+                    return base64.b64decode(blob["data"])
+            last_err = ProviderError("gemini", "no image in response")
+        else:
+            last_err = ProviderError(
+                "gemini", f"HTTP {r.status_code}: {r.text[:200]}", r.status_code)
+            if r.status_code not in (429, 500, 503):
+                break
+    raise last_err
+
+
 # ---------------------------------------------------------------- ElevenLabs
 
 def elevenlabs_tts(text: str, voice_id: str, *, model: str | None = None,
@@ -248,6 +282,29 @@ def elevenlabs_add_shared_voice(public_owner_id: str, voice_id: str,
         raise ProviderError("elevenlabs", f"HTTP {r.status_code}: {r.text[:200]}",
                             r.status_code)
     return r.json().get("voice_id", voice_id)
+
+
+def elevenlabs_sfx(prompt: str, *, duration_seconds: float | None = None,
+                   looping: bool = False, timeout: float = 120.0) -> bytes:
+    """Sound-effect generation (game feedback chimes, ambience). MP3 bytes."""
+    if not config.ELEVENLABS_API_KEY:
+        raise ProviderError("elevenlabs", "no API key configured")
+    if spend.guard(config.PRICES["elevenlabs_per_sfx"],
+                   kind="audio") != spend.ALLOWED:
+        raise SpendHalted("sfx generation paused by spend cap")
+    body: dict = {"text": prompt}
+    if duration_seconds:
+        body["duration_seconds"] = duration_seconds
+    if looping:
+        body["loop"] = True
+    r = httpx.post(f"{config.ELEVENLABS_BASE}/sound-generation",
+                   headers={"xi-api-key": config.ELEVENLABS_API_KEY},
+                   json=body, timeout=timeout)
+    if r.status_code != 200:
+        raise ProviderError("elevenlabs", f"HTTP {r.status_code}: {r.text[:200]}",
+                            r.status_code)
+    spend.record("elevenlabs", config.PRICES["elevenlabs_per_sfx"])
+    return r.content
 
 
 def elevenlabs_stt(audio: bytes, mime: str = "audio/webm",

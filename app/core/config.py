@@ -43,6 +43,11 @@ ELEVENLABS_BASE = "https://api.elevenlabs.io/v1"
 # turbo v2.5 honors language_code — multilingual_v2 GUESSES the language per
 # clip (kanji → Mandarin readings on short text; measured live on tour).
 ELEVENLABS_MODEL = "eleven_turbo_v2_5"
+GEMINI_IMAGE_MODEL = "gemini-2.5-flash-image"  # word/scene illustrations
+IMAGE_CACHE_DIR = DATA_DIR / "content-cache" / "images"
+SFX_CACHE_DIR = DATA_DIR / "content-cache" / "sfx"
+for _d in (IMAGE_CACHE_DIR, SFX_CACHE_DIR):
+    _d.mkdir(parents=True, exist_ok=True)
 
 # $/1M tokens — [ESTIMATE] price table; spend is computed usage × these.
 PRICES = {
@@ -50,6 +55,10 @@ PRICES = {
     "gemini-flash-latest": {"input": 0.30, "output": 2.50},
     # ElevenLabs: dollars per 1k characters on the starter tier [ESTIMATE].
     "elevenlabs_per_1k_chars": 0.30,
+    # Gemini 2.5 flash image: ~1290 output tokens/image @ $30/1M [ESTIMATE].
+    "gemini_image_per_image": 0.04,
+    # ElevenLabs sound-generation: rough per-clip estimate [ESTIMATE].
+    "elevenlabs_per_sfx": 0.10,
 }
 
 # ------------------------------------------------------------------- spend
@@ -144,18 +153,20 @@ LONG_ABSENCE_DAYS = 14
 
 # -------------------------------------------------------------------- wing
 # The 11 games: id -> (emoji, name, one-line what-it-is, min familiar+ words)
+# Sponsor decision 2026-07-09: every game is open from day one (min = 0) —
+# a game that needs words the student lacks says so inside, not with a lock.
 WING_GAMES = {
     "safari":  ("🦁", "Sound Safari", "hear a word, find it in the scene", 0),
-    "pairs":   ("🃏", "Pairs", "match the voice to the picture", 6),
-    "karuta":  ("🎴", "Karuta", "hear it — slap the right card, fast", 8),
-    "oddout":  ("🔍", "Odd One Out", "four pictures, one impostor", 12),
+    "pairs":   ("🃏", "Pairs", "match the voice to the picture", 0),
+    "karuta":  ("🎴", "Karuta", "hear it — slap the right card, fast", 0),
+    "oddout":  ("🔍", "Odd One Out", "four pictures, one impostor", 0),
     "weather": ("⛅", "Weather Report", "one tiny question about today", 0),
-    "simon":   ("🎏", "Simon Says", "the dog obeys your Japanese", 5),
-    "rush":    ("👾", "Word Rush", "tap the sentence in order — beat the monster", 10),
-    "picture": ("🖼️", "Picture Talk", "a scene, and questions about it", 15),
-    "fork":    ("🔀", "Fork in the Road", "a story where you choose the path", 15),
-    "hidden":  ("🔎", "Hidden Object", "hear it, find it in the busy scene", 15),
-    "weaver":  ("🧶", "Story Weaver", "grow a story one word at a time", 20),
+    "simon":   ("🎏", "Simon Says", "the dog obeys your Japanese", 0),
+    "rush":    ("👾", "Word Rush", "tap the sentence in order — beat the monster", 0),
+    "picture": ("🖼️", "Picture Talk", "a scene, and questions about it", 0),
+    "fork":    ("🔀", "Fork in the Road", "a story where you choose the path", 0),
+    "hidden":  ("🔎", "Hidden Object", "hear it, find it in the busy scene", 0),
+    "weaver":  ("🧶", "Story Weaver", "grow a story one word at a time", 0),
 }
 
 # Graduation triggers (ALL tunable — sponsor: multiple signals)
@@ -167,6 +178,8 @@ GRADUATION = {
 }
 GARDEN_LESSON_NEW = 4         # new symbols per micro-lesson
 GARDEN_LESSON_REVIEW = 7      # ~7 review items per lesson (ledger)
+SYMBOL_HIRA_BASE = 1000       # knowledge_state item_id base for hiragana
+SYMBOL_KATA_BASE = 1100       # …and katakana
 
 # ------------------------------------------------------------------ server
 HOST = "127.0.0.1"

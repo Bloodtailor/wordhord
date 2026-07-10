@@ -9,7 +9,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
-from app.core import estimator, evidence
+from app.core import config, estimator, evidence
 from app.core.db import session_scope
 from app.web import render
 
@@ -20,8 +20,8 @@ HIRAGANA = list("いんかしたとのうてになはこるきですまれおあ
                 "ろめつわえくみよそばひほふねむゆげじびずぶへぜどぐちぬ")
 KATAKANA = list("アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホ"
                 "マミムメモヤユヨラリルレロワヲン")
-HIRA_BASE = 1000
-KATA_BASE = 1100
+HIRA_BASE = config.SYMBOL_HIRA_BASE
+KATA_BASE = config.SYMBOL_KATA_BASE
 
 
 def _symbols(kind: str) -> list[tuple[int, str]]:

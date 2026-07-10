@@ -18,6 +18,10 @@
   let suggestionsOn = true;
   let streaming = false;
   let lastChipText = null;
+  // auto-read-aloud: wing students can't read yet, so basics defaults ON
+  const AR_KEY = "autoread_" + CHAT;
+  let autoRead = localStorage.getItem(AR_KEY) !== null
+    ? localStorage.getItem(AR_KEY) === "1" : BASICS;
 
   const h = (tag, cls, text) => {
     const el = document.createElement(tag);
@@ -109,6 +113,7 @@
     let lastTap = 0, lastChip = null;
     chips.forEach(c => {
       const el = h("button", "chip" + (c.stretch ? " stretch" : ""), c.text);
+      if (c.gloss) el.append(h("span", "chip-gloss", c.gloss));
       el.onclick = () => {
         const now = Date.now();
         if (lastChip === el && now - lastTap < 450) { send(); return; }  // double-tap sends
@@ -175,6 +180,7 @@
         const spk = h("button", "spk", "🔊");
         spk.onclick = () => WS.playAudio(body.textContent, LANG);
         b.append(spk);
+        if (autoRead) WS.playAudio(body.textContent, LANG);
         annotateTeacher(d.saved, b);
         pollPencils();
       } else if (d.error) {
@@ -217,6 +223,19 @@
 
   document.getElementById("send").onclick = send;
   box.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+
+  // auto-read toggle in the topbar
+  const arBtn = document.getElementById("autoread-btn");
+  function paintAr() {
+    arBtn.textContent = "🔊 auto-read: " + (autoRead ? "on" : "off");
+    arBtn.classList.toggle("on", autoRead);
+  }
+  arBtn.onclick = () => {
+    autoRead = !autoRead;
+    localStorage.setItem(AR_KEY, autoRead ? "1" : "0");
+    paintAr();
+  };
+  paintAr();
 
   // menu
   const menu = document.getElementById("menu-panel");

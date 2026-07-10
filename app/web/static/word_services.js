@@ -55,7 +55,10 @@ const WS = (() => {
     head.append(h("span", "ws-pop-word", data.lemma));
     head.append(h("span", "ws-pop-reading", data.reading));
     const spk = h("button", "ws-btn ws-spk", "🔊");
-    spk.onclick = (e) => { e.stopPropagation(); playAudio(data.lemma, opts.lang); };
+    // single words go to TTS as kana — a bare kanji with no context makes
+    // the voice guess the reading (and it guesses wrong often)
+    spk.onclick = (e) => { e.stopPropagation();
+      playAudio(data.reading || data.lemma, opts.lang); };
     head.append(spk);
     pop.append(head);
 

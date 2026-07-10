@@ -22,8 +22,10 @@ KANA_P1 = ["あ", "い", "う", "え", "お", "か", "き", "く", "け", "こ",
 def p1_items(n: int = 8) -> list[dict]:
     items = []
     pool = KANA_P1[:20]  # early, common kana — a true zero fails these fast
-    for _ in range(n):
-        answer = random.choice(pool)
+    # each item asks a DIFFERENT kana — a missed sound never comes back
+    # inside the same probe (that reads as being punished with it)
+    answers = random.sample(pool, min(n, len(pool)))
+    for answer in answers:
         choices = random.sample([k for k in pool if k != answer], 5) + [answer]
         random.shuffle(choices)
         items.append({"audio_text": answer, "choices": choices,

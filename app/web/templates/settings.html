@@ -34,10 +34,10 @@
   <div style="margin:6px 0">
     {{ l.name }} {% if l.active %}<span class="small" style="color:var(--accent2)">active</span>{% endif %}
     {% if l.active %}
-    · voice: <select data-voice-lang="{{ l.code }}">
+    · voice: <select data-voice-lang="{{ l.code }}" data-current="{{ l.voice or '' }}">
         <option value="">(auto: native speaker)</option>
-        {% for v in voices %}<option value="{{ v.voice_id }}" {{ 'selected' if v.voice_id == l.voice }}>{{ v.name }}</option>{% endfor %}
       </select>
+      <span class="small dim voice-loading">loading voices…</span>
     · <a href="/placement" onclick="fetch('/api/placement/start', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({lang:'{{ l.code }}'})})">test me again</a>
     {% endif %}
   </div>
@@ -111,6 +111,19 @@
   };
   document.querySelectorAll('[data-voice-lang]').forEach(sel => sel.onchange = () =>
     api('/api/settings/voice', {language: sel.dataset.voiceLang, voice_id: sel.value}));
+  // voices arrive async — the page never waits on the provider
+  fetch('/api/settings/voices').then(r => r.json()).then(d => {
+    document.querySelectorAll('.voice-loading').forEach(el => el.remove());
+    document.querySelectorAll('[data-voice-lang]').forEach(sel => {
+      (d.voices || []).forEach(v => {
+        const o = document.createElement('option');
+        o.value = v.voice_id; o.textContent = v.name;
+        if (v.voice_id === sel.dataset.current) o.selected = true;
+        sel.append(o);
+      });
+    });
+  }).catch(() => document.querySelectorAll('.voice-loading')
+    .forEach(el => el.textContent = 'voices unavailable'));
   document.getElementById('backup-now').onclick = async () => {
     const d = await api('/api/settings/backup');
     document.getElementById('backup-res').textContent = d.ok ? '✓ ' + d.path : '✗';

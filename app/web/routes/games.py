@@ -258,6 +258,23 @@ def _envelope_rounds(game: str, lang: str, data: dict):
         threading.Thread(target=worker, daemon=True).start()
 
 
+def _attach_scene_images(game: str, data: dict):
+    """Picture Talk / Fork scenes get a generated-illustration key; the
+    client shows the emoji tableau instantly and swaps in the art when the
+    image endpoint has it (emoji is the permanent fallback)."""
+    if game not in ("picture", "fork"):
+        return
+    from app.services import media
+    for sc in data.get("scenes", []):
+        if sc.get("image_key") or not sc.get("art"):
+            continue
+        try:
+            desc = media.emoji_scene_description(sc["art"])
+            sc["image_key"] = media.register_scene(desc)
+        except Exception:
+            continue
+
+
 @router.get("/api/games/rounds/{game}")
 def rounds(game: str, lang: str = "ja", user: int = 1, hero: str = ""):
     if game not in GAME_TASKS:
@@ -266,11 +283,13 @@ def rounds(game: str, lang: str = "ja", user: int = 1, hero: str = ""):
     with session_scope() as s:
         cached = get_state(s, cache_key)
         if cached and cached.get("_used", 0) < 2:  # serve twice, then refresh
+            _attach_scene_images(game, cached)
             cached["_used"] = cached.get("_used", 0) + 1
             set_state(s, cache_key, cached)
             return cached
     data = _gen_rounds(game, lang, user, extra=hero)
     if data:
+        _attach_scene_images(game, data)
         data["_used"] = 1
         with session_scope() as s:
             set_state(s, cache_key, data)

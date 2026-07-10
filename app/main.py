@@ -37,7 +37,7 @@ def create_app() -> FastAPI:
                  "black_book", "reader", "atlas", "settings", "dojo",
                  "pimsleur", "listening", "eavesdropper", "kanji_genesis",
                  "islands", "journal", "roleplay", "bidirectional", "goldlist",
-                 "daily_set", "pitch", "karaoke"):
+                 "daily_set", "pitch", "karaoke", "media", "dev"):
         try:
             mod = __import__(f"app.web.routes.{name}", fromlist=["router"])
             app.include_router(mod.router)

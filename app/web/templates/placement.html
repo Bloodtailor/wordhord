@@ -2,9 +2,12 @@
 {% block title %}Placement — Wordhord{% endblock %}
 {% block content %}
 <div style="max-width:640px;margin:0 auto">
-  <div id="framing" class="dim" style="text-align:center;margin:16px 0"></div>
+  <div style="text-align:center;margin:10px 0 4px" class="dim small">
+    A short ladder of probes — it finds your starting point. You can't fail it.</div>
+  <div id="framing" class="dim" style="text-align:center;margin:8px 0"></div>
   <div id="dots" style="text-align:center;letter-spacing:6px;margin-bottom:14px"></div>
   <div id="probe" class="card" style="text-align:center;min-height:280px"></div>
+  <div id="feedback" style="text-align:center;min-height:26px" class="small"></div>
 </div>
 {% endblock %}
 {% block scripts %}
@@ -13,6 +16,7 @@
   const LANG = '{{ lang }}';
   const probe = document.getElementById('probe');
   const framing = document.getElementById('framing');
+  const feedback = document.getElementById('feedback');
   const FRAMING_TEXT = {'plc.rung_p1': 'Next: sounds and symbols.',
     'plc.rung_words': 'Next: words you might know.',
     'plc.rung_chat': 'Next: a tiny conversation.'};
@@ -29,12 +33,14 @@
   async function submit(correct) {
     answered++;
     document.getElementById('dots').textContent = '·'.repeat(Math.min(answered, 30));
+    feedback.textContent = correct ? '✓' : '— that one comes later; no harm done';
+    feedback.style.color = correct ? 'var(--accent2)' : 'var(--ink-dim)';
     const r = await fetch('/api/placement/answer', {method:'POST',
       headers:{'Content-Type':'application/json'},
       body: JSON.stringify({lang: LANG, correct})});
     const d = await r.json();
     if (d.next === false) { window.location.href = '/results'; return; }
-    setTimeout(next, 500);
+    setTimeout(() => { feedback.textContent = ''; next(); }, correct ? 450 : 900);
   }
 
   function choiceButton(label, isRight, big) {
@@ -43,15 +49,30 @@
     b.onclick = () => {
       b.style.borderColor = isRight ? 'var(--accent2)' : 'var(--danger)';
       [...probe.querySelectorAll('button')].forEach(x => x.disabled = true);
+      if (!isRight) {   // show which one it was — leaving is fine, hiding it isn't
+        [...probe.querySelectorAll('button')].forEach(x => {
+          if (x.dataset.right === '1') x.style.borderColor = 'var(--accent2)';
+        });
+      }
       submit(isRight);
     };
     return b;
   }
 
+  let autostarted = false;
   async function next() {
     const r = await fetch('/api/placement/next?lang=' + LANG);
     const d = await r.json();
-    if (d.error) { window.location.href = '/onboarding'; return; }
+    if (d.error) {
+      if (!autostarted) {          // fresh visit: start a run right here
+        autostarted = true;
+        await fetch('/api/placement/start', {method:'POST',
+          headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({lang: LANG})});
+        return next();
+      }
+      window.location.href = '/onboarding'; return;
+    }
     if (d.done) { window.location.href = '/results'; return; }
     if (d.framing_key && d.framing_key !== lastFraming) {
       lastFraming = d.framing_key;
@@ -62,8 +83,11 @@
       const spk = h('button', 'btn big', '🔊');
       spk.onclick = () => playAudio(d.audio_text);
       probe.append(spk, h('div'));
-      d.choices.forEach((c, i) =>
-        probe.append(choiceButton(c, i === d.answer, true)));
+      d.choices.forEach((c, i) => {
+        const b = choiceButton(c, i === d.answer, true);
+        if (i === d.answer) b.dataset.right = '1';
+        probe.append(b);
+      });
       setTimeout(() => playAudio(d.audio_text), 300);
     } else if (d.kind === 'word-picture') {
       if (d.audio_text) {
@@ -75,13 +99,19 @@
         probe.append(h('div', '', d.word)).style.fontSize = '40px';
       }
       probe.append(h('div'));
-      d.choices.forEach(c =>
-        probe.append(choiceButton(c, c === d.answer_emoji, true)));
+      d.choices.forEach(c => {
+        const b = choiceButton(c, c === d.answer_emoji, true);
+        if (c === d.answer_emoji) b.dataset.right = '1';
+        probe.append(b);
+      });
     } else if (d.kind === 'sentence-scene') {
       probe.append(h('div', '', d.sentence)).style.fontSize = '26px';
       probe.append(h('div'));
-      d.choices.forEach(c =>
-        probe.append(choiceButton(c, c === d.answer_emoji, true)));
+      d.choices.forEach(c => {
+        const b = choiceButton(c, c === d.answer_emoji, true);
+        if (c === d.answer_emoji) b.dataset.right = '1';
+        probe.append(b);
+      });
     } else if (d.kind === 'dialogue') {
       (d.context || []).forEach(t => {
         const line = h('div', t.speaker === 'A' ? 'dim' : '', t.text);
@@ -92,6 +122,7 @@
       probe.append(h('div'));
       d.options.forEach((opt, i) => {
         const b = choiceButton(opt, i === d.answer, false);
+        if (i === d.answer) b.dataset.right = '1';
         b.style.display = 'block'; b.style.width = '100%';
         probe.append(b);
       });

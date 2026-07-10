@@ -1,13 +1,15 @@
 /* The 11 wing games — real versions at prototype parity (the prototypes are
    ratified interaction contracts). The Foundation: words from the frontier
    feed (/api/games/words), teacher-voice audio, evidence through the bus,
-   Word Services lookup on long-press of ANY word, wrong-first-guess is
-   exposure not failure, end screens show what grew. */
+   Word Services lookup on EVERY word (press-and-hold, or 🔍 look-up mode),
+   generated illustrations with emoji fallback, gentle SFX, wrong-first-guess
+   is exposure not failure, end screens show what grew. */
 "use strict";
 (() => {
   const panel = document.getElementById("game-panel");
   const GAME = panel.dataset.game;
   const LANG = panel.dataset.lang || "ja";
+  const SFX = UI.SFX;
 
   const h = (t, c, x) => { const e = document.createElement(t);
     if (c) e.className = c; if (x != null) e.textContent = x; return e; };
@@ -22,105 +24,209 @@
   const getWords = async (n, knownOnly) =>
     (await api(`/api/games/words?n=${n}&known_only=${knownOnly ? 'true' : 'false'}&lang=${LANG}`)).words;
 
-  // universal lookup: long-press any element carrying data-lex
-  function lookupable(el, w) {
-    el.dataset.lex = w.lexeme_id;
-    let t = null;
-    el.addEventListener("pointerdown", () => {
-      t = setTimeout(async () => {
-        const d = await api(`/api/words/popover?lexeme_id=${w.lexeme_id}&lang=${LANG}`);
-        if (!d || d.error) return;
-        alertCard(el, `${d.lemma}（${d.reading}）— ${d.gloss}`, w);
-      }, 600);
-    });
-    ["pointerup", "pointerleave"].forEach(ev =>
-      el.addEventListener(ev, () => clearTimeout(t)));
-  }
-  function alertCard(anchor, text, w) {
-    const c = h("div", "ws-pop");
-    c.append(h("div", "", text));
-    const spk = h("button", "ws-btn", "🔊");
-    spk.onclick = () => play(w.kana || w.lemma);
-    const learn = h("button", "ws-btn", "learn this ▸");
-    learn.onclick = async () => {
-      await api("/api/words/learn", {lexeme_id: w.lexeme_id, lang: LANG});
-      learn.replaceWith(h("span", "ws-queued", "queued ✓"));
+  /* ---------------- game chrome: 🔍 look-up mode + 🔇 sounds ------------- */
+  const lookup = {on: false};
+  (() => {
+    const bar = document.getElementById("game-controls");
+    if (!bar) return;
+    const lk = h("button", "btn small", "🔍 look up: off");
+    lk.title = "When on, tapping anything shows what it means instead of playing.";
+    lk.onclick = () => {
+      lookup.on = !lookup.on;
+      lk.textContent = "🔍 look up: " + (lookup.on ? "on" : "off");
+      lk.classList.toggle("on", lookup.on);
+      document.body.classList.toggle("lookup-mode", lookup.on);
     };
+    const mute = h("button", "btn small", SFX.muted ? "🔇" : "🔊");
+    mute.title = "game sounds";
+    mute.onclick = () => { mute.textContent = SFX.toggle() ? "🔇" : "🔊"; };
+    bar.append(lk, mute);
+  })();
+
+  /* --------------- universal lookup card (words with or without ids) ---- */
+  function showCard(anchor, w) {
+    document.querySelectorAll(".ws-pop").forEach(p => p.remove());
+    const c = h("div", "ws-pop");
+    const head = h("div", "ws-pop-head");
+    const title = w.lemma || w.text || w.kana || "";
+    head.append(h("span", "ws-pop-word", title));
+    if (w.kana && w.kana !== title)
+      head.append(h("span", "ws-pop-reading", w.kana));
+    const spk = h("button", "ws-btn ws-spk", "🔊");
+    spk.onclick = (e) => { e.stopPropagation(); play(w.kana || w.text || w.lemma); };
+    head.append(spk);
+    c.append(head);
+    const gloss = h("div", "ws-gloss", w.gloss || "…");
+    c.append(gloss);
+    const acts = h("div", "ws-acts");
+    if (w.lexeme_id) {
+      const learn = h("button", "ws-btn", "learn this ▸");
+      learn.onclick = async (e) => {
+        e.stopPropagation();
+        await api("/api/words/learn", {lexeme_id: w.lexeme_id, lang: LANG});
+        learn.replaceWith(h("span", "ws-queued", "queued ✓"));
+      };
+      acts.append(learn);
+    }
     const x = h("button", "ws-btn", "×");
     x.onclick = () => c.remove();
-    const acts = h("div", "ws-acts");
-    acts.append(spk, learn, x);
+    acts.append(x);
     c.append(acts);
     document.body.append(c);
     const r = anchor.getBoundingClientRect();
-    c.style.left = Math.max(8, r.left) + "px";
+    const pw = Math.min(320, window.innerWidth - 24);
+    c.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pw - 12)) + "px";
     c.style.top = (r.bottom + window.scrollY + 6) + "px";
     setTimeout(() => document.addEventListener("click",
       function once(e) { if (!c.contains(e.target)) { c.remove();
         document.removeEventListener("click", once); } }), 50);
+    if (w.lexeme_id && !w.gloss) {
+      api(`/api/words/popover?lexeme_id=${w.lexeme_id}&lang=${LANG}`)
+        .then(d => { if (d && !d.error) {
+          gloss.textContent = d.gloss || "(no gloss yet)";
+          if (d.reading && !w.kana)
+            head.insertBefore(h("span", "ws-pop-reading", d.reading), spk);
+        }});
+    }
   }
+
+  // bind(el, w, handler): tap = play the game (or look up, in 🔍 mode);
+  // press-and-hold = always look up. Every word in every game goes through
+  // this, so lookup is universal.
+  function bind(el, w, handler) {
+    if (w.lexeme_id) el.dataset.lex = w.lexeme_id;
+    else el.dataset.lex = "";
+    let t = null, held = false;
+    el.addEventListener("pointerdown", () => {
+      held = false;
+      t = setTimeout(() => { held = true; showCard(el, w); }, 550);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(ev =>
+      el.addEventListener(ev, () => clearTimeout(t)));
+    el.addEventListener("click", (e) => {
+      if (held) { e.stopPropagation(); return; }
+      if (lookup.on) { e.stopPropagation(); showCard(el, w); return; }
+      if (handler) handler(e);
+    });
+  }
+  const lookupable = (el, w) => bind(el, w, null);
+
+  /* --------------- generated illustrations, emoji as instant fallback --- */
+  function wordFace(w) {
+    const parts = [];
+    if (w.lexeme_id) {
+      const img = h("img", "wimg");
+      img.alt = "";
+      img.src = `/api/media/word/${w.lexeme_id}?lang=${LANG}`;
+      img.onload = () => img.classList.add("ready");
+      img.onerror = () => img.remove();
+      parts.push(img);
+    }
+    parts.push(h("span", "emoji-face over", w.emoji || "🔤"));
+    return parts;
+  }
+
+  function sceneArt(art, imageKey) {
+    const box = h("div", "game-art");
+    const em = h("div", "", art || "");
+    box.append(em);
+    if (imageKey) {
+      let tries = 0;
+      const img = h("img");
+      img.alt = ""; img.style.display = "none";
+      img.onload = () => { img.style.display = "block"; em.style.display = "none"; };
+      img.onerror = () => {
+        if (++tries < 5) setTimeout(() =>
+          img.src = `/api/media/scene/${imageKey}?r=${tries}`, 8000);
+        else img.remove();
+      };
+      img.src = `/api/media/scene/${imageKey}`;
+      box.append(img);
+    }
+    return box;
+  }
+
+  const mark = (el, ok) => {
+    el.classList.remove("right", "wrong");
+    void el.offsetWidth;               // restart the animation
+    el.classList.add(ok ? "right" : "wrong");
+    if (!ok) setTimeout(() => el.classList.remove("wrong"), 500);
+    SFX.play(ok ? "correct" : "wrong");
+  };
 
   function endCard(emoji, title, lines, extraBtns) {
     panel.innerHTML = "";
-    const box = h("div", "", "");
-    box.style.textAlign = "center";
-    box.append(h("div", "", emoji)).lastChild.style.fontSize = "54px";
+    const box = h("div", "game-end");
+    box.append(h("div", "big-emoji", emoji));
     box.append(h("h3", "", title));
     (lines || []).forEach(l => box.append(h("div", "dim small", l)));
-    const again = h("button", "btn primary", "again");
-    again.style.margin = "12px 6px";
+    const acts = h("div", "game-opts");
+    (extraBtns || []).forEach(b => acts.append(b));
+    const again = h("button", "btn primary", "↻ again");
     again.onclick = () => GAMES[GAME]();
     const back = h("button", "btn", "← games");
     back.onclick = () => location.href = "/games";
-    box.append(h("div"));
-    (extraBtns || []).forEach(b => box.append(b));
-    box.append(again, back);
+    acts.append(again, back);
+    box.append(acts);
     panel.append(box);
+    SFX.play("complete");
     complete();
   }
-  const progress = (text) => { const d = h("div", "dim small", text);
-    d.style.textAlign = "center"; d.style.marginBottom = "10px"; return d; };
+  const progress = (text) => h("div", "game-progress", text);
   const hearBtn = (text) => { const b = h("button", "btn", "🔊 きく");
     b.onclick = () => play(text); return b; };
+
+  function needWords(msg, cta) {
+    panel.innerHTML = "";
+    const box = h("div", "game-end");
+    box.append(h("div", "big-emoji", "🌱"));
+    box.append(h("h3", "", "A few more words first"));
+    box.append(h("div", "dim", msg));
+    const acts = h("div", "game-opts");
+    const go = h("button", "btn primary", cta ? cta.label : "🦁 play Sound Safari");
+    go.onclick = () => location.href = cta ? cta.href : "/games/safari";
+    acts.append(go);
+    box.append(acts);
+    panel.append(box);
+  }
 
   /* ══════════ SOUND SAFARI 🦁 ══════════ */
   async function safari() {
     const words = await getWords(9);
-    if (words.length < 3) { panel.textContent = "not enough words yet — meet a few in Basics Chat first"; return; }
+    if (words.length < 3) { needWords("Meet a few words in Basics Chat first — the teacher hands them out freely.", {label: "💬 open Basics Chat", href: "/basics-chat"}); return; }
     let queue = shuffle(words.slice());
     const firstTap = {}, misses = {};
     let current = null;
     panel.innerHTML = "";
     panel.append(progress("hear the word — tap it in the scene"));
-    const scene = h("div", "", "");
-    scene.style.cssText = "display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:12px 0";
+    const scene = h("div", "game-grid c3");
     words.forEach(w => {
-      const tile = h("button", "btn", w.emoji);
-      tile.style.cssText = "font-size:44px;aspect-ratio:1.3";
-      lookupable(tile, w);
-      tile.onclick = () => {
+      const tile = h("button", "game-tile");
+      tile.append(...wordFace(w));
+      bind(tile, w, () => {
         if (!current) return;
         if (w.lexeme_id === current.lexeme_id) {
-          tile.style.borderColor = "var(--accent2)";
+          mark(tile, true);
           const first = !(current.lexeme_id in misses);
           firstTap[current.lexeme_id] = first;
           evid(current.lexeme_id, true, {strength: first ? 1.0 : 0.5});
+          const label = h("span", "cap over", current.kana);
+          tile.append(label);
           queue = queue.filter(x => x.lexeme_id !== current.lexeme_id);
           if (misses[current.lexeme_id]) queue.splice(
             Math.min(3, queue.length), 0, current), delete misses[current.lexeme_id];
           setTimeout(next, 500);
         } else {
-          tile.style.borderColor = "var(--danger)";
-          setTimeout(() => tile.style.borderColor = "", 400);
+          mark(tile, false);
           misses[current.lexeme_id] = true;
           evid(current.lexeme_id, false, {strength: 0.5});
           play(current.kana);
         }
-      };
+      });
       scene.append(tile);
     });
     panel.append(scene);
-    const row = h("div", "ws-acts");
+    const row = h("div", "game-opts");
     const hear = h("button", "btn", "🔊 もういちど");
     hear.onclick = () => current && play(current.kana);
     row.append(hear);
@@ -141,42 +247,51 @@
   /* ══════════ PAIRS 🃏 (flips hidden during play — ledger) ══════════ */
   async function pairs() {
     const words = (await getWords(8)).slice(0, 6);
-    if (words.length < 4) { panel.textContent = "a few more words first — try Safari"; return; }
+    if (words.length < 4) { needWords("Pairs needs a handful of words — Safari introduces them fastest."); return; }
     const cards = shuffle(words.flatMap(w => [
       {type: "emoji", face: w.emoji, w}, {type: "audio", face: "🔊", w}]));
     let open = [], matched = 0, flips = 0, lock = false;
     panel.innerHTML = "";
     panel.append(progress("match the voice to the picture"));
-    const grid = h("div");
-    grid.style.cssText = "display:grid;grid-template-columns:repeat(4,1fr);gap:8px";
+    const grid = h("div", "game-grid c4");
     cards.forEach((c, i) => {
-      const t = h("button", "btn", "❓");
-      t.style.cssText = "aspect-ratio:1;font-size:34px";
-      t.onclick = () => {
+      const t = h("button", "game-tile");
+      const face = h("span", "over", "❓");
+      t.append(face);
+      bind(t, c.w, () => {
         if (lock || t.dataset.done || open.find(o => o.i === i)) return;
-        t.textContent = c.face;
+        face.textContent = c.face;
+        SFX.play("flip");
         if (c.type === "audio") play(c.w.kana);
-        open.push({i, t, c});
+        open.push({i, t, c, face});
         if (open.length === 2) {
           flips++; lock = true;
           const [a, b] = open;
           if (a.c.w.lexeme_id === b.c.w.lexeme_id && a.c.type !== b.c.type) {
             setTimeout(() => {
-              [a, b].forEach(o => { o.t.dataset.done = "1";
-                o.t.style.borderColor = "var(--accent2)";
-                if (o.c.type === "emoji") o.t.textContent = o.c.w.emoji + " " + o.c.w.kana; });
+              [a, b].forEach(o => {
+                o.t.dataset.done = "1";
+                o.t.classList.add("right");
+                o.face.textContent = "";
+                o.t.prepend(...wordFace(o.c.w));
+                o.t.append(h("span", "cap over", o.c.w.kana));
+              });
+              SFX.play("correct");
               evid(a.c.w.lexeme_id, true);
               matched++; open = []; lock = false;
               if (matched === words.length)
                 endCard("🃏", "All pairs found!", [`${flips} flips — the board is clear`]);
             }, 550);
           } else setTimeout(() => {
-            [a, b].forEach(o => o.t.textContent = "❓");
-            if (a.c.w.lexeme_id !== b.c.w.lexeme_id) evid(a.c.w.lexeme_id, false, {strength: 0.3});
+            [a, b].forEach(o => o.face.textContent = "❓");
+            if (a.c.w.lexeme_id !== b.c.w.lexeme_id) {
+              SFX.play("wrong");
+              evid(a.c.w.lexeme_id, false, {strength: 0.3});
+            }
             open = []; lock = false;
           }, 900);
         }
-      };
+      });
       grid.append(t);
     });
     panel.append(grid);
@@ -185,43 +300,42 @@
   /* ══════════ KARUTA 🎴 (reaction time = strength modifier) ══════════ */
   async function karuta() {
     const words = (await getWords(10, true)).slice(0, 8);
-    if (words.length < 4) { panel.textContent = "karuta wants words you've met — play Safari first"; return; }
+    if (words.length < 4) { needWords("Karuta wants words you've already met — play Safari first."); return; }
     let deck = shuffle(words.slice()), current = null, t0 = 0;
     const times = [];
     panel.innerHTML = "";
     panel.append(progress("a word plays — slap the right card, fast"));
-    const timeEl = h("div", "dim small", "");
-    timeEl.style.textAlign = "center";
+    const timeEl = h("div", "game-progress", "");
     panel.append(timeEl);
-    const grid = h("div");
-    grid.style.cssText = "display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0";
+    const grid = h("div", "game-grid c4");
     shuffle(words.slice()).forEach(w => {
-      const t = h("button", "btn", "");
-      t.style.cssText = "aspect-ratio:1;font-size:30px;display:flex;flex-direction:column;align-items:center;justify-content:center";
-      t.append(h("span", "", w.emoji), h("span", "small dim", w.kana));
-      lookupable(t, w);
-      t.onclick = () => {
+      const t = h("button", "game-tile");
+      t.append(...wordFace(w));
+      t.append(h("span", "cap over", w.kana));
+      bind(t, w, () => {
         if (!current || t.dataset.done) return;
         if (w.lexeme_id === current.lexeme_id) {
           const ms = Math.round(performance.now() - t0);
           times.push(ms);
           timeEl.textContent = `⚡ ${ms} ms`;
-          t.dataset.done = "1"; t.style.opacity = .35;
+          t.dataset.done = "1"; t.classList.add("done");
+          SFX.play("correct");
           // slow-but-correct = weak positive (ledger)
           evid(current.lexeme_id, true, {strength: ms < 2500 ? 1.0 : 0.4});
           deck.shift();
           setTimeout(next, 550);
         } else {
-          t.style.borderColor = "var(--danger)";
-          setTimeout(() => t.style.borderColor = "", 300);
+          mark(t, false);
         }
-      };
+      });
       grid.append(t);
     });
     panel.append(grid);
+    const row = h("div", "game-opts");
     const hear = h("button", "btn", "🔊 もういちど");
     hear.onclick = () => current && play(current.kana);
-    panel.append(hear);
+    row.append(hear);
+    panel.append(row);
     function next() {
       if (!deck.length) {
         const avg = Math.round(times.reduce((a, b) => a + b, 0) / times.length);
@@ -248,22 +362,20 @@
       const rd = rounds[r];
       panel.innerHTML = "";
       panel.append(progress(`round ${r + 1}/${rounds.length} — tap the one that does NOT belong`));
-      panel.append(hearBtn(rd.cat));
-      panel.append(h("span", "", " " + rd.cat));
+      const catRow = h("div", "game-line");
+      catRow.append(hearBtn(rd.cat), h("span", "", " " + rd.cat));
+      panel.append(catRow);
       const tiles = shuffle([...rd.items.map((e, i) => ({e, w: rd.item_words[i], odd: false})),
                              {e: rd.odd, w: rd.odd_word, odd: true}]);
-      const grid = h("div");
-      grid.style.cssText = "display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0";
+      const grid = h("div", "game-grid c4");
       tiles.forEach(t => {
-        const b = h("button", "btn", t.e);
-        b.style.cssText = "aspect-ratio:1;font-size:38px";
-        b.title = t.w;
-        b.onclick = () => {
-          if (t.odd) { b.style.borderColor = "var(--accent2)";
+        const b = h("button", "game-tile");
+        b.append(h("span", "emoji-face over", t.e));
+        bind(b, {text: t.w, kana: t.w}, () => {
+          if (t.odd) { mark(b, true);
             setTimeout(() => { r++; render(); }, 650); }
-          else { b.style.borderColor = "var(--danger)";
-            setTimeout(() => b.style.borderColor = "", 400); }
-        };
+          else mark(b, false);
+        });
         grid.append(b);
       });
       panel.append(grid);
@@ -276,8 +388,7 @@
   async function weather() {
     const d = await api(`/api/games/weather?lang=${LANG}`);
     panel.innerHTML = "";
-    const strip = h("div", "ws-acts");
-    strip.style.justifyContent = "center";
+    const strip = h("div", "game-opts");
     (d.strip || []).forEach(day => {
       const el = h("div", "badge", "");
       el.append(h("div", "small dim", day.day), h("div", "", day.emoji));
@@ -290,17 +401,17 @@
     }
     const q = d.question;
     panel.append(strip);
-    panel.append(h("div", "", q.q)).style.cssText = "text-align:center;font-size:22px;margin:14px 0";
-    panel.append(hearBtn(q.q));
-    const opts = h("div", "ws-acts");
-    opts.style.justifyContent = "center";
+    panel.append(h("div", "game-line", q.q));
+    const hr = h("div", "game-opts"); hr.append(hearBtn(q.q));
+    panel.append(hr);
+    const opts = h("div", "game-opts");
     q.opts.forEach(([emoji, text]) => {
       const b = h("button", "btn big", emoji + " " + text);
-      b.onclick = async () => {
+      bind(b, {text, kana: text}, async () => {
         await api("/api/games/weather", {emoji, text, q: q.q, lang: LANG});
         play(text);
         endCard("⛅", "Today is stamped!", ["one small true fact, kept"]);
-      };
+      });
       opts.append(b);
     });
     panel.append(opts);
@@ -319,33 +430,35 @@
     const dog = h("div", "", "🐶");
     dog.style.cssText = "text-align:center;font-size:84px;margin:10px 0;transition:transform .5s";
     panel.append(dog);
-    const row = h("div", "ws-acts"); row.style.justifyContent = "center";
+    const row = h("div", "game-opts");
     const hear = h("button", "btn", "🔊 もういちど");
     hear.onclick = () => current && play(current.cmd);
     row.append(hear);
     panel.append(row);
-    const opts = h("div", "ws-acts"); opts.style.justifyContent = "center";
+    const opts = h("div", "game-opts");
     verbs.forEach(v => {
       const b = h("button", "btn big", v.emoji);
-      b.title = v.cmd;
-      b.onclick = () => {
-        if (!current) return;
-        if (v.cmd === current.cmd) {
-          evid(current.lexeme_id, true);
-          const anims = {jump: "translateY(-30px)", spin: "rotate(360deg)",
-            sit: "translateY(12px) scaleY(.8)", clap: "scale(1.2)",
-            drink: "rotate(-15deg)", eat: "scale(1.12)"};
-          dog.style.transform = anims[v.anim] || "scale(1.1)";
-          setTimeout(() => dog.style.transform = "", 600);
-          round++;
-          setTimeout(next, 900);
-        } else {
-          dog.textContent = "🐶❓";
-          evid(current.lexeme_id, false, {strength: 0.4});
-          setTimeout(() => dog.textContent = "🐶", 500);
-          play(current.cmd);
-        }
-      };
+      bind(b, {lexeme_id: v.lexeme_id, text: v.cmd, kana: v.cmd, gloss: v.anim},
+        () => {
+          if (!current) return;
+          if (v.cmd === current.cmd) {
+            SFX.play("correct");
+            evid(current.lexeme_id, true);
+            const anims = {jump: "translateY(-30px)", spin: "rotate(360deg)",
+              sit: "translateY(12px) scaleY(.8)", clap: "scale(1.2)",
+              drink: "rotate(-15deg)", eat: "scale(1.12)"};
+            dog.style.transform = anims[v.anim] || "scale(1.1)";
+            setTimeout(() => dog.style.transform = "", 600);
+            round++;
+            setTimeout(next, 900);
+          } else {
+            dog.textContent = "🐶❓";
+            SFX.play("wrong");
+            evid(current.lexeme_id, false, {strength: 0.4});
+            setTimeout(() => dog.textContent = "🐶", 500);
+            play(current.cmd);
+          }
+        });
       opts.append(b);
     });
     panel.append(opts);
@@ -383,16 +496,18 @@
       run.style.cssText = "position:absolute;bottom:8px;left:68%;font-size:38px";
       track.append(mon, run);
       panel.append(track);
-      const sent = h("div", "", "＿＿＿");
-      sent.style.cssText = "text-align:center;font-size:22px;min-height:30px;margin-bottom:8px";
+      const sent = h("div", "game-line", "＿＿＿");
       panel.append(sent);
-      panel.append(hearBtn(full));
-      const opts = h("div", "ws-acts"); opts.style.justifyContent = "center";
+      if (L.gloss) panel.append(h("div", "game-progress", "“" + L.gloss + "”"));
+      const hr = h("div", "game-opts"); hr.append(hearBtn(full));
+      panel.append(hr);
+      const opts = h("div", "game-opts");
       shuffle(L.words.map((w, i) => ({w, i}))).forEach(o => {
         const b = h("button", "btn big", o.w);
-        b.onclick = () => {
+        bind(b, {text: o.w, kana: o.w}, () => {
           if (o.i === next) {
-            b.style.borderColor = "var(--accent2)"; b.disabled = true;
+            b.classList.add("right"); b.disabled = true;
+            SFX.play("correct");
             next++; gap += 9;
             play(o.w);
             sent.textContent = L.words.slice(0, next).join(" ");
@@ -403,11 +518,10 @@
               setTimeout(() => { lv++; render(false); }, 1100);
             }
           } else {
-            b.style.borderColor = "var(--danger)";
-            setTimeout(() => b.style.borderColor = "", 350);
+            mark(b, false);
             gap -= 6;
           }
-        };
+        });
         opts.append(b);
       });
       panel.append(opts);
@@ -419,19 +533,19 @@
           if (gap <= 4) {
             clearInterval(timer);
             losses++;
+            SFX.play("caught");
             panel.innerHTML = "";
-            panel.append(h("div", "", "👹")).style.cssText = "text-align:center;font-size:54px";
-            panel.append(h("h3", "", "つかまった！")).style.textAlign = "center";
-            const note = h("div", "dim small",
-              "hear it again and retry — nothing is lost");
-            note.style.textAlign = "center";
-            panel.append(note);
-            const row2 = h("div", "ws-acts"); row2.style.justifyContent = "center";
+            const box = h("div", "game-end");
+            box.append(h("div", "big-emoji", "👹"));
+            box.append(h("h3", "", "つかまった！"));
+            box.append(h("div", "dim small", "hear it again and retry — nothing is lost"));
+            const row2 = h("div", "game-opts");
             const retry = h("button", "btn primary", "↻ retry");
             // dignity-preserving practice lap after 3 straight losses
             retry.onclick = () => render(losses >= 3);
             row2.append(retry);
-            panel.append(row2);
+            box.append(row2);
+            panel.append(box);
             play(full);
           }
         }, 100);
@@ -440,7 +554,7 @@
     render(false);
   }
 
-  /* ══════════ PICTURE TALK 🖼️ ══════════ */
+  /* ══════════ PICTURE TALK 🖼️ (generated scene art) ══════════ */
   async function picture() {
     panel.innerHTML = "";
     panel.append(progress("composing scenes from your words…"));
@@ -453,19 +567,18 @@
       const scene = scenes[sc], step = scene.steps[st];
       panel.innerHTML = "";
       panel.append(progress(`scene ${sc + 1}/${scenes.length} · ${step.lad}`));
-      const art = h("div", "", scene.art);
-      art.style.cssText = "font-size:48px;text-align:center;background:var(--panel2);border-radius:12px;padding:18px;margin-bottom:12px;letter-spacing:.08em";
-      panel.append(art);
-      panel.append(hearBtn(step.q));
-      panel.append(h("div", "", step.q)).style.cssText = "text-align:center;font-size:21px;margin:10px 0";
-      const opts = h("div", "ws-acts"); opts.style.justifyContent = "center";
+      panel.append(sceneArt(scene.art, scene.image_key));
+      const hr = h("div", "game-opts"); hr.append(hearBtn(step.q));
+      panel.append(hr);
+      panel.append(h("div", "game-line", step.q));
+      const opts = h("div", "game-opts");
       step.opts.forEach(o => {
         const b = h("button", "btn big", o.text);
-        b.onclick = () => {
-          if (o.ok) { b.style.borderColor = "var(--accent2)";
+        bind(b, {text: o.text, kana: o.text}, () => {
+          if (o.ok) { mark(b, true);
             setTimeout(() => { st++; if (st >= scene.steps.length) { sc++; st = 0; } render(); }, 750); }
-          else { b.style.borderColor = "var(--danger)"; play(step.q); }
-        };
+          else { mark(b, false); play(step.q); }
+        });
         opts.append(b);
       });
       panel.append(opts);
@@ -474,22 +587,22 @@
     render();
   }
 
-  /* ══════════ FORK IN THE ROAD 🔀 ══════════ */
+  /* ══════════ FORK IN THE ROAD 🔀 (generated scene art) ══════════ */
   async function fork() {
     panel.innerHTML = "";
     panel.append(progress("pick your hero"));
-    panel.append(h("div", "", "🛤️")).style.cssText = "text-align:center;font-size:48px";
+    panel.append(h("div", "game-art", "🛤️"));
     const q = "だれと いきますか？ いぬですか、ねこですか？";
-    panel.append(h("div", "", q)).style.cssText = "text-align:center;font-size:20px;margin:10px";
-    const row = h("div", "ws-acts"); row.style.justifyContent = "center";
+    panel.append(h("div", "game-line", q));
+    const row = h("div", "game-opts");
     [["🐕", "いぬ"], ["🐈", "ねこ"]].forEach(([e, name]) => {
       const b = h("button", "btn big", e + " " + name);
-      b.onclick = async () => {
+      bind(b, {text: name, kana: name}, async () => {
         panel.innerHTML = "";
         panel.append(progress("the road is being drawn…"));
         const data = await api(`/api/games/rounds/fork?lang=${LANG}&hero=${encodeURIComponent(name)}`);
         playStory(data, e, name);
-      };
+      });
       row.append(b);
     });
     panel.append(row);
@@ -507,21 +620,21 @@
         const sc = scenes[s];
         panel.innerHTML = "";
         panel.append(progress(`scene ${s + 1}/${scenes.length}`));
-        panel.append(h("div", "", he + " " + (sc.art || ""))).style.cssText =
-          "text-align:center;font-size:44px;background:var(--panel2);border-radius:12px;padding:16px;margin-bottom:10px";
-        panel.append(hearBtn(sc.line));
-        panel.append(h("div", "", sc.line)).style.cssText = "text-align:center;font-size:20px;margin:8px";
-        const comic = h("div", "dim", "");
-        comic.style.cssText = "text-align:center;min-height:24px;color:var(--accent)";
+        panel.append(sceneArt(he + " " + (sc.art || ""), sc.image_key));
+        const hr = h("div", "game-opts"); hr.append(hearBtn(sc.line));
+        panel.append(hr);
+        panel.append(h("div", "game-line", sc.line));
+        const comic = h("div", "game-progress", "");
+        comic.style.color = "var(--accent)";
         panel.append(comic);
-        const opts = h("div", "ws-acts"); opts.style.justifyContent = "center";
+        const opts = h("div", "game-opts");
         shuffle(sc.opts.slice()).forEach(o => {
           const b = h("button", "btn big", o.text);
-          b.onclick = () => {
-            if (o.ok) { b.style.borderColor = "var(--accent2)"; absurdStreak = 0;
+          bind(b, {text: o.text, kana: o.text}, () => {
+            if (o.ok) { mark(b, true); absurdStreak = 0;
               setTimeout(() => { s++; render(); }, 750); }
             else {
-              b.style.borderColor = "var(--danger)"; b.style.opacity = .5;
+              b.classList.add("wrong"); b.style.opacity = .5;
               comic.textContent = o.comic || "えっ？";
               play(o.comic || "えっ？");
               if (++absurdStreak >= 3) {  // quiet 🔊 hint of the sensible option
@@ -529,7 +642,7 @@
                 if (good) setTimeout(() => play(good.text), 1200);
               }
             }
-          };
+          });
           opts.append(b);
         });
         panel.append(opts);
@@ -542,14 +655,14 @@
   /* ══════════ HIDDEN OBJECT 🔎 (composed scene — hitboxes known) ══════════ */
   async function hidden() {
     const words = await getWords(10);
-    if (words.length < 5) { panel.textContent = "a few more words first"; return; }
+    if (words.length < 5) { needWords("Hidden Object needs a busier vocabulary — Safari fills it fast."); return; }
     const DECOR = ["🌳", "🌳", "🌲", "🏠", "☁️", "☁️", "🪨", "🌼", "🍄", "🦋", "🌿", "⭐"];
     let queue = shuffle(words.slice()), found = 0, current = null;
     panel.innerHTML = "";
     const prog = progress(`found 0 / ${words.length}`);
     panel.append(prog);
     const scene = h("div");
-    scene.style.cssText = "position:relative;height:340px;background:var(--panel2);border-radius:14px;overflow:hidden;margin-bottom:10px";
+    scene.style.cssText = "position:relative;height:340px;background:var(--panel2);border:1px solid var(--border-soft);border-radius:14px;overflow:hidden;margin-bottom:10px";
     const items = shuffle([...words.map(w => ({w, target: true})),
                            ...DECOR.map(e => ({e, target: false}))]);
     items.forEach((it, i) => {
@@ -557,10 +670,11 @@
       const top = 6 + (i * 37) % 76, left = 4 + (i * 23) % 86,
             size = 26 + (i * 7) % 20;
       el.style.cssText = `position:absolute;top:${top}%;left:${left}%;font-size:${size}px;cursor:pointer;user-select:none`;
-      el.onclick = () => {
+      const act = () => {
         if (!current) return;
         if (it.target && it.w.lexeme_id === current.lexeme_id) {
           el.style.filter = "drop-shadow(0 0 8px var(--accent2))";
+          SFX.play("correct");
           const label = h("div", "small", current.kana);
           label.style.cssText = "position:absolute;top:100%;left:50%;transform:translateX(-50%);color:var(--accent2);white-space:nowrap;font-size:11px";
           el.append(label);
@@ -571,17 +685,22 @@
           next();
         } else {
           el.style.opacity = .4;
+          SFX.play("wrong");
           setTimeout(() => el.style.opacity = 1, 350);
           if (current) evid(current.lexeme_id, false, {strength: 0.3});
           play(current.kana);
         }
       };
+      if (it.target) bind(el, it.w, act);
+      else el.onclick = act;
       scene.append(el);
     });
     panel.append(scene);
+    const row = h("div", "game-opts");
     const hear = h("button", "btn", "🔊 もういちど");
     hear.onclick = () => current && play(current.kana);
-    panel.append(hear);
+    row.append(hear);
+    panel.append(row);
     function next() {
       if (!queue.length) {
         endCard("🔎", "Everything found!",
@@ -625,20 +744,21 @@
         api("/api/games/weaver_save", {story, lang: LANG});
         return;
       }
-      const opts = h("div", "ws-acts"); opts.style.justifyContent = "center";
+      const opts = h("div", "game-grid c3");
       turnData.options.forEach(o => {
-        const b = h("button", "btn big", o.emoji + " " + o.word);
-        let t = null;  // stalled pick → options autoplay softly
-        b.onclick = async () => {
+        const b = h("button", "game-tile");
+        b.append(...wordFace({lexeme_id: o.lexeme_id, emoji: o.emoji}));
+        b.append(h("span", "cap over", o.word));
+        bind(b, {lexeme_id: o.lexeme_id, kana: o.word, text: o.word}, async () => {
           evid(o.lexeme_id, true, {channel: "read", strength: 0.5});
           panel.append(progress("weaving…"));
           turnData = await api("/api/games/weaver", {story, picked: o.word, lang: LANG});
           render();
-        };
+        });
         opts.append(b);
       });
       panel.append(opts);
-      let stallTimer = setTimeout(() => {
+      let stallTimer = setTimeout(() => {   // stalled pick → options autoplay softly
         turnData.options.forEach((o, i) =>
           setTimeout(() => play(o.word), i * 1200));
       }, 30000);

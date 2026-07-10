@@ -29,12 +29,8 @@ def settings_page(request: Request, user: int = 1, lang: str = "ja"):
         have = {"deepseek": bool(config.DEEPSEEK_API_KEY),
                 "elevenlabs": bool(config.ELEVENLABS_API_KEY),
                 "gemini": bool(config.GEMINI_API_KEY)}
-        voices = []
-        try:
-            from app.services import providers
-            voices = providers.elevenlabs_voices()[:25]
-        except Exception:
-            pass
+        # Voices load async via /api/settings/voices — a live provider call
+        # here made every visit to Settings hang for seconds.
         return render.page(request, s, "settings.html", active="settings",
                            user=user, language=lang,
                            have_keys=have, spend=spend.summary(),
@@ -46,9 +42,26 @@ def settings_page(request: Request, user: int = 1, lang: str = "ja"):
                            archived=[{"id": p.id, "language": p.language,
                                       "created": p.created.strftime("%Y-%m-%d")}
                                      for p in profiles if p.archived],
-                           voices=voices,
                            prefs=(u.settings or {}) if u else {},
                            data_dir=str(config.DATA_DIR))
+
+
+_voices_cache: dict = {"ts": 0.0, "voices": []}
+
+
+@router.get("/api/settings/voices")
+def list_voices():
+    """Voice list for the picker — cached 10 min so Settings stays instant."""
+    import time
+    now = time.time()
+    if now - _voices_cache["ts"] > 600:
+        try:
+            from app.services import providers
+            _voices_cache["voices"] = providers.elevenlabs_voices()[:25]
+            _voices_cache["ts"] = now
+        except Exception:
+            _voices_cache["ts"] = now - 540  # brief backoff, retry in 1 min
+    return {"voices": _voices_cache["voices"]}
 
 
 @router.post("/api/settings/caps")
