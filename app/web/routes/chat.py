@@ -184,3 +184,84 @@ async def edit_memory(req: Request):
         memories.edit(s, b["id"], text=b.get("text"),
                       delete=bool(b.get("delete")))
     return {"ok": True}
+
+
+NATIVE_NAMES = {"en": "English", "ja": "Japanese", "de": "German",
+                "es": "Spanish", "ko": "Korean"}
+
+
+def _native_name(s, user: int) -> str:
+    from app.core.models import User
+    u = s.get(User, user)
+    return NATIVE_NAMES.get(u.native_language if u else "en", "English")
+
+
+@router.post("/api/chat/translate")
+async def translate(req: Request):
+    """🌐 on a teacher bubble: the whole turn in the student's native
+    language. Cached on the message — repeat looks are free."""
+    b = await req.json()
+    user = b.get("user", 1)
+    with session_scope() as s:
+        msg = s.get(ChatMessage, b["msg_id"])
+        if msg is None:
+            return {"error": "not found"}
+        cached = (msg.meta or {}).get("translation")
+        if cached:
+            return {"translation": cached, "cached": True}
+        text = msg.text
+        native = _native_name(s, user)
+    res = providers.deepseek_chat([
+        {"role": "system", "content":
+            f"Translate this language-teacher's message into natural "
+            f"{native}. Translate ONLY — no commentary, no romanization "
+            f"guides. Keep emoji where they appear."},
+        {"role": "user", "content": text},
+    ], temperature=0.2, max_tokens=500)
+    translation = res["text"].strip()
+    with session_scope() as s:
+        msg = s.get(ChatMessage, b["msg_id"])
+        if msg is not None:
+            msg.meta = {**(msg.meta or {}), "translation": translation}
+    return {"translation": translation, "cached": False}
+
+
+@router.post("/api/chat/ask_teacher")
+async def ask_teacher(req: Request):
+    """Highlight-and-ask: a side-channel question about a fragment of a
+    teacher turn ("is this a set phrase?", "why this particle?") answered
+    in the student's native language — the conversation itself never sees
+    it, so asking never interrupts the flow."""
+    b = await req.json()
+    user, lang = b.get("user", 1), b.get("lang", "ja")
+    fragment = (b.get("fragment") or "").strip()[:200]
+    question = (b.get("question") or "").strip()[:300]
+    if not fragment or not question:
+        return {"error": "empty"}
+    with session_scope() as s:
+        msg = s.get(ChatMessage, b.get("msg_id") or 0)
+        full_text = msg.text if msg else ""
+        chat_kind = msg.chat if msg else "main"
+        native = _native_name(s, user)
+        recent = s.execute(select(ChatMessage).where(
+            ChatMessage.user == user, ChatMessage.language == lang,
+            ChatMessage.chat == chat_kind,
+            ChatMessage.id <= (msg.id if msg else 0))
+            .order_by(ChatMessage.id.desc()).limit(6)).scalars().all()[::-1]
+        context = "\n".join(
+            f"{'Teacher' if m.role == 'teacher' else 'Student'}: {m.text[:200]}"
+            for m in recent)
+    res = providers.deepseek_chat([
+        {"role": "system", "content":
+            f"You are a patient language teacher's assistant. The student "
+            f"highlighted a fragment of the teacher's message and asked a "
+            f"question about it. Answer in plain {native}, 2-4 sentences, "
+            f"concrete and honest — name the grammar point or set phrase if "
+            f"there is one, say so plainly if there isn't. No lecture."},
+        {"role": "user", "content":
+            f"CONVERSATION:\n{context}\n\n"
+            f"HIGHLIGHTED FRAGMENT: 「{fragment}」\n"
+            f"(from the teacher's message: {full_text[:300]})\n\n"
+            f"STUDENT'S QUESTION: {question}"},
+    ], temperature=0.3, max_tokens=400)
+    return {"answer": res["text"].strip()}

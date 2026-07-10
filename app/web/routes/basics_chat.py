@@ -196,10 +196,11 @@ async def send(req: Request):
         try:
             from app.services import languages
             res = twopass.annotate_student_reply(user, lang, msg_id, prev_text)
+            # sponsor override (session 6): the rewrite card shows at EVERY
+            # stage — at S0 an English message earns its full target-language
+            # rendering, which IS the sandwich lesson (supersedes the
+            # ✎-off-at-S0/S1 ledger entry)
             with session_scope() as s2:
-                m = s2.get(ChatMessage, msg_id)
-                if m and stage < 2 and m.pencil:
-                    m.pencil = None  # ✎ off at S0–S1 (ledger)
                 _advance_stage(s2, user, lang, res.get("coherent"),
                                typed_ja=not from_chip and
                                languages.has_tl_text(text, lang))

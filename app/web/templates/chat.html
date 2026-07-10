@@ -23,5 +23,23 @@
   </div>
 </div>
 <div class="modal" id="modal" hidden><div class="box" id="modal-box"></div></div>
+<aside class="ask-panel" id="ask-panel" hidden>
+  <div class="ask-head">
+    <b>🎓 Ask the teacher</b>
+    <span class="small dim">— on the side; the conversation doesn't see this</span>
+    <button class="btn small" id="ask-close" style="margin-left:auto">✕</button>
+  </div>
+  <div id="ask-fragment" class="ask-fragment"></div>
+  <div class="ask-quicks">
+    <button class="ws-btn ask-quick">Is this a special phrase?</button>
+    <button class="ws-btn ask-quick">Why is this particle/word needed here?</button>
+    <button class="ws-btn ask-quick">How formal is this?</button>
+  </div>
+  <div class="chat-input" style="padding:8px 0">
+    <input type="text" id="ask-input" placeholder="or ask anything about the highlight…">
+    <button class="btn primary" id="ask-send">ask</button>
+  </div>
+  <div id="ask-log" class="ask-log"></div>
+</aside>
 {% endblock %}
 {% block scripts %}<script src="/static/chat.js?v={{ static_v }}"></script>{% endblock %}

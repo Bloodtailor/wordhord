@@ -155,6 +155,37 @@ rt.ws-furi-hidden { visibility: hidden; }
 .badge { background: var(--panel2); padding: 2px 9px; border-radius: 6px;
   border: 1px solid var(--border-soft); }
 
+/* rewrite card (correction / +1) under student bubbles */
+.pencil-card { margin-top: 8px; padding: 8px 11px; border-radius: 10px;
+  font-size: 15px; background: var(--panel); border-left: 3px solid; }
+.pencil-card.correction { border-color: var(--accent); }
+.pencil-card.plusone { border-color: var(--accent2); }
+.pencil-card .pc-tag { font-size: 11px; text-transform: uppercase;
+  letter-spacing: .07em; color: var(--ink-dim); margin-right: 8px; }
+.pencil-card .pc-rewrite { font-size: 17px; cursor: pointer; }
+.pencil-card .pc-why { font-size: 12.5px; color: var(--ink-dim); margin-top: 3px; }
+.pencil-card .pc-acts { display: flex; gap: 6px; margin-top: 6px; }
+.bubble .translation { margin-top: 6px; padding-top: 6px; font-size: 14px;
+  border-top: 1px dashed var(--border); }
+.annotate-fail { margin-top: 6px; font-size: 12.5px; color: var(--ink-dim);
+  display: flex; gap: 8px; align-items: center; }
+
+/* ask-teacher: floating trigger + side panel */
+.ask-float { position: absolute; z-index: 95; background: var(--accent);
+  color: #1a1508; border: none; border-radius: 999px; padding: 5px 13px;
+  font-size: 13px; font-weight: 600; box-shadow: var(--shadow-lg); }
+.ask-panel { position: fixed; top: 0; right: 0; width: 360px; max-width: 92vw;
+  height: 100vh; background: var(--panel); border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-lg); z-index: 96; padding: 16px;
+  display: flex; flex-direction: column; }
+.ask-panel[hidden] { display: none; }
+.ask-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ask-fragment { font-size: 19px; margin: 10px 0 6px; color: var(--accent); }
+.ask-quicks { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+.ask-log { overflow-y: auto; flex: 1; margin-top: 6px; }
+.ask-log .ask-q { font-size: 13.5px; color: var(--ink-dim); margin-top: 10px; }
+.ask-log .ask-a { font-size: 14.5px; margin-top: 3px; }
+
 /* celebration overlay */
 .celebrate { position: fixed; inset: 0; background: rgba(8,8,14,.85);
   display: flex; align-items: center; justify-content: center; z-index: 100;

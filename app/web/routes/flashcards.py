@@ -60,9 +60,31 @@ async def make(req: Request):
             sense = s.execute(select(Sense).where(Sense.lexeme == lx.id)
                               .order_by(Sense.id)).scalars().first()
             gloss = sense.gloss_native if sense else ""
+            # each intent is a genuinely different card (they used to be
+            # near-duplicates — session 6):
+            #   whole-word  see the word  → recall reading AND meaning
+            #   kanji       see the word  → meaning + its kanji, named
+            #   reading     see the word  → recall ONLY the reading
+            #   collocation see the phrase you met it in → recall the word
+            kanji_line = ""
+            if q.intent == "kanji":
+                from app.core.models import Kanji, LexemeKanji
+                lk = s.execute(select(LexemeKanji).where(
+                    LexemeKanji.lexeme == lx.id)
+                    .order_by(LexemeKanji.position)).scalars().all()
+                parts = []
+                for row in lk:
+                    k = s.execute(select(Kanji).where(
+                        Kanji.char == row.char)).scalars().first()
+                    meanings = "・".join((k.core_meanings or [])[:2]) if k else ""
+                    parts.append(f"{row.char}（{meanings}）" if meanings
+                                 else row.char)
+                if parts:
+                    kanji_line = "\nkanji: " + " ".join(parts)
             fronts = {
                 "whole-word": (lx.lemma, f"{lx.lemma_reading} — {gloss}"),
-                "kanji": (lx.lemma, f"{lx.lemma_reading} — {gloss}"),
+                "kanji": (lx.lemma,
+                          f"{lx.lemma_reading} — {gloss}{kanji_line}"),
                 "reading": (lx.lemma, lx.lemma_reading),
                 "collocation": (q.intent_context or lx.lemma,
                                 f"{lx.lemma}（{lx.lemma_reading}）— {gloss}"),

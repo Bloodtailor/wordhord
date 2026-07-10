@@ -197,8 +197,16 @@ def annotate_student_reply(user: int, language: str, msg_id: int,
         if msg is None:
             return {"error": "not found"}
         text, chat = msg.text, msg.chat
+        recent = s.execute(select(ChatMessage).where(
+            ChatMessage.user == user, ChatMessage.language == language,
+            ChatMessage.chat == chat, ChatMessage.id < msg_id)
+            .order_by(ChatMessage.id.desc()).limit(6)).scalars().all()[::-1]
+        recent_turns = "\n".join(
+            f"{'T' if m.role == 'teacher' else 'S'}: {m.text[:200]}"
+            for m in recent) or "(start of conversation)"
 
     prompt = prompts.load(language, "retro_annotate", TEXT=text,
+                          RECENT_TURNS=recent_turns,
                           PREV_TEACHER=prev_teacher_text[:500])
 
     def call(feedback):

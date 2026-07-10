@@ -58,6 +58,18 @@
     const spk = h("button", "spk", "🔊");
     spk.onclick = () => WS.playAudio(msg.text, LANG);
     b.append(spk);
+    const tr = h("button", "spk", "🌐");
+    tr.title = "translate to your language";
+    tr.onclick = async () => {
+      let box = b.querySelector(".translation");
+      if (box) { box.hidden = !box.hidden; return; }
+      box = h("div", "translation dim", "translating…");
+      b.append(box);
+      const d = await WS.api("/api/chat/translate",
+        {msg_id: msg.id || b.dataset.msgId, lang: LANG});
+      box.textContent = d.translation || "(translation unavailable)";
+    };
+    b.append(tr);
     if (BASICS) {
       const help = h("button", "spk", "？");
       help.title = "Ask what this means — anytime.";
@@ -74,38 +86,89 @@
   function renderStudent(b, msg) {
     b.innerHTML = "";
     b.append(h("div", "", msg.text));
+    // the rewrite card shows itself: a correction when the message had
+    // mistakes / native-language words, a +1 elevation when it was clean
     if (msg.pencil && msg.pencil.rewrite) {
-      const p = h("button", "pencil", "✎");
-      p.onclick = () => showPencil(msg);
-      b.append(p);
+      const kind = msg.pencil.kind === "correction" ? "correction" : "plusone";
+      const card = h("div", "pencil-card " + kind);
+      card.append(h("span", "pc-tag",
+        kind === "correction" ? "✔ fixed up" : "✨ +1"));
+      const rw = h("span", "pc-rewrite", msg.pencil.rewrite);
+      rw.onclick = () => WS.playAudio(msg.pencil.rewrite, LANG);
+      rw.title = "tap to hear";
+      card.append(rw);
+      if (msg.pencil.why_en) card.append(h("div", "pc-why", msg.pencil.why_en));
+      const acts = h("div", "pc-acts");
+      const spk = h("button", "ws-btn", "🔊");
+      spk.onclick = () => WS.playAudio(msg.pencil.rewrite, LANG);
+      const queue = h("button", "ws-btn", "keep this pattern");
+      queue.onclick = async () => {
+        await WS.api("/api/chat/queue_pattern", {msg_id: msg.id, lang: LANG,
+          original: msg.text, rewrite: msg.pencil.rewrite});
+        queue.replaceWith(h("span", "ws-queued", "kept ✓"));
+      };
+      acts.append(spk, queue);
+      card.append(acts);
+      b.append(card);
     }
   }
 
-  function showPencil(msg) {
-    const boxEl = document.getElementById("modal-box");
-    boxEl.innerHTML = "";
-    boxEl.append(h("h3", "", "A more native way:"));
-    boxEl.append(h("div", "dim", msg.text));
-    const rw = h("div", "", "");
-    rw.style.fontSize = "20px"; rw.style.margin = "10px 0";
-    rw.textContent = msg.pencil.rewrite;
-    boxEl.append(rw);
-    boxEl.append(h("div", "small dim", msg.pencil.why_en || ""));
-    const acts = h("div", "ws-acts");
-    const hear = h("button", "btn small", "🔊 hear the native way");
-    hear.onclick = () => WS.playAudio(msg.pencil.rewrite, LANG);
-    const queue = h("button", "btn small", "queue this pattern");
-    queue.onclick = async () => {
-      await WS.api("/api/chat/queue_pattern", {msg_id: msg.id, lang: LANG,
-        original: msg.text, rewrite: msg.pencil.rewrite});
-      queue.textContent = "queued ✓"; queue.onclick = null;
-    };
-    const close = h("button", "btn small", "close");
-    close.onclick = () => document.getElementById("modal").hidden = true;
-    acts.append(hear, queue, close);
-    boxEl.append(acts);
-    document.getElementById("modal").hidden = false;
+  /* ---- highlight any part of a teacher message → ask about it ---- */
+  const askPanel = document.getElementById("ask-panel");
+  const askFloat = h("button", "ask-float", "🎓 ask about this");
+  askFloat.hidden = true;
+  document.body.append(askFloat);
+  let askSel = null;   // {fragment, msgId}
+
+  document.addEventListener("selectionchange", () => {
+    const sel = window.getSelection();
+    const text = (sel && sel.toString().trim()) || "";
+    if (!text || text.length > 200) { askFloat.hidden = true; return; }
+    const node = sel.anchorNode && sel.anchorNode.parentElement;
+    const bubble = node && node.closest(".bubble.teacher");
+    if (!bubble || !bubble.dataset.msgId) { askFloat.hidden = true; return; }
+    askSel = {fragment: text, msgId: bubble.dataset.msgId};
+    const r = sel.getRangeAt(0).getBoundingClientRect();
+    askFloat.style.left = Math.max(8, r.left) + "px";
+    askFloat.style.top = (r.bottom + window.scrollY + 6) + "px";
+    askFloat.hidden = false;
+  });
+
+  askFloat.onclick = () => {
+    if (!askSel) return;
+    askFloat.hidden = true;
+    openAskPanel(askSel);
+  };
+
+  function openAskPanel(sel) {
+    askPanel.hidden = false;
+    document.getElementById("ask-fragment").textContent = "「" + sel.fragment + "」";
+    askPanel.dataset.msgId = sel.msgId;
+    askPanel.dataset.fragment = sel.fragment;
+    document.getElementById("ask-input").focus();
   }
+  document.getElementById("ask-close").onclick = () => askPanel.hidden = true;
+
+  async function askTeacher(question) {
+    const log = document.getElementById("ask-log");
+    const qEl = h("div", "ask-q", "Q: " + question);
+    const aEl = h("div", "ask-a dim", "thinking…");
+    log.prepend(aEl); log.prepend(qEl);
+    const d = await WS.api("/api/chat/ask_teacher", {
+      msg_id: parseInt(askPanel.dataset.msgId), lang: LANG,
+      fragment: askPanel.dataset.fragment, question});
+    aEl.textContent = d.answer || "(no answer — try again)";
+    aEl.classList.remove("dim");
+  }
+  document.querySelectorAll(".ask-quick").forEach(btn =>
+    btn.onclick = () => askTeacher(btn.textContent));
+  document.getElementById("ask-send").onclick = () => {
+    const q = document.getElementById("ask-input").value.trim();
+    if (q) { document.getElementById("ask-input").value = ""; askTeacher(q); }
+  };
+  document.getElementById("ask-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") document.getElementById("ask-send").click();
+  });
 
   function showChips(chips) {
     chipsEl.innerHTML = "";
@@ -134,18 +197,24 @@
     scroll();
   }
 
-  async function annotateTeacher(id, b) {
+  async function annotateTeacher(id, b, isRetry) {
     b.classList.add("annotating");
     const data = await WS.api(EP.annotate(id), {});
     b.classList.remove("annotating");
     if (data && data.envelope) {
+      b.querySelector(".annotate-fail")?.remove();
       renderTeacher(b, {id, text: b.textContent, envelope: data.envelope});
       showChips(data.chips);
+    } else if (!isRetry) {
+      annotateTeacher(id, b, true);   // one silent auto-retry first
     } else {
-      const retry = h("button", "spk", "↻");
-      retry.title = "annotate again";
-      retry.onclick = () => { retry.remove(); annotateTeacher(id, b); };
-      b.append(retry);
+      b.querySelector(".annotate-fail")?.remove();
+      const fail = h("div", "annotate-fail");
+      fail.append(h("span", "", "word-by-word breakdown failed "));
+      const retry = h("button", "ws-btn", "↻ try again");
+      retry.onclick = () => { fail.remove(); annotateTeacher(id, b); };
+      fail.append(retry);
+      b.append(fail);
     }
   }
 
@@ -195,11 +264,11 @@
   }
 
   async function pollPencils() {
-    // student's latest message may earn a quiet ✎ after retro-annotation
+    // every student message earns its rewrite card after retro-annotation
     const bubbles = [...log.querySelectorAll(".bubble.student")].slice(-3);
     for (const b of bubbles) {
-      if (!b.dataset.msgId || b.querySelector(".pencil")) continue;
-      for (let i = 0; i < 12; i++) {
+      if (!b.dataset.msgId || b.querySelector(".pencil-card")) continue;
+      for (let i = 0; i < 24; i++) {
         await new Promise(r => setTimeout(r, 2500));
         const m = await WS.api(`/api/chat/message/${b.dataset.msgId}`);
         if (m && m.pencil) { renderStudent(b, m); break; }
