@@ -25,9 +25,16 @@
   const h = (tag, cls, text) => { const el = document.createElement(tag);
     if (cls) el.className = cls; if (text != null) el.textContent = text; return el; };
 
+  let audioWarned = false;
   function playAudio(text) {
-    new Audio('/api/words/audio?text=' + encodeURIComponent(text) + '&lang=' + LANG)
-      .play().catch(()=>{});
+    const a = new Audio('/api/words/audio?text=' + encodeURIComponent(text) + '&lang=' + LANG);
+    a.play().catch(() => {});
+    a.addEventListener('error', () => {   // spec: audio fails → say so
+      if (audioWarned) return;
+      audioWarned = true;
+      feedback.textContent = '⚠ audio couldn\'t play — listening probes need a working ElevenLabs key (Settings)';
+      feedback.style.color = 'var(--danger)';
+    });
   }
 
   async function submit(correct) {
@@ -116,6 +123,8 @@
       });
     } else if (d.kind === 'sentence-scene') {
       { const sn = h('div', '', d.sentence); sn.style.fontSize = '26px'; probe.append(sn); }
+      { const spk = h('button', 'btn small', '🔊');   // spec: audio variant
+        spk.onclick = () => playAudio(d.sentence); probe.append(spk); }
       probe.append(h('div'));
       d.choices.forEach(c => {
         const b = choiceButton(c, c === d.answer_emoji, true);

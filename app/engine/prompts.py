@@ -27,12 +27,25 @@ def _raw(lang: str, task: str) -> str:
 
 
 def pack_exists(lang: str) -> bool:
-    """A language is startable only when its prompt pack is on disk."""
-    return (PROMPTS_DIR / lang).is_dir()
+    """A language is startable when it has its own prompt pack OR the
+    generic shared pack covers it (Bootstrap Protocol: config away)."""
+    if (PROMPTS_DIR / lang).is_dir():
+        return True
+    from app.services import languages
+    return lang in languages.LANGS and \
+        (PROMPTS_DIR / "shared" / "generate_placement.md").exists()
 
 
 def load(lang: str, task: str, **vars) -> str:
     text = _raw(lang, task)
+    # Generic (shared/) templates need to know which language they serve —
+    # auto-filled so every caller doesn't have to pass them.
+    from app.services import languages
+    f = languages.features(lang)
+    vars.setdefault("LANGUAGE_NAME", f["name_en"])
+    vars.setdefault("LANGUAGE_NATIVE_NAME", f["name"])
+    vars.setdefault("LANGUAGE_CODE", lang)
+    vars.setdefault("READING_HELP", f["reading_help"])
     for k, v in vars.items():
         text = text.replace("{{" + k + "}}", str(v))
     # Unfilled optional blocks collapse to empty.

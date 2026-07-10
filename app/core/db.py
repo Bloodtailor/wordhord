@@ -16,6 +16,22 @@ from sqlalchemy.orm import sessionmaker
 from app.core import config
 from app.core.models import Base, Language, User
 
+# Staged backup restore: Settings can't swap the live database while the
+# engine holds it, so it stages a copy; the swap happens here, before the
+# engine opens, on the next launch. The current db is backed up first.
+_PENDING_RESTORE = config.DATA_DIR / "restore-pending.db"
+if _PENDING_RESTORE.exists():
+    _stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    if config.DB_PATH.exists():
+        shutil.copy2(config.DB_PATH,
+                     config.BACKUP_DIR / f"compendium-prerestore-{_stamp}.db")
+    for _suffix in ("-wal", "-shm"):
+        _side = config.DB_PATH.with_name(config.DB_PATH.name + _suffix)
+        if _side.exists():
+            _side.unlink()
+    shutil.copy2(_PENDING_RESTORE, config.DB_PATH)
+    _PENDING_RESTORE.unlink()
+
 engine = create_engine(
     f"sqlite:///{config.DB_PATH}",
     connect_args={"check_same_thread": False, "timeout": 30},

@@ -11,25 +11,24 @@ from app.core.db import get_state, session_scope, set_state
 from app.engine import envelope as eng_envelope
 from app.engine import prompts
 
-# P1 — script × sound, from script config (frequency-ordered kana head).
-KANA_P1 = ["あ", "い", "う", "え", "お", "か", "き", "く", "け", "こ",
-           "さ", "し", "す", "せ", "そ", "た", "ち", "つ", "て", "と",
-           "な", "に", "ぬ", "ね", "の", "は", "ひ", "ふ", "へ", "ほ",
-           "ま", "み", "む", "め", "も", "や", "ゆ", "よ", "ら", "り",
-           "る", "れ", "ろ", "わ", "を", "ん"]
-
-
-def p1_items(n: int = 8) -> list[dict]:
+def p1_items(n: int = 8, lang: str = "ja") -> list[dict]:
+    """P1 script×sound probes from the language's script config (early,
+    common symbols — a true zero fails these fast)."""
+    from app.services import script_service
+    pool = script_service.first_group_symbols(lang, 20)
+    if len(pool) < 4:
+        return []          # script trivially known → P1 skipped upstream
     items = []
-    pool = KANA_P1[:20]  # early, common kana — a true zero fails these fast
-    # each item asks a DIFFERENT kana — a missed sound never comes back
+    # each item asks a DIFFERENT symbol — a missed sound never comes back
     # inside the same probe (that reads as being punished with it)
     answers = random.sample(pool, min(n, len(pool)))
-    for answer in answers:
-        choices = random.sample([k for k in pool if k != answer], 5) + [answer]
+    for sym in answers:
+        others = [x["char"] for x in pool if x["char"] != sym["char"]]
+        choices = random.sample(others, min(5, len(others))) + [sym["char"]]
         random.shuffle(choices)
-        items.append({"audio_text": answer, "choices": choices,
-                      "answer": choices.index(answer)})
+        items.append({"audio_text": sym.get("sound", sym["char"]),
+                      "choices": choices,
+                      "answer": choices.index(sym["char"])})
     return items
 
 

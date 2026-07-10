@@ -14,7 +14,12 @@
   let feedbackMode = 'full_asr';
 
   async function recordBlob(seconds) {
-    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    // honor the microphone picked in Settings
+    const dev = localStorage.getItem('mic_device');
+    const constraints = {audio: dev ? {deviceId: {exact: dev}} : true};
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia(constraints); }
+    catch (e) { stream = await navigator.mediaDevices.getUserMedia({audio: true}); }
     const rec = new MediaRecorder(stream);
     const chunks = [];
     rec.ondataavailable = e => chunks.push(e.data);

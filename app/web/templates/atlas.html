@@ -8,8 +8,9 @@
   <button class="btn small" data-tab="spend">Spend</button>
   <button class="btn small" data-tab="about">About you</button>
   <span style="margin-left:auto"></span>
-  <a class="btn small" href="/api/settings/export">export JSON</a>
+  <button class="btn small" id="atlas-export">export JSON</button>
 </div>
+<div class="small dim" id="export-note" style="margin-bottom:8px"></div>
 <div class="card" id="atlas-panel" style="min-height:300px"></div>
 {% endblock %}
 {% block scripts %}
@@ -19,6 +20,14 @@
   const h = (t, c, x) => { const e = document.createElement(t);
     if (c) e.className = c; if (x != null) e.textContent = x; return e; };
   const panel = document.getElementById('atlas-panel');
+  document.getElementById('atlas-export').onclick = async () => {
+    const note = document.getElementById('export-note');
+    note.textContent = 'exporting…';
+    const d = await fetch('/api/settings/export?lang=' + LANG).then(r => r.json());
+    note.textContent = d.ok
+      ? `✓ exported ${d.lexemes} words / ${d.evidence} evidence rows → ${d.path}`
+      : '✗ export failed';
+  };
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
     document.querySelectorAll('[data-tab]').forEach(x => x.classList.remove('primary'));
     b.classList.add('primary');

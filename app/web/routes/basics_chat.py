@@ -21,10 +21,12 @@ from app.web import render
 
 router = APIRouter()
 
-JA_CHARS = re.compile(r"[぀-ヿ一-鿿]")
+JA_CHARS = re.compile(r"[぀-ヿ一-鿿]")   # ja chip filter (word extraction)
 NATIVE_NAMES = {"en": "English", "ja": "日本語", "de": "German", "es": "Spanish",
                 "ko": "Korean"}
-ALWAYS_OK_CHIPS = {"はい", "いいえ", "わかりません", "ときどき", "そうです"}
+ALWAYS_OK_CHIPS = {"はい", "いいえ", "わかりません", "ときどき", "そうです",
+                   "네", "아니요", "몰라요",
+                   "ja", "nein", "sí", "no", "gracias", "danke"}
 
 
 def _stage(prof) -> int:
@@ -52,15 +54,26 @@ def _known_set(s, user, lang) -> set[str]:
     return known
 
 
-def filter_chips(chips: list[dict], known: set[str]) -> list[dict]:
+def _tl_words(text: str, lang: str) -> list[str]:
+    """Target-language word candidates for the chip filter, per script."""
+    if lang == "ja":
+        return re.findall(r"[぀-ヿ一-鿿ー]+", text)
+    if lang == "ko":
+        return re.findall(r"[가-힣]+", text)
+    return re.findall(r"[A-Za-zÀ-ÿ]+", text)
+
+
+def filter_chips(chips: list[dict], known: set[str], lang: str = "ja") -> list[dict]:
     """The Basics Chat hard rule: chips from known words only (has a fixture)."""
+    known_lower = {k.lower() for k in known}
     out = []
     for c in chips or []:
         text = c.get("text", "")
-        ja_words = [w for w in re.findall(r"[぀-ヿ一-鿿ー]+", text)]
+        words = _tl_words(text, lang)
         ok = True
-        for w in ja_words:
-            if w in ALWAYS_OK_CHIPS or w in known:
+        for w in words:
+            if w in ALWAYS_OK_CHIPS or w.lower() in ALWAYS_OK_CHIPS or \
+                    w in known or w.lower() in known_lower:
                 continue
             # tolerate pure-particle fragments and tiny grammar glue
             if len(w) <= 2 and not re.search(r"[一-鿿]", w):
@@ -149,7 +162,7 @@ def annotate(msg_id: int, lang: str = "ja", user: int = 1):
     if result.get("chips"):
         with session_scope() as s:
             known = _known_set(s, user, lang)
-            filtered = filter_chips(result["chips"], known)
+            filtered = filter_chips(result["chips"], known, lang)
             msg = s.get(ChatMessage, msg_id)
             if msg:
                 msg.chips = filtered
@@ -181,6 +194,7 @@ async def send(req: Request):
 
     def retro():
         try:
+            from app.services import languages
             res = twopass.annotate_student_reply(user, lang, msg_id, prev_text)
             with session_scope() as s2:
                 m = s2.get(ChatMessage, msg_id)
@@ -188,7 +202,7 @@ async def send(req: Request):
                     m.pencil = None  # ✎ off at S0–S1 (ledger)
                 _advance_stage(s2, user, lang, res.get("coherent"),
                                typed_ja=not from_chip and
-                               bool(JA_CHARS.search(text)))
+                               languages.has_tl_text(text, lang))
         except Exception:
             pass
 
@@ -240,19 +254,17 @@ def _advance_stage(s, user, lang, coherent, typed_ja: bool):
 
 def _update_signals(s, user, lang):
     """Graduation signals: teacher's TL share + student's typed share."""
+    from app.services import languages
     rows = s.execute(select(ChatMessage).where(
         ChatMessage.user == user, ChatMessage.language == lang,
         ChatMessage.chat == "basics").order_by(ChatMessage.id.desc())
         .limit(24)).scalars().all()
     teacher = [m.text for m in rows if m.role == "teacher"]
     students = [m for m in rows if m.role == "student"]
-    tl_share = 0.0
-    if teacher:
-        chars = "".join(teacher)
-        ja = len(JA_CHARS.findall(chars))
-        tl_share = ja / max(1, len(re.sub(r"\s", "", chars)))
+    tl_share = min(1.0, languages.tl_share("".join(teacher), lang)) \
+        if teacher else 0.0
     typed = [m for m in students if (m.meta or {}).get("source") == "typed"
-             and JA_CHARS.search(m.text)]
+             and languages.has_tl_text(m.text, lang)]
     typed_share = len(typed) / max(1, len(students)) if students else 0.0
     prof = render.get_profile(s, user, lang)
     if prof:

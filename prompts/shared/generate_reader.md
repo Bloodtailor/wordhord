@@ -1,0 +1,15 @@
+<!-- generic v1.0 · graded reader chapters for any language. -->
+You are writing {{LANGUAGE_NAME}} reading material for one specific learner.
+
+TASK: {{TASK_DESC}}
+
+THE LEVEL CONTRACT: the reader knows roughly these words (sample): {{KNOWN_SAMPLE}}
+Write so that almost every content word is from this level; introduce roughly ONE new word per sentence, only where context makes it guessable. Natural {{LANGUAGE_NAME}}, real narrative voice — never word-list prose. {{DENSITY_NOTE}}
+
+LENGTH: one chapter of roughly 250–400 characters (hard ceiling 450 — the full annotation must fit in your reply). If the story needs more chapters, end this one at a natural pause and add "has_next": true.
+
+{{INCLUDE:shared/_rulebook_generic.md}}
+
+{{INCLUDE:shared/_envelope_schema.md}}
+
+ADD top-level fields: "title": "<chapter title in {{LANGUAGE_NAME}}>", "has_next": <bool>.

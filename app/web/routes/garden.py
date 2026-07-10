@@ -1,6 +1,7 @@
-"""Script Garden — audio-only sound↔symbol binding. No romanization, ever.
-Symbols ride knowledge_state with item_type='symbol'; coverage feeds
-graduation trigger #1. All audio cached TTS (V-7: JA syllables clean)."""
+"""Script Garden — audio-only sound↔symbol binding, for ANY language.
+Symbols ride knowledge_state with item_type='symbol'; the curriculum comes
+from script_service (ja hand-built, others generated once). Coverage of the
+first group feeds graduation trigger #1. No romanization, ever."""
 from __future__ import annotations
 
 import random
@@ -11,23 +12,16 @@ from sqlalchemy import select
 
 from app.core import config, estimator, evidence
 from app.core.db import session_scope
+from app.services import script_service
 from app.web import render
 
 router = APIRouter()
 
-# frequency-ish introduction order (knob); ids are stable offsets
-HIRAGANA = list("いんかしたとのうてになはこるきですまれおありさもをけやらせだ"
-                "ろめつわえくみよそばひほふねむゆげじびずぶへぜどぐちぬ")
-KATAKANA = list("アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホ"
-                "マミムメモヤユヨラリルレロワヲン")
+# legacy aliases (dev tools / older callers)
+HIRAGANA = script_service.JA_HIRAGANA
+KATAKANA = script_service.JA_KATAKANA
 HIRA_BASE = config.SYMBOL_HIRA_BASE
 KATA_BASE = config.SYMBOL_KATA_BASE
-
-
-def _symbols(kind: str) -> list[tuple[int, str]]:
-    if kind == "katakana":
-        return [(KATA_BASE + i, ch) for i, ch in enumerate(KATAKANA)]
-    return [(HIRA_BASE + i, ch) for i, ch in enumerate(HIRAGANA)]
 
 
 def _states(s, user: int, lang: str) -> dict[int, dict]:
@@ -47,44 +41,69 @@ def garden_page(request: Request):
 
 
 @router.get("/api/garden/state")
-def garden_state(user: int = 1, lang: str = "ja"):
+def garden_state(user: int = 1, lang: str = ""):
     with session_scope() as s:
+        if not lang:
+            from app.services import languages
+            lang = languages.active_language(s, user)
         states = _states(s, user, lang)
-    out = {}
-    for kind in ("hiragana", "katakana"):
-        syms = _symbols(kind)
-        out[kind] = [{"id": sid, "char": ch,
-                      "status": states.get(sid, {}).get("status", "unseen"),
-                      "p": round(states.get(sid, {}).get("p", 0), 2)}
-                     for sid, ch in syms]
-    hira_known = sum(1 for x in out["hiragana"]
-                     if x["status"] in ("familiar", "mastered"))
-    out["coverage"] = round(hira_known / len(HIRAGANA), 3)
-    out["katakana_open"] = hira_known >= len(HIRAGANA) * 0.9
-    return out
+    try:
+        script = script_service.ensure_script(lang)
+    except Exception:
+        return {"error": "script_unavailable",
+                "message": "The script curriculum for this language couldn't "
+                           "be generated — check your DeepSeek key and retry."}
+    out_groups = []
+    prev_coverage = 1.0
+    for gi, g in enumerate(script.get("groups", [])):
+        syms = [{"id": sym["id"], "char": sym["char"],
+                 "sound": sym.get("sound", sym["char"]),
+                 "status": states.get(sym["id"], {}).get("status", "unseen"),
+                 "p": round(states.get(sym["id"], {}).get("p", 0), 2)}
+                for sym in g.get("symbols", [])]
+        known = sum(1 for x in syms if x["status"] in ("familiar", "mastered"))
+        coverage = known / max(1, len(syms))
+        # a later group shows once the previous one is ~grown, OR as soon as
+        # lessons have started teaching it (the old rule hid katakana while
+        # the lessons were already handing it out)
+        touched = any(x["status"] != "unseen" for x in syms)
+        out_groups.append({"name": g.get("name", f"stage {gi + 1}"),
+                           "name_native": g.get("name_native", ""),
+                           "symbols": syms, "coverage": round(coverage, 3),
+                           "open": gi == 0 or prev_coverage >= 0.9 or touched})
+        prev_coverage = coverage
+    first = out_groups[0] if out_groups else {"coverage": 0}
+    return {"groups": out_groups, "coverage": first["coverage"],
+            "learner_knows_script": bool(script.get("learner_knows_script"))}
 
 
 @router.get("/api/garden/lesson")
-def lesson(user: int = 1, lang: str = "ja"):
-    """Introduce 3–5 unmet (in order) + ~7 weakest review symbols."""
-    from app.core import config
+def lesson(user: int = 1, lang: str = ""):
+    """Introduce 3–5 unmet (in group order) + ~7 weakest review symbols."""
     with session_scope() as s:
+        if not lang:
+            from app.services import languages
+            lang = languages.active_language(s, user)
         states = _states(s, user, lang)
-    hira = _symbols("hiragana")
-    unmet = [(sid, ch) for sid, ch in hira if sid not in states]
-    kind = "hiragana"
-    if not unmet:
-        kata = _symbols("katakana")
-        unmet = [(sid, ch) for sid, ch in kata if sid not in states]
-        kind = "katakana" if unmet else "review"
+    try:
+        script = script_service.ensure_script(lang)
+    except Exception:
+        return {"error": "script_unavailable"}
+    all_syms: list[dict] = []
+    for g in script.get("groups", []):
+        all_syms.extend(g.get("symbols", []))
+    unmet = [sym for sym in all_syms if sym["id"] not in states]
     new = unmet[:config.GARDEN_LESSON_NEW]
-    met = [(sid, ch) for sid, ch in hira + _symbols("katakana") if sid in states]
-    met.sort(key=lambda x: states[x[0]]["p"])  # weakest first
+    met = [sym for sym in all_syms if sym["id"] in states]
+    met.sort(key=lambda x: states[x["id"]]["p"])  # weakest first
     review = met[:config.GARDEN_LESSON_REVIEW]
     random.shuffle(review)
-    return {"kind": kind,
-            "new": [{"id": i, "char": c} for i, c in new],
-            "review": [{"id": i, "char": c} for i, c in review]}
+    def pack(sym):
+        return {"id": sym["id"], "char": sym["char"],
+                "sound": sym.get("sound", sym["char"])}
+    return {"kind": "script",
+            "new": [pack(x) for x in new],
+            "review": [pack(x) for x in review]}
 
 
 @router.post("/api/garden/answer")

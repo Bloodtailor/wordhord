@@ -14,6 +14,24 @@
   <nav class="sidebar">
     <div class="brand">⛰️ Wordhord</div>
     <div class="brand-sub">your hoard only grows</div>
+    {% if started_langs %}
+    <select id="lang-switch" class="lang-switch" title="switch language">
+      {% for sl in started_langs %}
+      <option value="{{ sl.code }}" {{ 'selected' if sl.code == lang }}>{{ sl.name }}</option>
+      {% endfor %}
+      <option value="__new__">＋ new language…</option>
+    </select>
+    <script>
+    document.getElementById('lang-switch').onchange = async (e) => {
+      const v = e.target.value;
+      if (v === '__new__') { location.href = '/onboarding'; return; }
+      await fetch('/api/settings/active_language', {method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({language: v})});
+      location.href = '/';
+    };
+    </script>
+    {% endif %}
     {% for item in nav %}
       {% if item.section %}<div class="section">{{ item.section }}</div>
       {% elif item.locked %}<a class="locked" title="{{ item.hint }}">{{ item.label }}</a>

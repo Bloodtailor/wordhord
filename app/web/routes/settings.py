@@ -20,15 +20,20 @@ router = APIRouter()
 
 
 @router.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request, user: int = 1, lang: str = "ja"):
+def settings_page(request: Request, user: int = 1, lang: str = ""):
+    from app.services import languages as lang_svc
     with session_scope() as s:
         u = s.get(User, user)
+        if not lang:
+            lang = lang_svc.active_language(s, user)
         langs = s.query(Language).all()
         profiles = s.execute(select(Profile).where(
             Profile.user == user)).scalars().all()
         have = {"deepseek": bool(config.DEEPSEEK_API_KEY),
                 "elevenlabs": bool(config.ELEVENLABS_API_KEY),
                 "gemini": bool(config.GEMINI_API_KEY)}
+        backups = sorted(config.BACKUP_DIR.glob("compendium-*.db"),
+                         reverse=True)[:10]
         # Voices load async via /api/settings/voices — a live provider call
         # here made every visit to Settings hang for seconds.
         return render.page(request, s, "settings.html", active="settings",
@@ -36,12 +41,19 @@ def settings_page(request: Request, user: int = 1, lang: str = "ja"):
                            have_keys=have, spend=spend.summary(),
                            languages=[{"code": l.code, "name": l.name,
                                        "voice": (l.settings or {}).get("teacher_voice"),
+                                       "is_current": l.code == lang,
                                        "active": any(p.language == l.code and not p.archived
                                                      and p.onboarded for p in profiles)}
                                       for l in langs],
                            archived=[{"id": p.id, "language": p.language,
-                                      "created": p.created.strftime("%Y-%m-%d")}
+                                      "created": p.created.strftime("%Y-%m-%d"),
+                                      "has_archive": bool((p.trigger_snapshot or {})
+                                                          .get("archive_file"))}
                                      for p in profiles if p.archived],
+                           backups=[{"name": b.name,
+                                     "when": dt.datetime.fromtimestamp(
+                                         b.stat().st_mtime).strftime("%Y-%m-%d %H:%M")}
+                                    for b in backups],
                            prefs=(u.settings or {}) if u else {},
                            data_dir=str(config.DATA_DIR))
 
@@ -120,8 +132,10 @@ async def backup_now():
 
 
 @router.get("/api/settings/export")
-def export_json(user: int = 1, lang: str = "ja"):
-    """JSON export = the whole story (evidence + lexicon + state)."""
+def export_json(user: int = 1, lang: str = "ja", download: int = 0):
+    """JSON export = the whole story (evidence + lexicon + state).
+    Default response reports WHERE the file landed (pywebview has no
+    download UI); ?download=1 streams the file itself."""
     from app.core.models import Evidence, KnowledgeState, Lexeme
     out_path = config.DATA_DIR / f"wordhord-export-{lang}.json"
     with session_scope() as s:
@@ -137,32 +151,73 @@ def export_json(user: int = 1, lang: str = "ja"):
         }
     out_path.write_text(json.dumps(data, ensure_ascii=False, indent=1),
                         encoding="utf-8")
-    return FileResponse(out_path, filename=out_path.name,
-                        media_type="application/json")
+    if download:
+        return FileResponse(out_path, filename=out_path.name,
+                            media_type="application/json")
+    return {"ok": True, "path": str(out_path),
+            "lexemes": len(data["lexemes"]), "evidence": len(data["evidence"])}
+
+
+@router.post("/api/settings/active_language")
+async def set_active_language(req: Request):
+    b = await req.json()
+    from app.services import languages as lang_svc
+    with session_scope() as s:
+        lang_svc.set_active(s, b.get("user", 1), b.get("language", "ja"))
+    return {"ok": True}
 
 
 @router.post("/api/settings/restart")
 async def restart(req: Request):
-    """Archive, never delete (X2). Auto-backup first."""
+    """Archive, never delete (X2): whole-db backup, then this language's
+    learner data is exported to an archive file and removed — the next run
+    truly starts from zero. 'Bring back' reimports the archive."""
     b = await req.json()
     user, lang = b.get("user", 1), b.get("lang", "ja")
     await backup_now()
+    from app.services import profile_archive
     with session_scope() as s:
         prof = render.get_profile(s, user, lang)
+        fname = profile_archive.archive_and_wipe(s, user, lang, prof)
         if prof:
             prof.archived = True
-    return {"ok": True, "next": "/onboarding"}
+    return {"ok": True, "archived_to": fname, "next": "/onboarding"}
 
 
 @router.post("/api/settings/restore")
 async def restore_profile(req: Request):
+    """Bring back an archived run: the active run of that language (if any)
+    is archived the same way first, then the chosen archive reimports."""
     b = await req.json()
+    from app.services import profile_archive
     with session_scope() as s:
         prof = s.get(Profile, b["profile_id"])
-        if prof:
-            # archive any active profile of the same language first
-            active = render.get_profile(s, prof.user, prof.language)
-            if active and active.id != prof.id:
-                active.archived = True
-            prof.archived = False
-    return {"ok": True}
+        if not prof:
+            return {"error": "no such profile"}
+        active = render.get_profile(s, prof.user, prof.language)
+        if active and active.id != prof.id:
+            profile_archive.archive_and_wipe(s, prof.user, prof.language, active)
+            active.archived = True
+        fname = (prof.trigger_snapshot or {}).get("archive_file")
+        imported = profile_archive.import_archive(s, fname) if fname else False
+        prof.archived = False
+    return {"ok": True, "imported": imported,
+            "note": "" if imported else
+            "profile restored; no data archive existed for it (it predates "
+            "the archive system), so it comes back empty"}
+
+
+@router.post("/api/settings/restore_backup")
+async def restore_backup(req: Request):
+    """Stage a whole-database backup for restore. The swap happens on next
+    launch (the live db can't be replaced under the running engine)."""
+    b = await req.json()
+    name = b.get("name", "")
+    src = config.BACKUP_DIR / name
+    if not src.exists() or not name.startswith("compendium-"):
+        return {"error": "unknown backup"}
+    shutil.copy2(src, config.DATA_DIR / "restore-pending.db")
+    return {"ok": True,
+            "note": "staged — close the app window and start it again "
+                    "(run.bat); the backup replaces the database on launch, "
+                    "and the current database is backed up first"}

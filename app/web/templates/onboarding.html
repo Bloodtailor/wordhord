@@ -9,6 +9,10 @@
 
 <!-- Screen 1 — language of instruction -->
 <section id="s1" class="card">
+  {% if have_keys.deepseek %}
+  <div class="ws-bridge" style="margin-bottom:12px">Already set up?
+    <a href="#" id="fast-path">skip straight to picking a new language →</a></div>
+  {% endif %}
   <h2>Choose your language · 言語を選んでください · Wähle deine Sprache · Elige tu idioma · 언어를 선택하세요</h2>
   <div class="grid">
     <div class="tile" data-native="en">English</div>
@@ -60,15 +64,9 @@
   <h2>What are we learning?</h2>
   <div class="grid">
     {% for l in languages %}{% if l.code != 'en' %}
-    {% if l.ready %}
     <div class="tile" data-target="{{ l.code }}">{{ l.name }}
-      <div class="small dim">fully supported</div>
+      <div class="small dim">{{ 'fully supported' if l.code == 'ja' else 'generated content — first run builds its materials (~2 min)' }}</div>
     </div>
-    {% else %}
-    <div class="tile locked">{{ l.name }}
-      <div class="small dim">content pack coming soon</div>
-    </div>
-    {% endif %}
     {% endif %}{% endfor %}
   </div>
 </section>
@@ -95,6 +93,8 @@
   document.querySelectorAll('#s1 .tile').forEach(t => t.onclick = () => {
     native = t.dataset.native; show('s2');
   });
+  const fast = document.getElementById('fast-path');
+  if (fast) fast.onclick = (e) => { e.preventDefault(); show('s4'); };
   document.getElementById('to-keys').onclick = () => { show('s3'); refresh(); };
 
   const refresh = () => {

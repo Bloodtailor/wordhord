@@ -1,7 +1,42 @@
 {% extends "base.html" %}
 {% block title %}Settings — Wordhord{% endblock %}
 {% block content %}
-<h2>Settings</h2>
+<div class="page-head"><h2>⚙️ Settings</h2></div>
+
+<div class="card">
+  <h3>Languages</h3>
+  {% for l in languages %}
+  <div style="margin:8px 0">
+    <b>{{ l.name }}</b>
+    {% if l.is_current %}<span class="badge" style="color:var(--accent2)">current</span>{% endif %}
+    {% if l.active %}
+      {% if not l.is_current %}
+      <button class="btn small" data-switch="{{ l.code }}">switch to</button>
+      {% endif %}
+      · voice: <select data-voice-lang="{{ l.code }}" data-current="{{ l.voice or '' }}">
+        <option value="">(auto: native speaker)</option>
+      </select>
+      <span class="small dim voice-loading">loading voices…</span>
+      · <a href="#" data-retest="{{ l.code }}">test me again</a>
+    {% else %}
+      <button class="btn small" onclick="location.href='/onboarding'">start {{ l.name }} →</button>
+    {% endif %}
+  </div>
+  {% endfor %}
+  <p class="small dim">Languages never see each other — each has its own hoard,
+  teacher, and placement. Switch anytime; nothing pauses or expires.</p>
+</div>
+
+<div class="card">
+  <h3>Microphone</h3>
+  <div class="dev-row">
+    <select id="mic-select" style="min-width:260px"><option value="">system default</option></select>
+    <button class="btn small" id="mic-test">● test (2s record → playback)</button>
+    <span id="mic-status" class="small dim"></span>
+  </div>
+  <div class="progress" style="max-width:320px;margin-top:8px"><div id="mic-level" style="width:0%"></div></div>
+  <p class="small dim">The Shadowing Dojo and voice features use this device.</p>
+</div>
 
 <div class="card">
   <h3>Keys</h3>
@@ -29,31 +64,18 @@
 </div>
 
 <div class="card">
-  <h3>Languages</h3>
-  {% for l in languages %}
-  <div style="margin:6px 0">
-    {{ l.name }} {% if l.active %}<span class="small" style="color:var(--accent2)">active</span>{% endif %}
-    {% if l.active %}
-    · voice: <select data-voice-lang="{{ l.code }}" data-current="{{ l.voice or '' }}">
-        <option value="">(auto: native speaker)</option>
-      </select>
-      <span class="small dim voice-loading">loading voices…</span>
-    · <a href="/placement" onclick="fetch('/api/placement/start', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({lang:'{{ l.code }}'})})">test me again</a>
-    {% endif %}
-  </div>
-  {% endfor %}
-  <p class="small dim">Languages never see each other. Adding one starts its own placement.</p>
-</div>
-
-<div class="card">
   <h3>Preferences</h3>
-  <div>Furigana:
+  <div>
+    {% if lang_features.furigana %}
+    Furigana:
     <select id="pref-furigana">
       <option value="auto">auto (adaptive)</option>
       <option value="always">always</option>
       <option value="never">never</option>
     </select>
-    · 💡 suggestions default:
+    ·
+    {% endif %}
+    💡 suggestions default:
     <select id="pref-sugg"><option value="on">on</option><option value="off">off</option></select>
     <button class="btn small" id="save-prefs">Save</button><span id="prefs-res" class="small"></span>
   </div>
@@ -61,20 +83,35 @@
 
 <div class="card">
   <h3>Data</h3>
-  <button class="btn small" id="backup-now">Back up now</button>
-  <a class="btn small" href="/api/settings/export">Export JSON</a>
-  <span class="small dim">One portable folder, no cloud, yours: <code>{{ data_dir }}</code></span>
-  <span id="backup-res" class="small"></span>
+  <div class="dev-row">
+    <button class="btn small" id="backup-now">Back up now</button>
+    <button class="btn small" id="export-json">Export JSON</button>
+    <span id="backup-res" class="small dim"></span>
+  </div>
+  <div class="small dim">One portable folder, no cloud, yours: <code>{{ data_dir }}</code></div>
+  {% if backups %}
+  <details style="margin-top:8px">
+    <summary class="small dim" style="cursor:pointer">whole-database backups ({{ backups|length }}) — restore replaces everything, all languages</summary>
+    {% for b in backups %}
+    <div class="small" style="margin:4px 0">{{ b.when }} · {{ b.name }}
+      <button class="btn small" data-restore-backup="{{ b.name }}">restore this</button></div>
+    {% endfor %}
+  </details>
+  {% endif %}
 </div>
 
 <div class="card">
   <h3>Restart from scratch</h3>
-  <p class="small dim">Start completely over? Your current profile — hoard, history, everything — will be archived first, not deleted. You can bring it back from here.</p>
-  <button class="btn" id="restart">Archive and restart</button>
+  <p class="small dim">Start {{ lang }} completely over, as a brand-new student?
+  Everything — words, chats, cards, stories — is written to an archive file
+  first (and the whole database is backed up), then cleared. "Bring back"
+  restores the archive exactly as it was.</p>
+  <button class="btn danger" id="restart">Archive and restart {{ lang }}</button>
   {% if archived %}
-  <h4>Archived profiles</h4>
+  <h4>Archived runs</h4>
   {% for a in archived %}
   <div class="small">{{ a.language }} · {{ a.created }}
+    {% if not a.has_archive %}<span class="dim">(profile only — predates data archives)</span>{% endif %}
     <button class="btn small" data-restore="{{ a.id }}">bring back</button></div>
   {% endfor %}
   {% endif %}
@@ -87,8 +124,78 @@
 {% block scripts %}
 <script>
 (() => {
+  const LANG = '{{ lang }}';
   const api = (p, b) => fetch(p, {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify(b || {})}).then(r => r.json());
+
+  // ------- language switching / retest -------
+  document.querySelectorAll('[data-switch]').forEach(b => b.onclick = async () => {
+    await api('/api/settings/active_language', {language: b.dataset.switch});
+    location.href = '/';
+  });
+  document.querySelectorAll('[data-retest]').forEach(a => a.onclick = async (e) => {
+    e.preventDefault();
+    await api('/api/settings/active_language', {language: a.dataset.retest});
+    await api('/api/placement/start', {lang: a.dataset.retest});
+    location.href = '/placement';
+  });
+
+  // ------- microphone -------
+  const micSel = document.getElementById('mic-select');
+  const micStatus = document.getElementById('mic-status');
+  async function listMics() {
+    try {
+      // labels require permission — ask once, then enumerate
+      const tmp = await navigator.mediaDevices.getUserMedia({audio: true});
+      tmp.getTracks().forEach(t => t.stop());
+      const devs = (await navigator.mediaDevices.enumerateDevices())
+        .filter(d => d.kind === 'audioinput');
+      const saved = localStorage.getItem('mic_device') || '';
+      devs.forEach((d, i) => {
+        const o = document.createElement('option');
+        o.value = d.deviceId; o.textContent = d.label || ('microphone ' + (i + 1));
+        if (d.deviceId === saved) o.selected = true;
+        micSel.append(o);
+      });
+    } catch (e) { micStatus.textContent = 'mic unavailable: ' + e.name; }
+  }
+  micSel.onchange = () => localStorage.setItem('mic_device', micSel.value);
+  document.getElementById('mic-test').onclick = async () => {
+    micStatus.textContent = 'recording… speak now';
+    try {
+      const constraints = {audio: micSel.value ? {deviceId: {exact: micSel.value}} : true};
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      // live level meter
+      const ctx = new AudioContext();
+      const analyser = ctx.createAnalyser();
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const buf = new Uint8Array(analyser.frequencyBinCount);
+      const meter = setInterval(() => {
+        analyser.getByteTimeDomainData(buf);
+        let peak = 0;
+        for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
+        document.getElementById('mic-level').style.width =
+          Math.min(100, Math.round(peak / 1.28)) + '%';
+      }, 80);
+      const rec = new MediaRecorder(stream);
+      const chunks = [];
+      rec.ondataavailable = e => chunks.push(e.data);
+      rec.start();
+      await new Promise(r => setTimeout(r, 2000));
+      rec.stop();
+      await new Promise(r => rec.onstop = r);
+      clearInterval(meter); ctx.close();
+      stream.getTracks().forEach(t => t.stop());
+      micStatus.textContent = 'playing back…';
+      const a = new Audio(URL.createObjectURL(new Blob(chunks, {type: 'audio/webm'})));
+      a.onended = () => { micStatus.textContent = '✓ heard yourself? then it works.';
+        document.getElementById('mic-level').style.width = '0%'; };
+      a.play();
+    } catch (e) { micStatus.textContent = '✗ ' + e.name + ' — check Windows mic permissions'; }
+  };
+  listMics();
+
+  // ------- keys / caps / prefs -------
   document.querySelectorAll('[data-test]').forEach(btn => btn.onclick = async () => {
     const p = btn.dataset.test;
     const el = document.getElementById('res-' + p);
@@ -104,14 +211,15 @@
     document.getElementById('caps-res').textContent = d.ok ? '✓ saved' : '✗';
   };
   document.getElementById('save-prefs').onclick = async () => {
-    const d = await api('/api/settings/prefs', {
-      furigana: document.getElementById('pref-furigana').value,
-      suggestions: document.getElementById('pref-sugg').value});
+    const body = {suggestions: document.getElementById('pref-sugg').value,
+                  language: LANG};
+    const furi = document.getElementById('pref-furigana');
+    if (furi) body.furigana = furi.value;
+    const d = await api('/api/settings/prefs', body);
     document.getElementById('prefs-res').textContent = d.ok ? '✓ saved' : '✗';
   };
   document.querySelectorAll('[data-voice-lang]').forEach(sel => sel.onchange = () =>
     api('/api/settings/voice', {language: sel.dataset.voiceLang, voice_id: sel.value}));
-  // voices arrive async — the page never waits on the provider
   fetch('/api/settings/voices').then(r => r.json()).then(d => {
     document.querySelectorAll('.voice-loading').forEach(el => el.remove());
     document.querySelectorAll('[data-voice-lang]').forEach(sel => {
@@ -124,17 +232,35 @@
     });
   }).catch(() => document.querySelectorAll('.voice-loading')
     .forEach(el => el.textContent = 'voices unavailable'));
+
+  // ------- data -------
   document.getElementById('backup-now').onclick = async () => {
     const d = await api('/api/settings/backup');
     document.getElementById('backup-res').textContent = d.ok ? '✓ ' + d.path : '✗';
   };
+  document.getElementById('export-json').onclick = async () => {
+    const el = document.getElementById('backup-res');
+    el.textContent = 'exporting…';
+    const d = await fetch('/api/settings/export?lang=' + LANG).then(r => r.json());
+    el.textContent = d.ok
+      ? `✓ exported ${d.lexemes} words / ${d.evidence} evidence rows to ${d.path}`
+      : '✗ export failed';
+  };
+  document.querySelectorAll('[data-restore-backup]').forEach(b => b.onclick = async () => {
+    if (!confirm('Replace the ENTIRE database (all languages) with this backup on next launch? The current database is backed up first.')) return;
+    const d = await api('/api/settings/restore_backup', {name: b.dataset.restoreBackup});
+    document.getElementById('backup-res').textContent = d.ok ? '✓ ' + d.note : ('✗ ' + (d.error || ''));
+  });
+
+  // ------- restart / bring back -------
   document.getElementById('restart').onclick = async () => {
-    if (!confirm('Start completely over? Your current profile will be archived first, not deleted.')) return;
-    const d = await api('/api/settings/restart', {});
+    if (!confirm('Start ' + LANG + ' completely over as a brand-new student? Current progress is archived to a file first and can be brought back.')) return;
+    const d = await api('/api/settings/restart', {lang: LANG});
     location.href = d.next;
   };
   document.querySelectorAll('[data-restore]').forEach(b => b.onclick = async () => {
-    await api('/api/settings/restore', {profile_id: parseInt(b.dataset.restore)});
+    const d = await api('/api/settings/restore', {profile_id: parseInt(b.dataset.restore)});
+    if (d.note) alert(d.note);
     location.href = '/';
   });
 })();

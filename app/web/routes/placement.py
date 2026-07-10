@@ -41,13 +41,15 @@ async def start(req: Request):
                            "Japanese shipped first."}
     try:
         items = placement_items.ensure_items(lang)
+        p1 = placement_items.p1_items(8, lang)
     except Exception:
         return {"ok": False, "error": "generation_failed",
                 "message": "Couldn't prepare placement items — check your "
                            "keys and connection, then try again."}
     state = {
-        "rung": "p1", "idx": 0, "correct": 0, "wrong": 0, "streak": 0,
-        "results": {}, "p1": placement_items.p1_items(8),
+        "rung": "p1" if p1 else "p2",   # trivially-known scripts skip P1
+        "idx": 0, "correct": 0, "wrong": 0, "streak": 0,
+        "results": {}, "p1": p1,
         "p2": items.get("p2", [])[:8], "p3": items.get("p3", []),
         "p4": items.get("p4", []), "p5": items.get("p5", [])[:3],
         "p5_dialogue": 0, "p5_turn": 0, "p5_correct": 0, "p5_total": 0,
@@ -175,7 +177,7 @@ async def answer(req: Request):
             _save(user, lang, state)
             return {"correct": correct, "next": False}
     elif rung == "p2":
-        if state["correct"] >= 5:
+        if state["streak"] >= 5:                 # spec gate: 5/5 clean
             advance = True
         elif fail_out or state["idx"] >= len(state["p2"]):
             _route_to_wing(state, user, lang, "basics_chat")

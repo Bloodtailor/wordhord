@@ -69,17 +69,19 @@ async def grant_words(req: Request):
 
 @router.post("/api/dev/grant_symbols")
 async def grant_symbols(req: Request):
-    """Mark the first N hiragana familiar (garden coverage)."""
+    """Mark the first N script symbols familiar (garden coverage)."""
     b = await req.json()
-    user, lang, n = b.get("user", 1), b.get("lang", "ja"), int(b.get("n", 46))
+    user, lang, n = b.get("user", 1), b.get("lang", "ja"), int(b.get("n", 60))
+    from app.services import script_service
+    syms = script_service.ensure_script(lang)["groups"][0]["symbols"]
     with session_scope() as s:
-        for i in range(min(n, 46)):
+        for sym in syms[:n]:
             for _ in range(2):
                 evidence.post(s, user=user, language=lang, item_type="symbol",
-                              item_id=config.SYMBOL_HIRA_BASE + i, channel="hear",
+                              item_id=sym["id"], channel="hear",
                               signal="symbol_correct", activity="dev:grant")
-        sym = estimator.familiar_plus_count(s, user, lang, item_type="symbol")
-    return {"ok": True, "symbols_familiar": sym}
+        count = estimator.familiar_plus_count(s, user, lang, item_type="symbol")
+    return {"ok": True, "symbols_familiar": count}
 
 
 @router.post("/api/dev/queue_words")

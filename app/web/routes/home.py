@@ -20,19 +20,22 @@ router = APIRouter()
 
 
 @router.get("/", response_class=HTMLResponse)
-def home(request: Request, user: int = 1, lang: str = "ja"):
+def home(request: Request, user: int = 1, lang: str = ""):
     with session_scope() as s:
         profiles = s.execute(select(Profile).where(
             Profile.user == user, Profile.archived == False,  # noqa: E712
             Profile.onboarded == True)).scalars().all()  # noqa: E712
         if not profiles:
             return RedirectResponse("/onboarding")
+        from app.services import languages
+        if not lang:
+            lang = languages.active_language(s, user)
         # Prefer a PLACED profile — an abandoned half-onboarded language must
         # never wall off a working one (the ko-wedge, redline session 2).
         placed = [p for p in profiles if p.placed]
         prof = (next((p for p in placed if p.language == lang), None)
-                or (placed[0] if placed else None)
-                or next((p for p in profiles if p.language == lang), profiles[0]))
+                or next((p for p in profiles if p.language == lang), None)
+                or (placed[0] if placed else profiles[0]))
         lang = prof.language
         if not prof.placed:
             from app.engine import prompts as eng_prompts
@@ -52,12 +55,20 @@ def home(request: Request, user: int = 1, lang: str = "ja"):
 
 
 def _garden_coverage(s, user, lang) -> float:
-    known = s.execute(select(func.count()).select_from(KnowledgeState).where(
+    """Coverage of the FIRST script group (hiragana for ja) — trigger #1."""
+    from app.services import script_service
+    try:
+        first = script_service.ensure_script(lang)["groups"][0]["symbols"]
+    except Exception:
+        return 0.0
+    ids = {sym["id"] for sym in first}
+    rows = s.execute(select(KnowledgeState.item_id).where(
         KnowledgeState.user == user, KnowledgeState.language == lang,
         KnowledgeState.item_type == "symbol",
         KnowledgeState.channel == estimator.OVERALL,
-        KnowledgeState.status.in_(("familiar", "mastered")))).scalar() or 0
-    return min(1.0, known / 46)  # hiragana core set
+        KnowledgeState.status.in_(("familiar", "mastered")))).scalars().all()
+    known = sum(1 for i in rows if i in ids)
+    return min(1.0, known / max(1, len(ids)))
 
 
 def _wing_ctx(s, user, lang, prof) -> dict:
@@ -193,14 +204,22 @@ async def fire_celebration(req: Request):
 
 
 @router.get("/results", response_class=HTMLResponse)
-def results_page(request: Request, user: int = 1, lang: str = "ja"):
+def results_page(request: Request, user: int = 1, lang: str = ""):
+    from app.core.models import PlacementRecord
     with session_scope() as s:
+        if not lang:
+            from app.services import languages
+            lang = languages.active_language(s, user)
         state = get_state(s, f"placement_state:{user}:{lang}") or {}
         res = state.get("results", {})
         u = s.get(User, user)
         native = u.native_language if u else "en"
+        n_records = s.execute(select(func.count()).select_from(PlacementRecord)
+                              .where(PlacementRecord.user == user,
+                                     PlacementRecord.language == lang)).scalar() or 0
         return render.templates.TemplateResponse(request, "results.html", {
             "res": res, "lang": lang, "native": native,
+            "checkup": n_records > 1,          # spec: re-test framed as a check-up
             "wing": res.get("verdict") == "wing"})
 
 
