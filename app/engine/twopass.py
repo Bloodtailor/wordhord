@@ -8,6 +8,7 @@ crediting (exposure at annotate-complete; produce via retroactive annotation).
 """
 from __future__ import annotations
 
+import re
 from typing import Iterator
 
 from sqlalchemy import select
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session as OrmSession
 from app.core import config, estimator, evidence
 from app.core.db import session_scope
 from app.core.models import ChatMessage, Language, Profile
+from app.engine import annotate as eng_annotate
 from app.engine import envelope as eng_envelope
 from app.engine import identity, prompts, rulebook
 from app.services import content_pool, frontier, memories, providers, unlocks
@@ -137,10 +139,34 @@ def _known_sample(s: OrmSession, user: int, language: str, n: int = 30) -> str:
     return "・".join(w.lemma for w in words) or "（まだ少ない — ultra-common words only）"
 
 
+_QUESTION_RE = re.compile(r"[?？]|(?:か|かな|でしょう)[。｡]?\s*$")
+
+
+def _suggest_chips(text: str, language: str, register: int, known: str) -> list:
+    """Chips micro-call beside the local fast path (annotate_bundle carried
+    chips when the LLM did full annotation). Skipped for non-questions;
+    chip failures never block the annotation itself."""
+    if not _QUESTION_RE.search(text.strip()):
+        return []
+    prompt = prompts.load(language, "chips_only", TEXT=text,
+                          REGISTER=register, KNOWN_SAMPLE=known)
+    try:
+        raw = providers.deepseek_chat([{"role": "user", "content": prompt}],
+                                      json_mode=True, temperature=0.5,
+                                      max_tokens=600)["text"]
+        chips = eng_envelope.parse_llm_json(raw).get("chips", [])
+        return [c for c in chips if isinstance(c, dict) and c.get("text")]
+    except Exception:
+        return []
+
+
 def annotate_teacher_turn(user: int, language: str, msg_id: int) -> dict:
     """Pass 2: envelope + chips; exposure evidence fires HERE (punch #4).
-    Sessions are NOT held across LLM calls (lock hygiene): phase A reads,
-    the model call runs bare, phase B writes."""
+    Local-first: tokenize offline, match the DB, LLM only for strangers;
+    the full annotate_bundle prompt is the fallback for languages without
+    a local tokenizer (or a failed gap call). Sessions are NOT held across
+    LLM calls (lock hygiene): phase A reads, model calls run bare, phase B
+    writes."""
     with session_scope() as s:
         msg = s.get(ChatMessage, msg_id)
         if msg is None:
@@ -155,18 +181,26 @@ def annotate_teacher_turn(user: int, language: str, msg_id: int) -> dict:
         register = prof.register if prof else 0
         known = _known_sample(s, user, language)
 
-    prompt = prompts.load(language, "annotate_bundle", TEXT=text,
-                          REGISTER=register, KNOWN_SAMPLE=known, CHIP_EXTRA="")
+    env = chips = None
+    fast = eng_annotate.annotate_texts([text], language)
+    if fast and fast[0] is not None:
+        env = fast[0]
+        chips = _suggest_chips(text, language, register, known)
 
-    def call(feedback):
-        m = [{"role": "user", "content": prompt}]
-        if feedback:
-            m.append({"role": "user", "content": feedback})
-        return providers.deepseek_chat(m, json_mode=True, temperature=0.3,
-                                       max_tokens=4000)["text"]
+    if env is None:
+        prompt = prompts.load(language, "annotate_bundle", TEXT=text,
+                              REGISTER=register, KNOWN_SAMPLE=known,
+                              CHIP_EXTRA="")
 
-    env, _ = eng_envelope.generate_validated(call, language=language)
-    chips = env.pop("chips", [])
+        def call(feedback):
+            m = [{"role": "user", "content": prompt}]
+            if feedback:
+                m.append({"role": "user", "content": feedback})
+            return providers.deepseek_chat(m, json_mode=True, temperature=0.3,
+                                           max_tokens=4000)["text"]
+
+        env, _ = eng_envelope.generate_validated(call, language=language)
+        chips = env.pop("chips", [])
 
     with session_scope() as s:
         msg = s.get(ChatMessage, msg_id)
@@ -301,6 +335,16 @@ def annotate_batch(texts: list[str], language: str,
     store_kind is given, valid envelopes enter the content pool."""
     if not texts:
         return []
+    # Local-first: one small gap call across ALL texts instead of a full
+    # LLM annotation of everything (None = no local tokenizer, fall through).
+    fast = eng_annotate.annotate_texts(texts, language)
+    if fast is not None:
+        if store_kind:
+            with session_scope() as s:
+                for env in fast:
+                    if env is not None:
+                        content_pool.store(s, env, store_kind, language)
+        return fast
     numbered = "\n".join(f"{i}: {t}" for i, t in enumerate(texts))
     prompt = (prompts.load(language, "retro_annotate", TEXT="(see numbered list)",
                            PREV_TEACHER="")
@@ -336,8 +380,10 @@ def annotate_batch(texts: list[str], language: str,
 
 def close_session(user: int, language: str, chat: str = "main",
                   turns_window: int = 30):
-    """Session summary + memory extraction (auto-committed, editable).
-    Manages its own sessions — the extraction LLM call runs bare."""
+    """Session close: keep the last-summary snapshot and flush the facts
+    document if turns accumulated. (The old per-close memory extraction
+    wrote rows on EVERY page unload — that's why the About-you table kept
+    growing; the facts pass is periodic and single-flight instead.)"""
     with session_scope() as s:
         history = s.execute(select(ChatMessage).where(
             ChatMessage.user == user, ChatMessage.language == language,
@@ -347,10 +393,6 @@ def close_session(user: int, language: str, chat: str = "main",
             return
         transcript = "\n".join(
             f"{'T' if m.role == 'teacher' else 'S'}: {m.text}" for m in history)
-        existing = memories.dossier(s, user, language)
-    items = memories.extract_items(language, existing, transcript)
-    with session_scope() as s:
-        memories.save_items(s, user, language, items)
         prof = s.execute(select(Profile).where(
             Profile.user == user, Profile.language == language,
             Profile.archived == False)).scalars().first()  # noqa: E712
@@ -358,3 +400,4 @@ def close_session(user: int, language: str, chat: str = "main",
             snap = dict(prof.trigger_snapshot or {})
             snap["last_summary"] = transcript[-1200:]
             prof.trigger_snapshot = snap
+    memories.maybe_update_facts(user, language, every=4)

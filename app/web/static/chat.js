@@ -45,10 +45,13 @@
     if (msg.envelope) {
       WS.renderEnvelope(body, msg.envelope, {lang: LANG, activity: "chat:" + CHAT,
         contextRef: "chatmsg:" + msg.id,
-        onMine: (tok) => {                      // ⛏ long-press / popover
+        onMine: (tok) => {                // ⛏ long-press / popover / pickaxe
+          UI.SFX.play("mine");
+          WS.closePopover();
           WS.api("/api/words/mine", {sentence: msg.text, word: tok.surface,
             lexeme_id: tok.lexeme_id, lang: LANG,
             context_ref: "chatmsg:" + msg.id});
+          UI.toast("⛏ mined", `“${tok.surface}” — its sentence is becoming a flashcard`);
         }});
       b.classList.remove("annotating");
     } else {
@@ -93,9 +96,11 @@
       const card = h("div", "pencil-card " + kind);
       card.append(h("span", "pc-tag",
         kind === "correction" ? "✔ fixed up" : "✨ +1"));
-      const rw = h("span", "pc-rewrite", msg.pencil.rewrite);
-      rw.onclick = () => WS.playAudio(msg.pencil.rewrite, LANG);
-      rw.title = "tap to hear";
+      // tokenized like teacher turns: every word clickable, furigana rules
+      // apply; the 🔊 below still speaks the whole rewrite
+      const rw = h("span", "pc-rewrite");
+      WS.renderAnnotated(rw, msg.pencil.rewrite, {lang: LANG,
+        activity: "pencil", contextRef: "chatmsg:" + msg.id});
       card.append(rw);
       if (msg.pencil.why_en) card.append(h("div", "pc-why", msg.pencil.why_en));
       const acts = h("div", "pc-acts");
@@ -113,11 +118,15 @@
     }
   }
 
-  /* ---- highlight any part of a teacher message → ask about it ---- */
+  /* ---- highlight any part of a teacher message → ask about it,
+          or learn the highlight as a phrase card ---- */
   const askPanel = document.getElementById("ask-panel");
   const askFloat = h("button", "ask-float", "🎓 ask about this");
   askFloat.hidden = true;
   document.body.append(askFloat);
+  const phraseFloat = h("button", "ask-float phrase", "📇 learn this phrase");
+  phraseFloat.hidden = true;
+  document.body.append(phraseFloat);
   let askSel = null;   // {fragment, msgId}
 
   function selectionFragment(sel) {
@@ -129,24 +138,40 @@
     return (frag.textContent || "").trim();
   }
 
+  const hideFloats = () => { askFloat.hidden = true; phraseFloat.hidden = true; };
+
   document.addEventListener("selectionchange", () => {
     const sel = window.getSelection();
     const text = selectionFragment(sel);
-    if (!text || text.length > 200) { askFloat.hidden = true; return; }
+    if (!text || text.length > 200) { hideFloats(); return; }
     const node = sel.anchorNode && sel.anchorNode.parentElement;
     const bubble = node && node.closest(".bubble.teacher");
-    if (!bubble || !bubble.dataset.msgId) { askFloat.hidden = true; return; }
+    if (!bubble || !bubble.dataset.msgId) { hideFloats(); return; }
     askSel = {fragment: text, msgId: bubble.dataset.msgId};
     const r = sel.getRangeAt(0).getBoundingClientRect();
     askFloat.style.left = Math.max(8, r.left) + "px";
     askFloat.style.top = (r.bottom + window.scrollY + 6) + "px";
     askFloat.hidden = false;
+    phraseFloat.style.left = Math.max(8, r.left + askFloat.offsetWidth + 6) + "px";
+    phraseFloat.style.top = askFloat.style.top;
+    phraseFloat.hidden = false;
   });
 
   askFloat.onclick = () => {
     if (!askSel) return;
-    askFloat.hidden = true;
+    hideFloats();
     openAskPanel(askSel);
+  };
+
+  phraseFloat.onclick = () => {
+    if (!askSel) return;
+    hideFloats();
+    const phrase = askSel.fragment;
+    WS.api("/api/words/learn_phrase", {phrase, lang: LANG,
+      context_ref: "chatmsg:" + askSel.msgId});
+    UI.SFX.play("click");
+    UI.toast("📇 phrase kept", `“${phrase}” is becoming a flashcard`);
+    window.getSelection()?.removeAllRanges();
   };
 
   function openAskPanel(sel) {
@@ -169,6 +194,44 @@
     aEl.textContent = d.answer || "(no answer — try again)";
     aEl.classList.remove("dim");
   }
+  /* ✎ describe-a-card: the panel's answers teach structures that are
+     spans, not clickable words (まるで…みたいに) — this is their capture
+     path into the flashcard queue */
+  async function makeCustomCard() {
+    const input = document.getElementById("ask-card-input");
+    const request = input.value.trim();
+    if (!request && !askPanel.dataset.fragment) return;
+    input.value = "";
+    const log = document.getElementById("ask-log");
+    const aEl = h("div", "ask-a dim", "designing your card…");
+    log.prepend(aEl);
+    // the newest answer in the log is the note that taught them the thing
+    const lastAnswer = log.querySelector(".ask-a:not(.dim)")?.textContent || "";
+    const d = await WS.api("/api/words/custom_card", {
+      lang: LANG, fragment: askPanel.dataset.fragment || "",
+      request, teacher_note: lastAnswer.slice(0, 600),
+      context_ref: "chatmsg:" + askPanel.dataset.msgId});
+    if (!d || d.error || !d.front) {
+      aEl.textContent = "couldn't make that card — try describing it differently";
+      return;
+    }
+    aEl.classList.remove("dim");
+    aEl.innerHTML = "";
+    const card = h("div", "ask-card-preview");
+    card.append(h("div", "ask-card-front", d.front));
+    card.append(h("div", "ask-card-back", d.back));
+    card.append(h("div", "small dim", d.duplicate
+      ? "already in your flashcards"
+      : "added to your flashcards ✓" +
+        (d.grammar_id ? ` · grammar: ${d.grammar_id}` : "")));
+    aEl.append(card);
+    UI.SFX.play("click");
+  }
+  document.getElementById("ask-card-make").onclick = makeCustomCard;
+  document.getElementById("ask-card-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") makeCustomCard();
+  });
+
   document.querySelectorAll(".ask-quick").forEach(btn =>
     btn.onclick = () => askTeacher(btn.textContent));
   document.getElementById("ask-send").onclick = () => {
@@ -212,7 +275,9 @@
     b.classList.remove("annotating");
     if (data && data.envelope) {
       b.querySelector(".annotate-fail")?.remove();
-      renderTeacher(b, {id, text: b.textContent, envelope: data.envelope});
+      // envelope.text is the message verbatim; b.textContent has UI glyphs
+      renderTeacher(b, {id, text: data.envelope.text || b.textContent,
+        envelope: data.envelope});
       showChips(data.chips);
     } else if (!isRetry) {
       annotateTeacher(id, b, true);   // one silent auto-retry first
@@ -302,6 +367,43 @@
   document.getElementById("send").onclick = send;
   box.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
 
+  /* ---- the pickaxe: drag it onto any word to mine that sentence ---- */
+  const pick = document.getElementById("pickaxe");
+  let pickTarget = null;
+  pick.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const ghost = h("div", "pick-ghost", "⛏");
+    ghost.style.left = e.clientX + "px";
+    ghost.style.top = e.clientY + "px";
+    document.body.append(ghost);
+    pick.classList.add("dragging");
+    const over = (x, y) => {
+      const el = document.elementFromPoint(x, y);
+      return el && el.closest(".ws-tok");
+    };
+    const move = (ev) => {
+      ghost.style.left = ev.clientX + "px";
+      ghost.style.top = ev.clientY + "px";
+      const t = over(ev.clientX, ev.clientY);
+      if (t !== pickTarget) {
+        pickTarget?.classList.remove("pick-target");
+        pickTarget = (t && t._wsMine) ? t : null;
+        pickTarget?.classList.add("pick-target");
+      }
+    };
+    const up = (ev) => {
+      window.removeEventListener("pointermove", move);
+      ghost.remove();
+      pick.classList.remove("dragging");
+      pickTarget?.classList.remove("pick-target");
+      pickTarget = null;
+      const t = over(ev.clientX, ev.clientY);
+      if (t && t._wsMine) t._wsMine();   // strike! (sound rides onMine)
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up, {once: true});
+  });
+
   // auto-read toggle in the topbar
   const arBtn = document.getElementById("autoread-btn");
   function paintAr() {
@@ -346,22 +448,16 @@
     const data = await WS.api(`/api/chat/memories?lang=${LANG}`);
     boxEl.innerHTML = "";
     boxEl.append(h("h3", "", "What your teacher knows about you"));
-    (data.memories || []).forEach(m => {
-      const row = h("div", "small");
-      row.append(h("span", "dim", `[${m.kind}] `));
-      row.append(h("span", "", m.text + " "));
-      const del = h("a", "ws-why", "forget this");
-      del.href = "#";
-      del.onclick = async (e) => { e.preventDefault();
-        await WS.api("/api/chat/memories/edit", {id: m.id, delete: true});
-        row.remove(); };
-      row.append(del);
-      boxEl.append(row);
-    });
-    if (!(data.memories || []).length) boxEl.append(h("div", "dim", "Nothing yet — it fills as you talk."));
+    const doc = h("div", "small");
+    doc.style.whiteSpace = "pre-line";
+    doc.textContent = data.facts || "Nothing yet — it fills as you talk.";
+    boxEl.append(doc);
+    const edit = h("a", "ws-why", "edit in the Atlas → About you");
+    edit.href = "/atlas";
+    boxEl.append(h("div"), edit);
     const close = h("button", "btn small", "close");
     close.onclick = () => document.getElementById("modal").hidden = true;
-    boxEl.append(close);
+    boxEl.append(h("div"), close);
     document.getElementById("modal").hidden = false;
   };
   document.getElementById("btn-recap").onclick = async () => {

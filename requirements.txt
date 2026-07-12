@@ -9,3 +9,5 @@ pytest>=8.0
 fsrs>=4.0
 python-multipart>=0.0.9
 pyflakes>=3.0        # hygiene gate (tests/test_hygiene.py)
+sudachipy>=0.6       # local ja tokenization (app/engine/localtok.py)
+sudachidict_core     # SudachiPy's dictionary

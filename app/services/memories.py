@@ -1,31 +1,187 @@
-"""Memories / the dossier — written by the chats, at session end and every
-~10 turns; read by content-generating activities. Auto-committed, editable,
-never written by non-chat rooms (exception: Weather game facts, by ledger).
+"""The student-facts document — ONE editable text, LLM-maintained.
+
+Replaces the old per-item memory table (which grew a row-pile because
+extraction fired on every session close): every FACTS_UPDATE_EVERY chat
+messages, a maintenance pass rewrites the whole document from the raw
+student+teacher conversation — appending new facts, editing stale ones,
+dropping what stopped mattering. The prompt fills the model context up to
+config.FACTS_CONTEXT_FILL with conversation, newest turns first.
+
+The document exists so content generators can tailor stories/dialogues to
+the student as a PERSON, not just to their word list. It records life and
+interests only — a parallel learning-profile document (language struggles,
+skill insights) is planned and gets its own app_state key namespace.
+
+Legacy Memory rows still seed the first document and journal extraction
+still appends lines (the next LLM pass tidies them).
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
+import threading
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session as OrmSession
 
-from app.core.models import Memory, User
+from app.core import config
+from app.core.db import get_state, session_scope, set_state
+from app.core.models import ChatMessage, Memory, User
 from app.engine import prompts
 
+_inflight: set[str] = set()
+_inflight_lock = threading.Lock()
 
-def dossier(s: OrmSession, user: int, language: str, max_items: int = 40) -> str:
-    """Prompt-ready block: the student as the teacher knows them."""
-    u = s.get(User, user)
+
+def _key(user: int, language: str) -> str:
+    return f"student_facts:{user}:{language}"
+
+
+def _legacy_lines(s: OrmSession, user: int, language: str) -> str:
     rows = s.execute(select(Memory).where(
         Memory.user == user, Memory.language == language,
         Memory.deleted == False)  # noqa: E712
-        .order_by(Memory.id.desc()).limit(max_items)).scalars().all()
-    lines = [f"- Student's name: {u.name}" if u and u.name else "- (name not given yet)"]
-    for kind in ("fact", "interest", "joke", "summary"):
-        for m in [r for r in rows if r.kind == kind][:12]:
-            lines.append(f"- [{kind}] {m.text}")
-    return "\n".join(lines)
+        .order_by(Memory.id)).scalars().all()
+    seen: set[str] = set()
+    lines = []
+    for m in rows:
+        if m.text not in seen:
+            seen.add(m.text)
+            lines.append(f"- {m.text}")
+    return "\n".join(lines[:60])
 
+
+def get_facts(s: OrmSession, user: int, language: str) -> dict:
+    """{'text','updated','cursor'} — seeded from legacy memories when the
+    document doesn't exist yet (the first LLM pass then owns it)."""
+    doc = get_state(s, _key(user, language)) or {}
+    text = doc.get("text", "")
+    if not text:
+        text = _legacy_lines(s, user, language)
+    return {"text": text, "updated": doc.get("updated", ""),
+            "cursor": int(doc.get("cursor") or 0)}
+
+
+def set_facts_text(s: OrmSession, user: int, language: str, text: str,
+                   cursor: int | None = None):
+    doc = get_state(s, _key(user, language)) or {}
+    doc["text"] = (text or "").strip()[:4000]
+    doc["updated"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    if cursor is not None:
+        doc["cursor"] = cursor
+    set_state(s, _key(user, language), doc)
+
+
+def append_facts(s: OrmSession, user: int, language: str, lines: list[str]):
+    """Direct append (journal path) — the next maintenance pass tidies."""
+    lines = [ln.strip() for ln in lines if ln and ln.strip()]
+    if not lines:
+        return
+    doc = get_facts(s, user, language)
+    text = (doc["text"] + "\n" if doc["text"] else "") + \
+        "\n".join(f"- {ln}" for ln in lines)
+    set_facts_text(s, user, language, text)
+
+
+def dossier(s: OrmSession, user: int, language: str) -> str:
+    """Prompt-ready block: the student as the teacher knows them."""
+    u = s.get(User, user)
+    name = (f"- Student's name: {u.name}" if u and u.name
+            else "- (name not given yet)")
+    facts = get_facts(s, user, language)["text"]
+    return name + ("\n" + facts if facts else "")
+
+
+# ------------------------------------------------------ maintenance pass
+
+def _est_tokens(text: str) -> int:
+    """Cheap estimate: CJK-ish chars ≈ 1 token, everything else ≈ 4/token."""
+    return int(sum(1.0 if ord(ch) > 0x2E80 else 0.26 for ch in text)) + 1
+
+
+def _conversation_fill(msgs: list[tuple[str, str]], budget: int) -> str:
+    """Newest-first fill to the token budget, emitted chronologically —
+    this is where 'how much of the conversation to include' is decided."""
+    keep: list[str] = []
+    used = 0
+    for role, text in reversed(msgs):
+        line = f"{'T' if role == 'teacher' else 'S'}: {text}"
+        cost = _est_tokens(line)
+        if used + cost > budget:
+            break
+        keep.append(line)
+        used += cost
+    return "\n".join(reversed(keep))
+
+
+def update_facts(user: int, language: str, llm=None) -> str | None:
+    """One full maintenance pass. Sessions never span the LLM call."""
+    with session_scope() as s:
+        doc = get_facts(s, user, language)
+        msgs = s.execute(select(ChatMessage).where(
+            ChatMessage.user == user, ChatMessage.language == language,
+            ChatMessage.role.in_(("student", "teacher")))
+            .order_by(ChatMessage.id)).scalars().all()
+        if not msgs:
+            return None
+        latest_id = msgs[-1].id
+        pairs = [(m.role, m.text) for m in msgs]
+    current = doc["text"] or "(empty — this is the first pass)"
+    skeleton = prompts.load(language, "facts_update",
+                            DOCUMENT=current, CONVERSATION="")
+    budget = int(config.LLM_CONTEXT_TOKENS * config.FACTS_CONTEXT_FILL) \
+        - _est_tokens(skeleton) - 2200   # reply + headroom
+    convo = _conversation_fill(pairs, max(budget, 2000))
+    prompt = prompts.load(language, "facts_update",
+                          DOCUMENT=current, CONVERSATION=convo)
+
+    def _default(messages):
+        from app.services import providers
+        return providers.deepseek_chat(messages, json_mode=True,
+                                       temperature=0.3,
+                                       max_tokens=2000)["text"]
+    try:
+        from app.engine import envelope as eng_envelope
+        raw = (llm or _default)([{"role": "user", "content": prompt}])
+        text = str(eng_envelope.parse_llm_json(raw)
+                   .get("document") or "").strip()
+    except Exception:
+        return None
+    if not text:
+        return None
+    with session_scope() as s:
+        set_facts_text(s, user, language, text, cursor=latest_id)
+    return text
+
+
+def maybe_update_facts(user: int, language: str, every: int | None = None,
+                       llm=None) -> bool:
+    """The periodic trigger: runs a pass once `every` new chat messages
+    have landed since the last one. Single-flight per user+language."""
+    every = every or config.FACTS_UPDATE_EVERY
+    with session_scope() as s:
+        doc = get_facts(s, user, language)
+        new = s.execute(select(func.count()).select_from(ChatMessage).where(
+            ChatMessage.user == user, ChatMessage.language == language,
+            ChatMessage.id > doc["cursor"],
+            ChatMessage.role.in_(("student", "teacher")))).scalar() or 0
+    if new < every:
+        return False
+    key = f"{user}:{language}"
+    with _inflight_lock:
+        if key in _inflight:
+            return False
+        _inflight.add(key)
+    try:
+        return update_facts(user, language, llm=llm) is not None
+    finally:
+        with _inflight_lock:
+            _inflight.discard(key)
+
+
+# ------------------------------------------------------------ legacy API
+# (journal extraction still uses extract_items; old Memory rows remain
+# readable and seed the first document)
 
 def extract_items(language: str, existing_dossier: str,
                   transcript: str) -> list[dict]:
@@ -40,18 +196,6 @@ def extract_items(language: str, existing_dossier: str,
         return json.loads(raw).get("memories", [])
     except json.JSONDecodeError:
         return []
-
-
-def save_items(s: OrmSession, user: int, language: str, items: list[dict],
-               session_id: int | None = None, private: bool = False) -> int:
-    n = 0
-    for it in items[:6]:
-        if it.get("kind") in ("fact", "interest", "joke", "summary") and it.get("text"):
-            s.add(Memory(user=user, language=language, kind=it["kind"],
-                         text=it["text"][:400], source_session=session_id,
-                         private=private))
-            n += 1
-    return n
 
 
 def list_memories(s: OrmSession, user: int, language: str) -> list[dict]:

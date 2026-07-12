@@ -5,6 +5,8 @@ You are writing Japanese reading material for one specific learner.
 
 TASK: {{TASK_DESC}}
 
+{{INTERESTS}}
+
 THE LEVEL CONTRACT: the reader knows roughly these words (sample): {{KNOWN_SAMPLE}}
 Write so that almost every content word is from this level; introduce roughly ONE new word per sentence, only where context makes it guessable. Natural Japanese, real narrative voice — never word-list prose. {{DENSITY_NOTE}}
 

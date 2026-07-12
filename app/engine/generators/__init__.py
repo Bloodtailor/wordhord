@@ -81,23 +81,55 @@ def gen_reader_chapter(lang: str, user: int = 1, *, retelling_of: str = "",
                 + ". Warm, concrete, with real narrative pull.")
     density = ("This is INTENSIVE mode: allow roughly TWO new items per "
                "sentence — the reader chose the harder path." if intensive else "")
-    prompt = prompts.load(lang, "generate_reader", TASK_DESC=task,
-                          KNOWN_SAMPLE=_known_sample(lang, user),
-                          DENSITY_NOTE=density)
+    # the facts document flavors ORIGINAL stories (retellings follow the work)
+    interests = ""
+    if not retelling_of:
+        from app.services import memories
+        with session_scope() as s:
+            facts = memories.get_facts(s, user, lang)["text"][:600]
+        if facts:
+            interests = ("ABOUT THE READER (use for flavor and topical "
+                         "hooks, never as a checklist):\n" + facts)
+    from app.engine import annotate
+    if annotate.available(lang):
+        # Light path: the LLM writes ONLY the story; tokenization is local
+        # and annotation is DB-first (one small gap call at most).
+        prompt = prompts.load(lang, "generate_reader_text", TASK_DESC=task,
+                              KNOWN_SAMPLE=_known_sample(lang, user),
+                              DENSITY_NOTE=density, INTERESTS=interests)
+        try:
+            raw = providers.deepseek_chat(
+                [{"role": "user", "content": prompt}], json_mode=True,
+                temperature=0.9, max_tokens=2000)["text"]
+            data = eng_envelope.parse_llm_json(raw)
+        except Exception:
+            return None
+        text = (data.get("text") or "").strip()
+        if not text:
+            return None
+        env = (annotate.annotate_texts([text], lang) or [None])[0]
+        if env is None:
+            return None
+        title = (data.get("title") or "").strip() or work_title or topic or "無題"
+        has_next = bool(data.get("has_next"))
+    else:
+        prompt = prompts.load(lang, "generate_reader", TASK_DESC=task,
+                              KNOWN_SAMPLE=_known_sample(lang, user),
+                              DENSITY_NOTE=density, INTERESTS=interests)
 
-    def call(feedback):
-        m = [{"role": "user", "content": prompt}]
-        if feedback:
-            m.append({"role": "user", "content": feedback})
-        return providers.deepseek_chat(m, json_mode=True, temperature=0.9,
-                                       max_tokens=8000)["text"]
+        def call(feedback):
+            m = [{"role": "user", "content": prompt}]
+            if feedback:
+                m.append({"role": "user", "content": feedback})
+            return providers.deepseek_chat(m, json_mode=True, temperature=0.9,
+                                           max_tokens=8000)["text"]
 
-    try:
-        env, _ = eng_envelope.generate_validated(call, language=lang)
-    except eng_envelope.EnvelopeError:
-        return None
-    title = env.pop("title", work_title or topic or "無題")
-    has_next = bool(env.pop("has_next", False))
+        try:
+            env, _ = eng_envelope.generate_validated(call, language=lang)
+        except eng_envelope.EnvelopeError:
+            return None
+        title = env.pop("title", work_title or topic or "無題")
+        has_next = bool(env.pop("has_next", False))
     with session_scope() as s:
         from app.engine import identity
         identity.resolve_envelope(s, env, lang)

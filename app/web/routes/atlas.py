@@ -28,14 +28,37 @@ def page(request: Request):
         return render.page(request, s, "atlas.html", active="atlas")
 
 
+def _deliberate_sets(s, user: int, lang: str) -> tuple[set, set, set]:
+    """(queued, carded, black-booked) lexeme ids — the learn list."""
+    from app.core.models import BlackBook, Card, Queue
+    queued = set(s.execute(select(Queue.lexeme).where(
+        Queue.user == user, Queue.language == lang,
+        Queue.consumed == False)).scalars())  # noqa: E712
+    carded = set(s.execute(select(Card.item_id).where(
+        Card.user == user, Card.language == lang,
+        Card.item_type == "lexeme",
+        Card.suspended == False)).scalars())  # noqa: E712
+    booked = set(s.execute(select(BlackBook.lexeme).where(
+        BlackBook.user == user, BlackBook.language == lang,
+        BlackBook.struck_ts.is_(None))).scalars())
+    return queued, carded, booked
+
+
 @router.get("/api/atlas/words")
 def words(status: str = "", lang: str = "ja", user: int = 1, limit: int = 200):
+    """status filters: the ladder statuses, plus the virtual "learn" view —
+    words the learner deliberately claimed (queue / flashcard / Black Book),
+    as opposed to words merely encountered along the way."""
     with session_scope() as s:
+        queued, carded, booked = _deliberate_sets(s, user, lang)
+        learn_ids = queued | carded | booked
         q = select(KnowledgeState).where(
             KnowledgeState.user == user, KnowledgeState.language == lang,
             KnowledgeState.item_type == "lexeme",
             KnowledgeState.channel == estimator.OVERALL)
-        if status:
+        if status == "learn":
+            q = q.where(KnowledgeState.item_id.in_(learn_ids or {-1}))
+        elif status:
             q = q.where(KnowledgeState.status == status)
         rows = s.execute(q.order_by(KnowledgeState.last_seen.desc())
                          .limit(limit)).scalars().all()
@@ -49,6 +72,9 @@ def words(status: str = "", lang: str = "ja", user: int = 1, limit: int = 200):
             out.append({"lexeme_id": lx.id, "lemma": lx.lemma,
                         "reading": lx.lemma_reading, "band": lx.band,
                         "status": ks.status,
+                        "queued": lx.id in queued,
+                        "has_card": lx.id in carded,
+                        "in_black_book": lx.id in booked,
                         "gloss": sense.gloss_native if sense else ""})
         counts = dict(s.execute(
             select(KnowledgeState.status, func.count()).where(
@@ -56,6 +82,7 @@ def words(status: str = "", lang: str = "ja", user: int = 1, limit: int = 200):
                 KnowledgeState.item_type == "lexeme",
                 KnowledgeState.channel == estimator.OVERALL)
             .group_by(KnowledgeState.status)).all())
+        counts["learn"] = len(learn_ids)
     return {"words": out, "counts": counts}
 
 
@@ -158,5 +185,17 @@ def spend_tab():
 
 @router.get("/api/atlas/about")
 def about(lang: str = "ja", user: int = 1):
+    """The student-facts document: one text, LLM-maintained every few
+    turns, user-editable here."""
     with session_scope() as s:
-        return {"memories": memories.list_memories(s, user, lang)}
+        f = memories.get_facts(s, user, lang)
+    return {"facts": f["text"], "updated": f["updated"]}
+
+
+@router.post("/api/atlas/about")
+async def save_about(req: Request):
+    b = await req.json()
+    with session_scope() as s:
+        memories.set_facts_text(s, b.get("user", 1), b.get("lang", "ja"),
+                                b.get("text", ""))
+    return {"ok": True}

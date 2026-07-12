@@ -112,6 +112,8 @@ rt.ws-furi-hidden { visibility: hidden; }
 .ws-btn:hover { border-color: var(--accent); }
 .ws-intents { display: flex; gap: 5px; flex-wrap: wrap; }
 .ws-queued { color: var(--accent2); font-size: 14px; align-self: center; }
+.ws-def { margin-top: 7px; padding-top: 7px; font-size: 14.5px;
+  border-top: 1px dashed var(--border); line-height: 1.7; }
 .ws-foot { display: flex; justify-content: space-between; margin-top: 8px;
   font-size: 12px; color: var(--ink-dim); }
 .ws-why { font-size: 12px; }
@@ -177,6 +179,16 @@ rt.ws-furi-hidden { visibility: hidden; }
 .ask-float { position: absolute; z-index: 95; background: var(--accent);
   color: #1a1508; border: none; border-radius: 999px; padding: 5px 13px;
   font-size: 13px; font-weight: 600; box-shadow: var(--shadow-lg); }
+.ask-float.phrase { background: var(--accent2); }
+
+/* the pickaxe: drag onto a word to mine its sentence */
+#pickaxe { cursor: grab; touch-action: none; }
+#pickaxe.dragging { opacity: 0.4; }
+.pick-ghost { position: fixed; z-index: 99; pointer-events: none;
+  font-size: 26px; transform: translate(-50%, -80%) rotate(-20deg);
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,.4)); }
+.ws-tok.pick-target { background: var(--accent2); color: #1a1508;
+  border-radius: 4px; }
 .ask-panel { position: fixed; top: 0; right: 0; width: 360px; max-width: 92vw;
   height: 100vh; background: var(--panel); border-left: 1px solid var(--border);
   box-shadow: var(--shadow-lg); z-index: 96; padding: 16px;
@@ -186,6 +198,12 @@ rt.ws-furi-hidden { visibility: hidden; }
 .ask-fragment { font-size: 19px; margin: 10px 0 6px; color: var(--accent); }
 .ask-quicks { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
 .ask-log { overflow-y: auto; flex: 1; margin-top: 6px; }
+.ask-card-preview { border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; margin-top: 4px; }
+.ask-card-preview .ask-card-front { font-size: 16px; }
+.ask-card-preview .ask-card-back { font-size: 13.5px; color: var(--ink-dim);
+  border-top: 1px dashed var(--border); margin-top: 6px; padding-top: 6px;
+  white-space: pre-line; }
 .ask-log .ask-q { font-size: 13.5px; color: var(--ink-dim); margin-top: 10px; }
 .ask-log .ask-a { font-size: 14.5px; margin-top: 3px; }
 

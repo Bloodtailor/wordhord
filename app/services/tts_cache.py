@@ -154,10 +154,36 @@ def _path_for(text: str, lang: str, voice: str, speed: float) -> Path:
     return d / f"{h}.mp3"
 
 
+def respell_for_tts(text: str, lang: str) -> str:
+    """languages.LANGS[lang]["tts_respell"]: replace kanji-bearing tokens
+    with their kana readings before synthesis — ElevenLabs guesses kanji
+    readings and hallucinates on uncommon compounds, but renders kana
+    reliably (both measured by STT round-trip). Kana/katakana/punct/digit
+    tokens pass through untouched, so kana-only texts keep their existing
+    cache keys. Karaoke bypasses this on purpose: its character timestamps
+    must align to the original text."""
+    from app.services import languages
+    if not languages.features(lang).get("tts_respell"):
+        return text
+    from app.engine import localtok, rulebook
+    toks = localtok.tokenize(text, lang)
+    if not toks:
+        return text  # analyzer unavailable: raw text beats no audio
+    out = []
+    for t in toks:
+        surface = t.get("surface", "")
+        reading = t.get("reading", "")
+        if reading and rulebook.HAS_KANJI.search(surface):
+            surface = reading
+        out.append(surface + t.get("joiner", ""))
+    return "".join(out)
+
+
 def speak(text: str, lang: str, voice: str | None = None,
           speed: float = 1.0) -> str | None:
     """Returns a filesystem path to cached audio, or None if unavailable
     (degraded spend + cache miss, no voice, or provider failure)."""
+    text = respell_for_tts(text, lang)
     voice = voice or resolve_voice(lang)
     if not voice:
         return None
@@ -176,6 +202,7 @@ def speak(text: str, lang: str, voice: str | None = None,
 
 def cached_only(text: str, lang: str, voice: str | None = None,
                 speed: float = 1.0) -> str | None:
+    text = respell_for_tts(text, lang)  # same key space as speak()
     voice = voice or resolve_voice(lang)
     if not voice:
         return None

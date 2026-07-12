@@ -3,15 +3,23 @@
 words.popover(token_ref) -> PopoverData; decorate_envelope() stamps
 per-token render policy (furigana visibility per-kanji, status) so every
 screen renders identically from the same machinery.
+
+mine_card / phrase_card manage their own sessions (unlike the rest of this
+module) because they call the LLM — lock hygiene forbids holding a session
+across that call.
 """
 from __future__ import annotations
+
+import re
+from typing import Callable
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as OrmSession
 
+from app.core.db import session_scope
+from app.core.models import (BlackBook, Card, Evidence, KnowledgeState,
+                             Lexeme, Profile, Queue, Sense, User)
 from app.core import estimator, evidence
-from app.core.models import (BlackBook, Evidence, KnowledgeState, Lexeme,
-                             Profile, Queue, Sense)
 from app.engine import rulebook
 
 
@@ -143,4 +151,259 @@ def add_black_book(s: OrmSession, user: int, language: str, lexeme_id: int,
     if exists:
         return False
     s.add(BlackBook(user=user, language=language, lexeme=lexeme_id, note=note))
+    return True
+
+
+# ------------------------------------------------- mined & phrase cards
+# Both run one small LLM call (own sessions; lock hygiene) and always
+# produce a card — mechanical fallbacks when the model is unreachable.
+
+Llm = Callable[[list[dict]], str]
+
+# split after sentence enders, but never inside a closing quote/bracket
+_SENTENCE_SPLIT = re.compile(r"(?<=[。．！？!?\n])(?![」』）)])")
+
+
+def _containing_sentence(text: str, word: str) -> str:
+    """Mechanical fallback: the sentence of `text` that holds `word`."""
+    for piece in _SENTENCE_SPLIT.split(text):
+        if word and word in piece:
+            return piece.strip()
+    return text.strip()
+
+
+def _default_llm(messages: list[dict]) -> str:
+    from app.services import providers
+    return providers.deepseek_chat(messages, json_mode=True, temperature=0.2,
+                                   max_tokens=500)["text"]
+
+
+def _native_name(s: OrmSession, user: int) -> str:
+    from app.services import languages
+    u = s.get(User, user)
+    return languages.name_en(u.native_language if u else "en")
+
+
+def _card_exists(s: OrmSession, user: int, card_type: str, front: str) -> bool:
+    return s.execute(select(Card.id).where(
+        Card.user == user, Card.card_type == card_type,
+        Card.front == front)).first() is not None
+
+
+def mine_card(user: int, language: str, text: str, word: str,
+              lexeme_id: int = 0, context_ref: str = "",
+              llm: Llm | None = None) -> bool:
+    """⛏ → cloze card. The LLM picks the ONE sentence containing the word
+    out of the mined text (a whole paragraph otherwise becomes the card)
+    and enriches the back: word gloss + reading, sentence translation,
+    usage note. Fallback = mechanical sentence split, plain back."""
+    from app.engine import envelope as eng_envelope
+    from app.services import fsrs_adapter
+    with session_scope() as s:
+        native = _native_name(s, user)
+    sentence = _containing_sentence(text, word)
+    back_extra = ""
+    try:
+        raw = (llm or _default_llm)([{"role": "user", "content":
+            "A language student mined a word from a text to make a cloze "
+            "flashcard.\n"
+            f"TEXT: {text[:1200]}\n"
+            f"MINED WORD: {word}\n"
+            "Reply ONLY JSON: "
+            '{"sentence": "<the ONE complete sentence from TEXT that '
+            'contains the mined word, verbatim — no trimming, no '
+            'paraphrase>", '
+            f'"sentence_translation": "<that sentence in {native}>", '
+            f'"word_gloss": "<what the mined word means in this context, '
+            f'in {native}>", '
+            '"word_reading": "<reading of the mined word, empty if the '
+            'script needs none>", '
+            '"usage_note": "<one short usage/collocation note, or empty>"}'}])
+        data = eng_envelope.parse_llm_json(raw)
+        cand = (data.get("sentence") or "").strip()
+        if cand and word in cand and cand in text:
+            # models sometimes hand back a multi-sentence span — trim it
+            sentence = _containing_sentence(cand, word)
+        reading = (data.get("word_reading") or "").strip()
+        gloss = (data.get("word_gloss") or "").strip()
+        lines = []
+        if gloss:
+            lines.append(f"{word}（{reading}）— {gloss}" if reading
+                         else f"{word} — {gloss}")
+        if data.get("sentence_translation"):
+            lines.append(str(data["sentence_translation"]).strip())
+        if data.get("usage_note"):
+            lines.append(str(data["usage_note"]).strip())
+        back_extra = "\n".join(x for x in lines if x)
+    except Exception:
+        pass  # fallback card still gets made
+    front = sentence.replace(word, "＿＿", 1) if word else sentence
+    back = sentence + ("\n" + back_extra if back_extra else "")
+    with session_scope() as s:
+        if _card_exists(s, user, "cloze", front):
+            return False
+        state, due = fsrs_adapter.new_state()
+        s.add(Card(user=user, language=language, item_type="pattern",
+                   item_id=lexeme_id or 0, card_type="cloze", front=front,
+                   back=back, context_ref=context_ref,
+                   fsrs_state=state, due=due))
+    return True
+
+
+def tl_definition(user: int, language: str, lexeme_id: int,
+                  llm: Llm | None = None) -> dict:
+    """📖 in the popover: define the word IN the target language, built
+    from words the learner already knows (not strictly — ultra-common glue
+    words are allowed). Cached per lexeme forever; lock hygiene as usual."""
+    from app.core.db import get_state, set_state
+    from app.engine import envelope as eng_envelope
+    from app.services import frontier, languages
+    key = f"tl_def:{language}:{lexeme_id}"
+    with session_scope() as s:
+        cached = get_state(s, key)
+        if cached:
+            return {"definition": cached, "cached": True}
+        lx = s.get(Lexeme, lexeme_id)
+        if lx is None:
+            return {"error": "unknown word"}
+        lemma, reading = lx.lemma, lx.lemma_reading
+        sense = s.execute(select(Sense).where(Sense.lexeme == lx.id)
+                          .order_by(Sense.occurrences.desc(), Sense.id)
+                          ).scalars().first()
+        gloss = sense.gloss_native if sense else ""
+        known = "・".join(w.lemma for w in frontier.frontier(
+            s, 80, "known-only", language, user))
+    lang_name = languages.name_en(language)
+    try:
+        raw = (llm or _default_llm)([{"role": "user", "content":
+            f"Write a learner's dictionary definition of the {lang_name} "
+            f"word 「{lemma}」（{reading}） meaning \"{gloss}\" — IN "
+            f"{lang_name} itself, 1–2 short simple sentences.\n"
+            f"STRONGLY prefer words from this list the learner already "
+            f"knows: {known or '(none yet — use only ultra-common words)'} "
+            "— other very common words are allowed when needed, rare words "
+            "are not.\n"
+            f"Never use 「{lemma}」 itself inside the definition. No "
+            "translations, no romanization.\n"
+            'Reply ONLY JSON: {"definition": "..."}'}])
+        definition = str(eng_envelope.parse_llm_json(raw)
+                         .get("definition") or "").strip()[:300]
+    except Exception:
+        definition = ""
+    if not definition:
+        return {"error": "definition unavailable"}
+    with session_scope() as s:
+        set_state(s, key, definition)
+    return {"definition": definition, "cached": False}
+
+
+def custom_card(user: int, language: str, fragment: str, request: str,
+                context_text: str = "", teacher_note: str = "",
+                context_ref: str = "", llm: Llm | None = None) -> dict:
+    """Point at a sentence and describe the card you want ('a card for the
+    まるで…みたいに pattern') — the LLM designs it, it lands in the due
+    queue, and a named grammar pattern registers in the grammar registry.
+    Born from ask-teacher: its answers teach structures that are spans,
+    not clickable words, so they had no capture path."""
+    from app.engine import envelope as eng_envelope
+    from app.services import fsrs_adapter, languages
+    fragment = fragment.strip()[:200]
+    request = request.strip()[:300]
+    if not fragment and not request:
+        return {"error": "empty"}
+    with session_scope() as s:
+        native = _native_name(s, user)
+    lang_name = languages.name_en(language)
+    front = fragment or request
+    back = teacher_note or request
+    grammar_id = ""
+    try:
+        raw = (llm or _default_llm)([{"role": "user", "content":
+            f"You design ONE flashcard for a {lang_name} student, to their "
+            "own spec.\n"
+            + (f"They were reading this from their teacher: "
+               f"{context_text[:600]}\n" if context_text else "")
+            + (f"They highlighted: 「{fragment}」\n" if fragment else "")
+            + (f"A teacher's assistant had explained: {teacher_note[:600]}\n"
+               if teacher_note else "")
+            + f"THE STUDENT'S REQUEST: {request or 'a useful card teaching what this fragment shows'}\n"
+            "Make exactly the card they asked for. front = what they see "
+            f"first (keep it in {lang_name} where possible; use ＿＿ for a "
+            "cloze blank if that fits); back = the answer/explanation in "
+            f"{native}, short and concrete, with the {lang_name} answer "
+            "first if the front is a prompt to produce. If the card teaches "
+            "a NAMED grammar pattern, give a canonical id for it.\n"
+            "Reply ONLY JSON: {\"front\": \"...\", \"back\": \"...\", "
+            "\"grammar_id\": \"<canonical-id like まるで-みたいに, or null>\"}"}])
+        data = eng_envelope.parse_llm_json(raw)
+        if (data.get("front") or "").strip() and (data.get("back") or "").strip():
+            front = str(data["front"]).strip()[:500]
+            back = str(data["back"]).strip()[:1000]
+        gid = data.get("grammar_id")
+        if isinstance(gid, str):
+            grammar_id = gid.strip()[:60]
+    except Exception:
+        pass  # fallback card: fragment front, note/request back
+    if not back:
+        return {"error": "nothing to put on the card"}
+    with session_scope() as s:
+        if _card_exists(s, user, "custom", front):
+            return {"ok": True, "duplicate": True, "front": front, "back": back}
+        state, due = fsrs_adapter.new_state()
+        s.add(Card(user=user, language=language, item_type="pattern",
+                   item_id=0, card_type="custom", front=front, back=back,
+                   context_ref=context_ref, fsrs_state=state, due=due))
+        if grammar_id and grammar_id.lower() not in ("null", "none"):
+            from app.engine.identity import _ensure_grammar
+            _ensure_grammar(s, language,
+                            {"id": grammar_id, "surface_span": fragment})
+    return {"ok": True, "front": front, "back": back,
+            "grammar_id": grammar_id or None}
+
+
+def phrase_card(user: int, language: str, phrase: str, context_text: str = "",
+                context_ref: str = "", llm: Llm | None = None) -> bool:
+    """Highlighted phrase → recall card (front = the phrase, back = what it
+    means). Replaces the popover's old 'this phrase' learn intent."""
+    from app.engine import envelope as eng_envelope
+    from app.services import fsrs_adapter
+    phrase = phrase.strip()
+    if not phrase:
+        return False
+    with session_scope() as s:
+        if _card_exists(s, user, "phrase", phrase):
+            return False
+        native = _native_name(s, user)
+    back = _containing_sentence(context_text, phrase) if context_text else ""
+    try:
+        raw = (llm or _default_llm)([{"role": "user", "content":
+            "A language student highlighted a phrase to learn it as a "
+            "flashcard.\n"
+            f"PHRASE: {phrase}\n"
+            + (f"IT APPEARED IN: {context_text[:600]}\n" if context_text else "")
+            + "Reply ONLY JSON: "
+            f'{{"translation": "<the phrase in {native}, natural>", '
+            '"reading": "<reading of the phrase, empty if the script needs '
+            'none>", '
+            '"note": "<one short note on nuance/register/when to use it, '
+            'or empty>"}'}])
+        data = eng_envelope.parse_llm_json(raw)
+        lines = []
+        if data.get("reading"):
+            lines.append(str(data["reading"]).strip())
+        if data.get("translation"):
+            lines.append(str(data["translation"]).strip())
+        if data.get("note"):
+            lines.append(str(data["note"]).strip())
+        if lines:
+            back = "\n".join(x for x in lines if x)
+    except Exception:
+        pass  # fallback: back = the sentence it came from
+    with session_scope() as s:
+        if _card_exists(s, user, "phrase", phrase):
+            return False
+        state, due = fsrs_adapter.new_state()
+        s.add(Card(user=user, language=language, item_type="pattern",
+                   item_id=0, card_type="phrase", front=phrase, back=back,
+                   context_ref=context_ref, fsrs_state=state, due=due))
     return True

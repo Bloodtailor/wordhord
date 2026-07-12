@@ -69,6 +69,11 @@ async def send(req: Request):
             twopass.annotate_student_reply(user, lang, msg_id, prev_text)
         except Exception:
             pass  # underdetermined/offline: reply stays plain, never blocks
+        try:
+            # periodic facts-document pass (every N messages; single-flight)
+            memories.maybe_update_facts(user, lang)
+        except Exception:
+            pass
 
     threading.Thread(target=retro, daemon=True).start()
     return {"student_msg_id": msg_id}
@@ -173,8 +178,10 @@ def cefr(lang: str = "ja", user: int = 1, chat: str = "main"):
 
 @router.get("/api/chat/memories")
 def get_memories(lang: str = "ja", user: int = 1):
+    """The facts document (single text) — edit it in Atlas → About you."""
     with session_scope() as s:
-        return {"memories": memories.list_memories(s, user, lang)}
+        f = memories.get_facts(s, user, lang)
+    return {"facts": f["text"], "updated": f["updated"]}
 
 
 @router.post("/api/chat/memories/edit")
@@ -223,6 +230,16 @@ async def translate(req: Request):
         msg = s.get(ChatMessage, b["msg_id"])
         if msg is not None:
             msg.meta = {**(msg.meta or {}), "translation": translation}
+            # needing the whole turn translated = out of the +1 zone; the
+            # ladder descends NOW (repeat looks hit the cache, no re-signal)
+            if msg.role == "teacher":
+                from app.core.models import Profile
+                prof = s.execute(select(Profile).where(
+                    Profile.user == user, Profile.language == msg.language,
+                    Profile.archived == False)).scalars().first()  # noqa: E712
+                if prof is not None:
+                    twopass.update_register(s, prof, reveal_rate=None,
+                                            coherent=None, said_confused=True)
     return {"translation": translation, "cached": False}
 
 

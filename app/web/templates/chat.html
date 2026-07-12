@@ -6,6 +6,7 @@
     <strong id="teacher-name">ジョージ先生</strong>
     <span class="badges" id="cefr-badges"></span>
     <span style="margin-left:auto"></span>
+    <button class="btn small" id="pickaxe" title="drag me onto a word to mine its sentence">⛏</button>
     <button class="btn small" id="autoread-btn">🔊 auto-read</button>
     <button class="btn small" id="menu-btn">⋯</button>
   </div>
@@ -38,6 +39,10 @@
   <div class="chat-input" style="padding:8px 0">
     <input type="text" id="ask-input" placeholder="or ask anything about the highlight…">
     <button class="btn primary" id="ask-send">ask</button>
+  </div>
+  <div class="chat-input ask-card-row" style="padding:0 0 8px">
+    <input type="text" id="ask-card-input" placeholder="✎ describe a flashcard to make from this…">
+    <button class="btn" id="ask-card-make">make it</button>
   </div>
   <div id="ask-log" class="ask-log"></div>
 </aside>

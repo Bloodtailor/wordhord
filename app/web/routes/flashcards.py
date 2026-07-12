@@ -132,6 +132,19 @@ def due(user: int = 1, lang: str = "ja"):
         return {"due": out}
 
 
+@router.post("/api/cards/delete")
+async def delete_card(req: Request):
+    """Permanent delete (🗑 in review) — the row goes; review history
+    already in the evidence log stays."""
+    b = await req.json()
+    with session_scope() as s:
+        c = s.get(Card, b.get("card_id") or 0)
+        if c is None:
+            return {"error": "no card"}
+        s.delete(c)
+    return {"ok": True}
+
+
 @router.post("/api/cards/rate")
 async def rate(req: Request):
     b = await req.json()

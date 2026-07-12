@@ -40,17 +40,26 @@
     panel.innerHTML = '';
     const counts = d.counts || {};
     const filters = h('div', 'ws-acts');
-    ['', 'learning', 'familiar', 'mastered'].forEach(st => {
-      const b = h('button', 'btn small' + (st === (filterStatus || '') ? ' primary' : ''),
-        (st || 'all') + (counts[st] ? ` (${counts[st]})` : ''));
-      b.onclick = () => words(st);
-      filters.append(b);
-    });
+    // "encountered" = met in passing; "learn list" = deliberately claimed
+    // (queued ＋ / has a flashcard 🗂 / in the Black Book 📓)
+    const LABELS = {'': 'all', learn: '📋 learn list'};
+    ['', 'learn', 'encountered', 'learning', 'queued', 'familiar', 'mastered']
+      .forEach(st => {
+        const b = h('button', 'btn small' + (st === (filterStatus || '') ? ' primary' : ''),
+          (LABELS[st] || st) + (counts[st] ? ` (${counts[st]})` : ''));
+        b.onclick = () => words(st);
+        filters.append(b);
+      });
     panel.append(filters);
     const field = h('div', '', '');
     field.style.cssText = 'line-height:2.4;margin-top:10px';
     (d.words || []).forEach(w => {
-      const sp = h('span', 'badge', w.lemma);
+      const mark = w.in_black_book ? ' 📓' : w.has_card ? ' 🗂'
+        : w.queued ? ' ＋' : '';
+      const sp = h('span', 'badge', w.lemma + mark);
+      sp.title = w.in_black_book ? 'in your Black Book'
+        : w.has_card ? 'has a flashcard' : w.queued ? 'on your learn queue'
+        : '';
       sp.style.cssText = 'font-size:17px;margin:3px;cursor:pointer;' +
         (w.status === 'mastered' ? 'border:1px solid var(--accent)' :
          w.status === 'familiar' ? 'border:1px solid var(--accent2)' : '');
@@ -58,7 +67,9 @@
       field.append(sp);
     });
     if (!(d.words || []).length)
-      field.append(h('div', 'dim', 'The map fills as you meet words.'));
+      field.append(h('div', 'dim', filterStatus === 'learn'
+        ? 'Nothing claimed yet — “learn this” on any word, make a flashcard, or 黒本 it.'
+        : 'The map fills as you meet words.'));
     panel.append(field);
   }
 
@@ -113,20 +124,31 @@
   async function about() {
     const d = await WS.api(`/api/atlas/about?lang=${LANG}`);
     panel.innerHTML = '';
-    panel.append(h('h3', '', 'What your teacher knows about you'));
-    (d.memories || []).forEach(m => {
-      const row = h('div', 'small');
-      row.append(h('span', 'dim', `[${m.kind}] `), h('span', '', m.text + ' '));
-      const del = h('a', 'ws-why', 'forget');
-      del.href = '#';
-      del.onclick = async (e) => { e.preventDefault();
-        await WS.api('/api/chat/memories/edit', {id: m.id, delete: true});
-        row.remove(); };
-      row.append(del);
-      panel.append(row);
-    });
-    if (!(d.memories || []).length)
-      panel.append(h('div', 'dim', 'Your teacher is still getting to know you.'));
+    panel.append(h('h3', '', 'Your interests & facts'));
+    panel.append(h('div', 'small dim',
+      'One living document. The teacher updates it every few turns from your ' +
+      'conversations; stories and dialogues are generated from it. Edit it ' +
+      'freely — your edits are respected.'));
+    const ta = h('textarea', '', '');
+    ta.value = d.facts || '';
+    ta.style.cssText = 'width:100%;min-height:280px;margin-top:10px;' +
+      'background:var(--bg);color:var(--ink);border:1px solid var(--border);' +
+      'border-radius:8px;padding:10px;font-size:14px;line-height:1.6';
+    panel.append(ta);
+    const row = h('div', 'ws-acts');
+    const save = h('button', 'btn small primary', 'save');
+    save.onclick = async () => {
+      await WS.api('/api/atlas/about', {lang: LANG, text: ta.value});
+      save.textContent = 'saved ✓';
+      setTimeout(() => save.textContent = 'save', 1500);
+    };
+    row.append(save);
+    if (d.updated)
+      row.append(h('span', 'dim small',
+        'last teacher update: ' + d.updated.slice(0, 16).replace('T', ' ')));
+    panel.append(row);
+    if (!d.facts)
+      panel.append(h('div', 'dim', 'Your teacher is still getting to know you — it fills as you talk.'));
   }
 
   const TABS = {words: () => words(), truth, spend: spendTab, about};

@@ -108,7 +108,8 @@ async def write(req: Request):
                                              lang)
                     e = s2.get(JournalEntry, entry_id)
                     e.reply_content_id = row.id
-        # memory extraction — lighter threshold, unless private
+        # facts extraction — appends lines to the facts document (the next
+        # periodic maintenance pass tidies them), unless private
         if not private:
             try:
                 with session_scope() as s2:
@@ -116,7 +117,8 @@ async def write(req: Request):
                 items = memories.extract_items(lang, existing,
                                                f"S (journal): {text}")
                 with session_scope() as s2:
-                    memories.save_items(s2, user, lang, items, private=False)
+                    memories.append_facts(s2, user, lang,
+                                          [it.get("text", "") for it in items])
             except Exception:
                 pass
 

@@ -19,10 +19,15 @@ from app.core.models import Profile, User
 #   reading_help  — what the token "reading" field should carry
 #   learner_knows_script — Latin-script targets: the garden teaches only
 #                          the characters English readers DON'T have.
+#   tts_respell   — kanji→kana before TTS: ElevenLabs has no reading
+#                   dictionary and hallucinates kanji readings (鶏肉→きにく,
+#                   measured by STT round-trip); it renders kana reliably.
+#                   Per-language on purpose: ko "readings" are romanization
+#                   and must never be spoken; phonetic scripts don't need it.
 LANGS = {
     "ja": {"name": "日本語", "name_en": "Japanese",
            "furigana": True, "reading_help": "kana",
-           "learner_knows_script": False,
+           "learner_knows_script": False, "tts_respell": True,
            "tl_regex": r"[぀-ヿ一-鿿]"},
     "ko": {"name": "한국어", "name_en": "Korean",
            "furigana": False, "reading_help": "revised romanization",

@@ -82,8 +82,9 @@ const WS = (() => {
         learn.onclick = (e) => {
           e.stopPropagation();
           const menu = h("div", "ws-intents");
+          // phrases are learned by HIGHLIGHTING text now (chat.js), not here
           [["whole-word", "the whole word"], ["kanji", "the kanji"],
-           ["reading", "the reading"], ["collocation", "this phrase"]].forEach(([v, label]) => {
+           ["reading", "the reading"]].forEach(([v, label]) => {
             const b = h("button", "ws-btn ws-intent", label);
             b.onclick = async (ev) => {
               ev.stopPropagation();
@@ -108,6 +109,26 @@ const WS = (() => {
         bb.textContent = "in 黒本"; bb.onclick = null;
       };
       acts.append(bb);
+      // 📖 monolingual definition, built from words the learner knows —
+      // rendered as tokens, so clicking a word inside it navigates onward
+      const def = h("button", "ws-btn", "📖 define");
+      def.title = "definition in the language, using words you know";
+      def.onclick = async (e) => {
+        e.stopPropagation();
+        def.disabled = true; def.textContent = "📖 …";
+        const d = await api("/api/words/define",
+          {lexeme_id: tok.lexeme_id, lang: opts.lang || "ja"});
+        const box = h("div", "ws-def");
+        if (d && d.definition) {
+          await renderAnnotated(box, d.definition, {lang: opts.lang,
+            activity: "define", contextRef: opts.contextRef || ""});
+        } else {
+          box.textContent = "(definition unavailable)";
+        }
+        pop && pop.insertBefore(box, acts.nextSibling);
+        def.remove();
+      };
+      acts.append(def);
       if (opts.onMine) {
         const mine = h("button", "ws-btn", "⛏");
         mine.title = "mine this sentence";
@@ -178,11 +199,12 @@ const WS = (() => {
       }
       openPopover(el, tok, opts);
     });
-    // long-press → sentence mining
+    // long-press → sentence mining; _wsMine is the pickaxe-drag drop hook
     if (opts.onMine) {
+      el._wsMine = () => opts.onMine(tok);
       let timer = null;
       el.addEventListener("pointerdown", () => {
-        timer = setTimeout(() => opts.onMine(tok), 650);
+        timer = setTimeout(el._wsMine, 650);
       });
       ["pointerup", "pointerleave"].forEach(ev =>
         el.addEventListener(ev, () => clearTimeout(timer)));
@@ -198,5 +220,16 @@ const WS = (() => {
     return container;
   }
 
-  return {renderEnvelope, playAudio, closePopover, api};
+  /* Any string of target-language text → clickable tokens with furigana
+     and the popover, via /api/words/annotate (cached server-side). Shows
+     plain text instantly; tokens swap in when the envelope arrives. */
+  async function renderAnnotated(container, text, opts) {
+    container.textContent = text;
+    const d = await api("/api/words/annotate",
+      {text, lang: (opts && opts.lang) || "ja"});
+    if (d && d.envelope) renderEnvelope(container, d.envelope, opts || {});
+    return container;
+  }
+
+  return {renderEnvelope, renderAnnotated, playAudio, closePopover, api};
 })();

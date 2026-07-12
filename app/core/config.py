@@ -44,6 +44,15 @@ ELEVENLABS_BASE = "https://api.elevenlabs.io/v1"
 # clip (kanji → Mandarin readings on short text; measured live on tour).
 ELEVENLABS_MODEL = "eleven_turbo_v2_5"
 GEMINI_IMAGE_MODEL = "gemini-2.5-flash-image"  # word/scene illustrations
+
+# Student-facts document (Atlas → About you): the maintenance prompt fills
+# the model context up to FILL with conversation. NOTE: deepseek-chat's real
+# window is 128K tokens (not 1M) — raise LLM_CONTEXT_TOKENS if the provider
+# changes; the 70% fill target scales with it.
+LLM_CONTEXT_TOKENS = int(os.getenv("LLM_CONTEXT_TOKENS") or "131072")
+FACTS_CONTEXT_FILL = 0.7
+FACTS_UPDATE_EVERY = 8   # chat messages between automatic facts passes
+
 IMAGE_CACHE_DIR = DATA_DIR / "content-cache" / "images"
 SFX_CACHE_DIR = DATA_DIR / "content-cache" / "sfx"
 for _d in (IMAGE_CACHE_DIR, SFX_CACHE_DIR):

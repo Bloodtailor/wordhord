@@ -47,22 +47,50 @@
         return;
       }
       const c = cards[i];
-      revP.append(h('div', 'dim small', `${i + 1} of ${cards.length}`));
+      const head = h('div', 'dim small', `${i + 1} of ${cards.length} `);
+      const del = h('button', 'ws-btn', '🗑');
+      del.title = 'delete this card permanently';
+      del.onclick = async () => {
+        if (!confirm('Delete this card forever? (its review history stays)'))
+          return;
+        await WS.api('/api/cards/delete', {card_id: c.id, lang: LANG});
+        cards.splice(i, 1);
+        show();
+      };
+      head.append(del);
+      revP.append(head);
+      // fronts/backs render through Word Services: clickable words,
+      // furigana rules, the popover — same machinery as teacher turns
+      const wsOpts = {lang: LANG, activity: 'flashcards',
+                      contextRef: 'card:' + c.id};
       const front = h('div', '', c.front);
       front.style.cssText = 'font-size:42px;margin:26px 0;cursor:pointer';
+      WS.renderAnnotated(front, c.front, wsOpts);
       // kana reading to TTS — a bare kanji front makes the voice guess.
       // cloze fronts stay silent: the audio would say the missing word.
-      const speakable = c.type === 'cloze' ? null : (c.reading || c.front);
+      // custom (describe-a-card) fronts stay silent too: they mix languages.
+      // (token clicks stopPropagation, so word taps open the popover
+      // without triggering this)
+      const speakable = (c.type === 'cloze' || c.type === 'custom')
+        ? null : (c.reading || c.front);
       if (speakable) front.onclick = () => WS.playAudio(speakable, LANG);
       revP.append(front);
       const flip = h('button', 'btn primary', 'flip');
       flip.onclick = () => {
         flip.remove();
         const back = h('div', '', c.back);
-        back.style.cssText = 'font-size:22px;margin:10px 0;color:var(--accent)';
+        // mined/phrase backs are multi-line (sentence, gloss, translation)
+        back.style.cssText =
+          'font-size:22px;margin:10px 0;color:var(--accent);white-space:pre-line';
+        WS.renderAnnotated(back, c.back, wsOpts);
         revP.insertBefore(back, buttons);
         buttons.hidden = false;
-        WS.playAudio(c.type === 'cloze' ? c.back : (c.reading || c.front), LANG);
+        // cloze: speak only the first back line (the target-language
+        // sentence) — the enrichment lines below it are native language.
+        // custom cards stay silent both ways (mixed-language text).
+        if (c.type !== 'custom')
+          WS.playAudio(c.type === 'cloze' ? c.back.split('\n')[0]
+                       : (c.reading || c.front), LANG);
       };
       revP.append(flip);
       const buttons = h('div', 'ws-acts');

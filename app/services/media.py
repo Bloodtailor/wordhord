@@ -130,6 +130,9 @@ SFX_PROMPTS = {
     "flip":     ("Soft quick card flip whoosh, subtle", 0.6),
     "caught":   ("Soft cartoonish descending trombone-like womp, playful not "
                  "sad, about one second", 1.2),
+    "mine":     ("Crisp video-game pickaxe strike on stone, satisfying rocky "
+                 "crack with a tiny gem sparkle at the end, under one second",
+                 1.0),
 }
 
 

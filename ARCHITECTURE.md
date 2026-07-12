@@ -33,6 +33,12 @@ app/main.py             FastAPI app factory + pywebview window (text_select=True
 │   │                   rule 11: digits may read katakana). Mirrors prompts/ja/_rulebook.md.
 │   ├── twopass.py      chat pass-2: annotate teacher turns (envelope+chips) and
 │   │                   student replies (produce credit + the rewrite card).
+│   ├── localtok.py     local (non-LLM) tokenization: ja via SudachiPy, spaced
+│   │                   Latin scripts via regex; ko reports unavailable.
+│   ├── annotate.py     local-first annotation: tokenize offline, match tokens
+│   │                   against SurfaceMap/Lexeme (read-only identity steps 1–2),
+│   │                   ONE small LLM call for only the unmatched tokens —
+│   │                   zero LLM calls when everything is already in the hoard.
 │   └── identity.py     token → lexeme resolution (senses accrete, near-misses split).
 │
 ├── app/services/       shared capabilities — import core + engine, never web
@@ -51,6 +57,17 @@ app/main.py             FastAPI app factory + pywebview window (text_select=True
 │   │                   AUDIO to cache-only; hard cap halts paid calls.
 │   ├── tts_cache.py    content-hash audio cache; native-voice resolution (V-7:
 │   │                   no English voice ever speaks the target language)
+│   ├── frontier.py     THE word selector; learn_list() ranks deliberate
+│   │                   claims (Black Book > flashcard > queue) ahead of
+│   │                   words merely encountered — every generating mode
+│   │                   leads with them
+│   ├── memories.py     the student-facts document: ONE editable text in
+│   │                   app_state (student_facts:{user}:{lang}), rewritten
+│   │                   by an LLM pass every FACTS_UPDATE_EVERY chat
+│   │                   messages (fills FACTS_CONTEXT_FILL of the model
+│   │                   window with conversation). dossier() feeds it to
+│   │                   converse; gen_reader flavors originals with it.
+│   │                   A learning-profile sibling document is planned.
 │   ├── media.py        generated images (per-language dirs!) + SFX palette +
 │   │                   purge_language_media
 │   ├── wing_pool.py    beginner word pool per language (generate-once)
@@ -122,6 +139,18 @@ the ElevenLabs quota: `GET /v1/user/subscription`. Verify what a clip
 actually SAYS without ears: TTS it, then run it through
 `providers.elevenlabs_stt` (the STT round-trip found い reading as "eye").
 
+**"TTS mispronounces kanji words (鶏肉 came out as いごみち)."**
+ElevenLabs has no Japanese reading dictionary — it guesses kanji readings
+neurally and hallucinates on uncommon compounds (proven by STT round-trip;
+the text itself was clean, no invisible characters). Fix in place:
+`tts_cache.respell_for_tts` swaps kanji tokens for their Sudachi kana
+readings before synthesis, gated by `languages.LANGS[lang]["tts_respell"]`
+(ja only — ko "readings" are romanization and must never be spoken).
+Karaoke bypasses it on purpose (timestamps align to the original text).
+If mispronunciation returns, check `localtok.available("ja")` — respell
+falls back to raw text when the analyzer is missing. Sudachi may pick a
+formal-but-valid reading (鶏肉→けいにく): correct, just not colloquial.
+
 **"Word counts / statuses look wrong."**
 `evidence.recompute(s, user, lang)` in a `session_scope()`. If ja and
 another language look cross-contaminated, check invariant 3 first.
@@ -155,13 +184,18 @@ Both happened. The payload must carry the answer (`answer` /
 `/api/placement/next` and click through in a browser.
 
 **"Chat annotation (tokenization) fails or takes forever."**
-One DeepSeek call emitting ~50 JSON tokens per word of text at ~25 tok/s —
-30–90s for long turns is genuine; validation failures retry up to 2× with
-feedback. One fullwidth digit once killed whole turns (rulebook rule 11).
-The UI auto-retries once then shows a retry control. To make it fast:
-route the annotate capability to Gemini flash (per-language
-`model_overrides` exists in Language.settings; call sites are hardwired to
-deepseek_chat today — that's the change).
+For ja/de/es/en the fast path (engine/annotate) tokenizes locally and only
+asks the LLM about tokens the database has never seen — a fully-known turn
+costs zero LLM calls (a chips micro-call rides along when the turn asks a
+question). If annotation is suddenly slow again, suspect the FALLBACK
+firing: `localtok.available(lang)` false (sudachipy import broken?) or the
+gap call failing, which drops to the old full annotate_bundle prompt —
+one DeepSeek call emitting ~50 JSON tokens per word of text at ~25 tok/s,
+30–90s for long turns, 2 retries with feedback. One fullwidth digit once
+killed whole turns (rulebook rule 11). The UI auto-retries once then shows
+a retry control. ko has no local tokenizer yet (kiwipiepy would be the
+plugin) and always uses the fallback. Envelopes stamped
+`meta.annotator: "local"` came through the fast path.
 
 **"The database is ruined, restore a backup."**
 Settings → Data → backups → "restore this". It stages
