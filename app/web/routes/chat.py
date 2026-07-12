@@ -70,8 +70,11 @@ async def send(req: Request):
         except Exception:
             pass  # underdetermined/offline: reply stays plain, never blocks
         try:
-            # periodic facts-document pass (every N messages; single-flight)
+            # periodic living documents (every N messages; single-flight):
+            # interests & facts, then the learning profile — chat mode is
+            # the profile's ONLY trigger by design
             memories.maybe_update_facts(user, lang)
+            memories.maybe_update_profile(user, lang)
         except Exception:
             pass
 
@@ -281,4 +284,8 @@ async def ask_teacher(req: Request):
             f"(from the teacher's message: {full_text[:300]})\n\n"
             f"STUDENT'S QUESTION: {question}"},
     ], temperature=0.3, max_tokens=400)
-    return {"answer": res["text"].strip()}
+    answer = res["text"].strip()
+    with session_scope() as s:
+        # kept for the learning profile: what needed explaining, and how
+        memories.log_ask(s, user, lang, fragment, question, answer)
+    return {"answer": answer}

@@ -148,6 +148,80 @@ def test_maybe_update_waits_for_enough_turns(mem_scope):
     assert memories.maybe_update_facts(1, "ja", every=4, llm=llm) is False
 
 
+# ---------------------------------------------------- learning profile
+
+def test_ask_log_stores_and_caps(mem_scope):
+    for i in range(memories.ASK_LOG_CAP + 5):
+        memories.log_ask(mem_scope, 1, "ja", f"断片{i}", f"q{i}", f"a{i}")
+    log = memories.ask_log(mem_scope, 1, "ja")
+    assert len(log) == memories.ASK_LOG_CAP
+    assert log[-1]["q"] == f"q{memories.ASK_LOG_CAP + 4}"   # newest kept
+
+
+def test_update_profile_sees_all_signal_kinds(mem_scope):
+    s = mem_scope
+    # teacher turn the student needed translated
+    t = ChatMessage(user=1, language="ja", chat="main", role="teacher",
+                    text="今日は難しい話をしましょう。",
+                    meta={"translation": "Let's talk about something hard."})
+    s.add(t)
+    # student turn with a ✎ correction
+    st = ChatMessage(user=1, language="ja", chat="main", role="student",
+                     text="ギターを引きました。",
+                     pencil={"kind": "correction",
+                             "rewrite": "ギターを弾きました。",
+                             "why_en": "弾く for instruments"})
+    s.add(st)
+    s.flush()
+    # an ask-teacher exchange and an in-chat lookup
+    memories.log_ask(s, 1, "ja", "まるで夢みたいに",
+                     "Is this a special phrase?", "Yes — まるで…みたいに.")
+    lx = _lex(s, "難しい")
+    from app.core.models import Evidence
+    s.add(Evidence(user=1, language="ja", item_type="lexeme", item_id=lx.id,
+                   channel="read_kanji_ctx", signal="reveal_click",
+                   activity="chat:main"))
+    s.flush()
+    seen = {}
+
+    def llm(messages):
+        seen["prompt"] = messages[0]["content"]
+        return json.dumps({"document":
+                           "## Struggles\n- confuses 引く/弾く [✎]"},
+                          ensure_ascii=False)
+
+    text = memories.update_profile(1, "ja", llm=llm)
+    assert text.startswith("## Struggles")
+    p = seen["prompt"]
+    assert "✎ correction: ギターを弾きました。" in p       # pencil marker
+    assert "asked for a full translation" in p              # translate marker
+    assert "まるで夢みたいに" in p                           # ask-teacher Q&A
+    assert "難しい" in p and "LOOKED UP" in p               # lookups block
+    assert "KNOWLEDGE COUNTS" in p
+    prof = memories.get_profile(s, 1, "ja")
+    assert prof["text"] == text and prof["cursor"] == st.id
+
+
+def test_profile_cursor_is_independent_of_facts(mem_scope):
+    for k in range(4):
+        _say(mem_scope, "student", f"turn {k}")
+    calls = {"facts": 0, "profile": 0}
+
+    def facts_llm(_m):
+        calls["facts"] += 1
+        return '{"document": "- f"}'
+
+    def prof_llm(_m):
+        calls["profile"] += 1
+        return '{"document": "## p"}'
+
+    assert memories.maybe_update_facts(1, "ja", every=4, llm=facts_llm)
+    # facts ran and advanced ITS cursor; the profile still sees 4 new turns
+    assert memories.maybe_update_profile(1, "ja", every=4, llm=prof_llm)
+    assert calls == {"facts": 1, "profile": 1}
+    assert memories.maybe_update_profile(1, "ja", every=4, llm=prof_llm) is False
+
+
 def test_user_edit_is_kept_and_fed_back(mem_scope):
     memories.set_facts_text(mem_scope, 1, "ja", "- edited by hand")
     _say(mem_scope, "student", "こんにちは")

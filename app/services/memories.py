@@ -99,19 +99,24 @@ def _est_tokens(text: str) -> int:
     return int(sum(1.0 if ord(ch) > 0x2E80 else 0.26 for ch in text)) + 1
 
 
-def _conversation_fill(msgs: list[tuple[str, str]], budget: int) -> str:
+def _fill_lines(lines: list[str], budget: int) -> str:
     """Newest-first fill to the token budget, emitted chronologically —
     this is where 'how much of the conversation to include' is decided."""
     keep: list[str] = []
     used = 0
-    for role, text in reversed(msgs):
-        line = f"{'T' if role == 'teacher' else 'S'}: {text}"
+    for line in reversed(lines):
         cost = _est_tokens(line)
         if used + cost > budget:
             break
         keep.append(line)
         used += cost
     return "\n".join(reversed(keep))
+
+
+def _conversation_fill(msgs: list[tuple[str, str]], budget: int) -> str:
+    return _fill_lines(
+        [f"{'T' if role == 'teacher' else 'S'}: {text}"
+         for role, text in msgs], budget)
 
 
 def update_facts(user: int, language: str, llm=None) -> str | None:
@@ -174,6 +179,161 @@ def maybe_update_facts(user: int, language: str, every: int | None = None,
         _inflight.add(key)
     try:
         return update_facts(user, language, llm=llm) is not None
+    finally:
+        with _inflight_lock:
+            _inflight.discard(key)
+
+
+# --------------------------------------------------- learning profile
+# The facts document's sibling: language ABILITY instead of life. Fed only
+# by chat mode — conversation + ✎ corrections + translation requests +
+# ask-teacher questions + in-chat lookups. The deep, living version of
+# "review my level".
+
+ASK_LOG_CAP = 100
+
+
+def log_ask(s: OrmSession, user: int, language: str, fragment: str,
+            question: str, answer: str):
+    """Ask-teacher Q&A — kept so the learning profile can see what the
+    student needed explained."""
+    key = f"ask_log:{user}:{language}"
+    log = get_state(s, key) or []
+    log.append({"ts": dt.datetime.now(dt.timezone.utc).isoformat(),
+                "fragment": (fragment or "")[:120],
+                "q": (question or "")[:200], "a": (answer or "")[:400]})
+    set_state(s, key, log[-ASK_LOG_CAP:])
+
+
+def ask_log(s: OrmSession, user: int, language: str) -> list[dict]:
+    return get_state(s, f"ask_log:{user}:{language}") or []
+
+
+def _pkey(user: int, language: str) -> str:
+    return f"learning_profile:{user}:{language}"
+
+
+def get_profile(s: OrmSession, user: int, language: str) -> dict:
+    doc = get_state(s, _pkey(user, language)) or {}
+    return {"text": doc.get("text", ""), "updated": doc.get("updated", ""),
+            "cursor": int(doc.get("cursor") or 0)}
+
+
+def set_profile_text(s: OrmSession, user: int, language: str, text: str,
+                     cursor: int | None = None):
+    doc = get_state(s, _pkey(user, language)) or {}
+    doc["text"] = (text or "").strip()[:5000]
+    doc["updated"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    if cursor is not None:
+        doc["cursor"] = cursor
+    set_state(s, _pkey(user, language), doc)
+
+
+def _profile_evidence(s: OrmSession, user: int,
+                      language: str) -> tuple[list[str], str, int]:
+    """(chronological chat lines with ✎/translation markers, the side-signal
+    block, latest message id)."""
+    from app.core.models import Evidence, KnowledgeState, Lexeme
+    from app.core import estimator
+    from app.services import frontier
+    msgs = s.execute(select(ChatMessage).where(
+        ChatMessage.user == user, ChatMessage.language == language,
+        ChatMessage.role.in_(("student", "teacher")))
+        .order_by(ChatMessage.id)).scalars().all()
+    lines: list[str] = []
+    latest = 0
+    for m in msgs:
+        latest = m.id
+        line = f"{'T' if m.role == 'teacher' else 'S'}: {m.text}"
+        if m.role == "teacher" and (m.meta or {}).get("translation"):
+            line += "\n   [the student asked for a full translation of this turn]"
+        p = m.pencil or {}
+        if m.role == "student" and p.get("rewrite"):
+            line += f"\n   ✎ {p.get('kind', 'correction')}: {p['rewrite']}"
+            if p.get("why_en"):
+                line += f" ({p['why_en']})"
+        lines.append(line)
+
+    sig: list[str] = []
+    for e in ask_log(s, user, language)[-30:]:
+        sig.append(f"ASK-TEACHER: 「{e['fragment']}」 Q: {e['q']} → A: {e['a']}")
+    looked_ids = list(dict.fromkeys(s.execute(select(Evidence.item_id).where(
+        Evidence.user == user, Evidence.language == language,
+        Evidence.item_type == "lexeme",
+        Evidence.signal.in_(("reveal_click", "furigana_peek")),
+        Evidence.activity.like("chat%"))
+        .order_by(Evidence.id.desc()).limit(80)).scalars()))[:40]
+    if looked_ids:
+        lemmas = [lx.lemma for i in looked_ids
+                  if (lx := s.get(Lexeme, i)) is not None]
+        sig.append("WORDS LOOKED UP IN CHAT (recent first): " + "・".join(lemmas))
+    counts = dict(s.execute(
+        select(KnowledgeState.status, func.count()).where(
+            KnowledgeState.user == user, KnowledgeState.language == language,
+            KnowledgeState.item_type == "lexeme",
+            KnowledgeState.channel == estimator.OVERALL)
+        .group_by(KnowledgeState.status)).all())
+    sig.append("KNOWLEDGE COUNTS: " + ", ".join(
+        f"{k}={v}" for k, v in sorted(counts.items()))
+        + f"; deliberate learn-list size={len(frontier.learn_list(s, user, language))}")
+    return lines, "\n".join(sig), latest
+
+
+def update_profile(user: int, language: str, llm=None) -> str | None:
+    """One full profile maintenance pass (chat-mode sources only)."""
+    with session_scope() as s:
+        doc = get_profile(s, user, language)
+        lines, signals, latest = _profile_evidence(s, user, language)
+    if not lines:
+        return None
+    current = doc["text"] or "(empty — this is the first pass)"
+    skeleton = prompts.load(language, "profile_update", DOCUMENT=current,
+                            SIGNALS=signals, CONVERSATION="")
+    budget = int(config.LLM_CONTEXT_TOKENS * config.FACTS_CONTEXT_FILL) \
+        - _est_tokens(skeleton) - 2500   # reply + headroom
+    convo = _fill_lines(lines, max(budget, 2000))
+    prompt = prompts.load(language, "profile_update", DOCUMENT=current,
+                          SIGNALS=signals, CONVERSATION=convo)
+
+    def _default(messages):
+        from app.services import providers
+        return providers.deepseek_chat(messages, json_mode=True,
+                                       temperature=0.3,
+                                       max_tokens=2500)["text"]
+    try:
+        from app.engine import envelope as eng_envelope
+        raw = (llm or _default)([{"role": "user", "content": prompt}])
+        text = str(eng_envelope.parse_llm_json(raw)
+                   .get("document") or "").strip()
+    except Exception:
+        return None
+    if not text:
+        return None
+    with session_scope() as s:
+        set_profile_text(s, user, language, text, cursor=latest)
+    return text
+
+
+def maybe_update_profile(user: int, language: str, every: int | None = None,
+                         llm=None) -> bool:
+    """Periodic trigger — same cadence machinery as the facts document,
+    independent cursor, single-flight."""
+    every = every or config.FACTS_UPDATE_EVERY
+    with session_scope() as s:
+        doc = get_profile(s, user, language)
+        new = s.execute(select(func.count()).select_from(ChatMessage).where(
+            ChatMessage.user == user, ChatMessage.language == language,
+            ChatMessage.id > doc["cursor"],
+            ChatMessage.role.in_(("student", "teacher")))).scalar() or 0
+    if new < every:
+        return False
+    key = f"profile:{user}:{language}"
+    with _inflight_lock:
+        if key in _inflight:
+            return False
+        _inflight.add(key)
+    try:
+        return update_profile(user, language, llm=llm) is not None
     finally:
         with _inflight_lock:
             _inflight.discard(key)

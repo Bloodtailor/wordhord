@@ -185,11 +185,14 @@ def spend_tab():
 
 @router.get("/api/atlas/about")
 def about(lang: str = "ja", user: int = 1):
-    """The student-facts document: one text, LLM-maintained every few
-    turns, user-editable here."""
+    """Both living documents: interests & facts, and the learning profile
+    (the deep, living version of a level review). LLM-maintained every few
+    chat turns, user-editable here."""
     with session_scope() as s:
         f = memories.get_facts(s, user, lang)
-    return {"facts": f["text"], "updated": f["updated"]}
+        p = memories.get_profile(s, user, lang)
+    return {"facts": f["text"], "updated": f["updated"],
+            "profile": p["text"], "profile_updated": p["updated"]}
 
 
 @router.post("/api/atlas/about")
@@ -198,4 +201,13 @@ async def save_about(req: Request):
     with session_scope() as s:
         memories.set_facts_text(s, b.get("user", 1), b.get("lang", "ja"),
                                 b.get("text", ""))
+    return {"ok": True}
+
+
+@router.post("/api/atlas/profile")
+async def save_profile(req: Request):
+    b = await req.json()
+    with session_scope() as s:
+        memories.set_profile_text(s, b.get("user", 1), b.get("lang", "ja"),
+                                  b.get("text", ""))
     return {"ok": True}

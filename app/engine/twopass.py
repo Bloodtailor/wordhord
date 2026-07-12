@@ -98,13 +98,19 @@ def build_converse_messages(s: OrmSession, user: int, language: str,
         formality = ("; you may drift casual ONLY if the student has already "
                      "written to you casually")
     summary_row = (prof.trigger_snapshot or {}).get("last_summary", "") if prof else ""
+    dossier_block = memories.dossier(s, user, language)
+    profile_text = memories.get_profile(s, user, language)["text"]
+    if profile_text:
+        dossier_block += ("\n\nLEARNING PROFILE (calibrate difficulty, "
+                          "targets, and corrections to this):\n"
+                          + profile_text[:1500])
     system = prompts.load(language, "converse",
                           TEACHER_NAME=settings.get("teacher_name", "先生"),
                           REGISTER=register,
                           BRIDGE_EXCEPTION=bridge_exc, BRIDGE_NOTE=bridge_note,
                           FORMALITY_NOTE=formality,
                           DIRECTOR=director_payload(s, user, language),
-                          DOSSIER=memories.dossier(s, user, language),
+                          DOSSIER=dossier_block,
                           SESSION_SUMMARY=(f"LAST SESSION: {summary_row}"
                                            if summary_row else ""))
     history = s.execute(select(ChatMessage).where(
@@ -401,3 +407,4 @@ def close_session(user: int, language: str, chat: str = "main",
             snap["last_summary"] = transcript[-1200:]
             prof.trigger_snapshot = snap
     memories.maybe_update_facts(user, language, every=4)
+    memories.maybe_update_profile(user, language, every=4)

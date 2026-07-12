@@ -121,34 +121,47 @@
     panel.append(h('a', '', 'change caps in Settings')).href = '/settings';
   }
 
-  async function about() {
-    const d = await WS.api(`/api/atlas/about?lang=${LANG}`);
-    panel.innerHTML = '';
-    panel.append(h('h3', '', 'Your interests & facts'));
-    panel.append(h('div', 'small dim',
-      'One living document. The teacher updates it every few turns from your ' +
-      'conversations; stories and dialogues are generated from it. Edit it ' +
-      'freely — your edits are respected.'));
+  function docSection(title, blurb, value, saveUrl, updated, emptyNote) {
+    panel.append(h('h3', '', title));
+    panel.append(h('div', 'small dim', blurb));
     const ta = h('textarea', '', '');
-    ta.value = d.facts || '';
-    ta.style.cssText = 'width:100%;min-height:280px;margin-top:10px;' +
+    ta.value = value || '';
+    ta.style.cssText = 'width:100%;min-height:240px;margin-top:10px;' +
       'background:var(--bg);color:var(--ink);border:1px solid var(--border);' +
       'border-radius:8px;padding:10px;font-size:14px;line-height:1.6';
     panel.append(ta);
     const row = h('div', 'ws-acts');
     const save = h('button', 'btn small primary', 'save');
     save.onclick = async () => {
-      await WS.api('/api/atlas/about', {lang: LANG, text: ta.value});
+      await WS.api(saveUrl, {lang: LANG, text: ta.value});
       save.textContent = 'saved ✓';
       setTimeout(() => save.textContent = 'save', 1500);
     };
     row.append(save);
-    if (d.updated)
+    if (updated)
       row.append(h('span', 'dim small',
-        'last teacher update: ' + d.updated.slice(0, 16).replace('T', ' ')));
+        'last teacher update: ' + updated.slice(0, 16).replace('T', ' ')));
     panel.append(row);
-    if (!d.facts)
-      panel.append(h('div', 'dim', 'Your teacher is still getting to know you — it fills as you talk.'));
+    if (!value) panel.append(h('div', 'dim', emptyNote));
+  }
+
+  async function about() {
+    const d = await WS.api(`/api/atlas/about?lang=${LANG}`);
+    panel.innerHTML = '';
+    docSection('Your interests & facts',
+      'One living document. The teacher updates it every few turns from your ' +
+      'conversations; stories and dialogues are generated from it. Edit it ' +
+      'freely — your edits are respected.',
+      d.facts, '/api/atlas/about', d.updated,
+      'Your teacher is still getting to know you — it fills as you talk.');
+    panel.append(h('hr'));
+    docSection('Your learning profile',
+      'The living, in-depth version of “review my level”: what you\'re ' +
+      'working on, what trips you up, how your reading and writing are ' +
+      'developing — built from your chats, corrections, translations you ' +
+      'needed, questions you asked, and words you looked up.',
+      d.profile, '/api/atlas/profile', d.profile_updated,
+      'It fills as you chat — corrections, lookups, and questions all feed it.');
   }
 
   const TABS = {words: () => words(), truth, spend: spendTab, about};
