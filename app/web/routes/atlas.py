@@ -191,8 +191,10 @@ def about(lang: str = "ja", user: int = 1):
     with session_scope() as s:
         f = memories.get_facts(s, user, lang)
         p = memories.get_profile(s, user, lang)
+        g = memories.get_grades(s, user, lang)
     return {"facts": f["text"], "updated": f["updated"],
-            "profile": p["text"], "profile_updated": p["updated"]}
+            "profile": p["text"], "profile_updated": p["updated"],
+            "grades": g["grades"], "graded_at": g["graded_at"]}
 
 
 @router.post("/api/atlas/about")

@@ -44,12 +44,16 @@ def home(request: Request, user: int = 1, lang: str = ""):
             return RedirectResponse("/onboarding")
         pend = [{"id": c.id, "kind": c.kind, "payload": c.payload}
                 for c in celebrations.pending(s, user, lang)]
+        # both views render on one dashboard (Basics/Hoard toggle) — the
+        # default follows wing_stage; graduation flips it, never walls it
         ctx = {"celebrations": pend, "state": prof.wing_stage or "graduated",
-               "graduated": prof.wing_stage == "graduated"}
-        if prof.wing_stage == "wing":
-            ctx.update(_wing_ctx(s, user, lang, prof))
-        else:
-            ctx.update(_hoard_ctx(s, user, lang, prof))
+               "graduated": prof.wing_stage == "graduated",
+               "default_view": "basics" if prof.wing_stage == "wing"
+               else "main"}
+        ctx.update(_wing_ctx(s, user, lang, prof))
+        ctx.update(_hoard_ctx(s, user, lang, prof))
+        from app.services import hoard_portrait
+        hoard_portrait.maybe_refresh(user, lang)   # fire-and-forget repaint
         return render.page(request, s, "home.html", active="home",
                            user=user, language=lang, **ctx)
 
@@ -143,10 +147,61 @@ def _wing_greeting(coverage, fam) -> str:
     return "Welcome. Everything starts small."
 
 
+GRADE_TEST_ROOMS = {"reading": "the Reader",
+                    "writing": "drills and the Journal",
+                    "listening": "Listening and the Eavesdropper",
+                    "speaking": "the Shadowing Dojo"}
+
+
+def _grade_badges(s, user, lang) -> dict:
+    """読/書/聴/話 badges from the learning-profile pass's grades — level +
+    an honest hover: where the grade comes from and where to test it."""
+    from app.services import memories
+    stored = memories.get_grades(s, user, lang)["grades"]
+    out = {}
+    for skill, room in GRADE_TEST_ROOMS.items():
+        g = stored.get(skill) or {}
+        if g.get("level"):
+            tip = (g.get("note") or "graded from your recent activity") + \
+                f" — test it further in {room}"
+            out[skill] = {"level": g["level"], "tip": tip}
+        else:
+            tip = "still calibrating — keep chatting" + \
+                ("; speaking is measured in the Shadowing Dojo"
+                 if skill == "speaking" else f"; {room} feeds this grade")
+            out[skill] = {"level": "…", "tip": tip}
+    return out
+
+
+def _heatmap(s, user, lang) -> dict:
+    """Trailing five weeks of activity, from the evidence log (every real
+    action posts evidence — the honest 'was I here' record)."""
+    today = dt.date.today()
+    # the Monday four weeks before this week's Monday: 5 aligned rows
+    start = today - dt.timedelta(days=today.weekday() + 28)
+    rows = dict(s.execute(select(func.date(Evidence.ts), func.count()).where(
+        Evidence.user == user, Evidence.language == lang,
+        Evidence.ts >= start).group_by(func.date(Evidence.ts))).all())
+
+    def lvl(n):
+        return 0 if n == 0 else 1 if n < 10 else 2 if n < 50 else 3
+    weeks = []
+    for w in range(5):
+        week = []
+        for dow in range(7):
+            d = start + dt.timedelta(days=w * 7 + dow)
+            n = int(rows.get(d.isoformat(), 0))
+            week.append({"d": d.isoformat(), "n": n, "lvl": lvl(n),
+                         "future": d > today})
+        weeks.append(week)
+    return {"weeks": weeks}
+
+
 def _hoard_ctx(s, user, lang, prof) -> dict:
+    from app.services import hoard_portrait
+    from app.services import words as words_svc
     mastered = estimator.mastered_count(s, user, lang)
     fam = estimator.familiar_plus_count(s, user, lang)
-    cefr = estimator.cefr_estimate(s, user, lang)
     week_ago = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7)
     weekly = s.execute(select(func.count(func.distinct(Evidence.item_id))).where(
         Evidence.user == user, Evidence.language == lang,
@@ -180,8 +235,18 @@ def _hoard_ctx(s, user, lang, prof) -> dict:
                      "open": state.get(feature, False),
                      "to_go": max(0, need - fam)})
     tree.sort(key=lambda t: (not t["open"], t["to_go"]))
+    # Atlas leads the tree — always open, never counted (nav lives on Home now)
+    tree.insert(0, {"feature": "atlas", "label": "🗺 Atlas", "href": "/atlas",
+                    "open": True, "to_go": 0})
+    portrait = hoard_portrait.get_cached(s, user, lang) or {}
     return {"mastered": mastered, "familiar_plus": fam, "weekly": weekly,
-            "cefr": cefr, "due_cards": due_cards, "bb_count": bb_count,
+            "grades": _grade_badges(s, user, lang),
+            "heatmap": _heatmap(s, user, lang),
+            "black_book": words_svc.black_book_entries(
+                s, user, lang, include_struck=False)[:10],
+            "portrait": portrait.get("text"),
+            "portrait_tags": (portrait.get("tags") or [])[:5],
+            "due_cards": due_cards, "bb_count": bb_count,
             "absent": absent, "tree": tree,
             "spend": spend.summary()}
 

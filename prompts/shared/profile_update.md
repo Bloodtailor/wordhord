@@ -21,4 +21,9 @@ Rewrite the profile completely, as the updated version of itself:
 - Plain English; specific beats general; no praise-padding. Under 3000 characters.
 - Language ability ONLY — life facts and interests live in a separate document.
 
-Reply ONLY JSON: {"document": "<the full updated profile>"}
+ALSO GRADE the four skills on the CEFR scale (A0, A1, A2, B1, B2, C1, C2), each with a one-line note that cites its evidence:
+- Be conservative: a grade claims ability, so when a skill has too little evidence to judge, its level is null (with a note saying what evidence is missing).
+- reading ← translation reliance, lookup patterns, what they handle unaided. writing ← the ✎ corrections and their own composed sentences. listening ← translation requests on heard content and any listening signals. speaking ← ONLY the SHADOWING DOJO line in the side signals; with no dojo attempts, speaking is null — never infer speech from writing.
+
+Reply ONLY JSON: {"document": "<the full updated profile>",
+"grades": {"reading": {"level": "A2"|null, "note": "<one line citing evidence>"}, "writing": {...}, "listening": {...}, "speaking": {...}}}

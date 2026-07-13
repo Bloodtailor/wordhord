@@ -362,6 +362,19 @@ rt.ws-furi-hidden { visibility: hidden; }
 .weather-table td.future { color: var(--ink-dim); opacity: .4; }
 
 .hidden-legend { flex-wrap: wrap; justify-content: center; margin-top: 4px; }
+
+.heatmap { display: grid; grid-template-columns: repeat(7, 16px); gap: 3px; }
+.heatcell { width: 16px; height: 16px; border-radius: 3px;
+  background: var(--panel2); border: 1px solid var(--border-soft); }
+.heatcell.heat1 { background: color-mix(in srgb, var(--accent2) 30%, var(--panel2)); }
+.heatcell.heat2 { background: color-mix(in srgb, var(--accent2) 60%, var(--panel2)); }
+.heatcell.heat3 { background: var(--accent2); }
+.heatcell.future { opacity: .25; border-style: dashed; }
+
+.hoard-guide details { margin: 8px 0; }
+.hoard-guide summary { cursor: pointer; }
+.hoard-guide p { margin: 6px 0; font-size: 14.5px; line-height: 1.55; }
+
 .lookup-hint { text-align: center; font-size: 12.5px; color: var(--ink-faint);
   margin-top: 10px; }
 body.lookup-mode .game-tile, body.lookup-mode [data-lex] { cursor: help;

@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session as OrmSession
 
 from app.core import config
 from app.core.models import Profile
-from app.services import unlocks
 
 templates = Jinja2Templates(directory=str(
     config.REPO_ROOT / "app" / "web" / "templates"))
@@ -22,6 +21,7 @@ STATIC_VERSION = str(int(max(
 templates.env.globals["static_v"] = STATIC_VERSION
 
 FEATURE_LABELS = {
+    "atlas": ("🗺 Atlas", "/atlas"),
     "flashcards": ("🗂 Flashcards", "/flashcards"),
     "black_book": ("📓 Black Book", "/black-book"),
     "cloze": ("✏️ Cloze", "/drills/cloze"),
@@ -51,25 +51,20 @@ def get_profile(s: OrmSession, user: int = 1, language: str = "ja") -> Profile |
 
 
 def build_nav(s: OrmSession, user: int, language: str, active: str = "") -> list[dict]:
+    """Deliberately minimal (Aaron, 2026-07-13): every activity is reached
+    THROUGH the Home dashboard so status is always seen on the way in. The
+    one activity that lives in the sidebar is Chat — it's the main thing.
+    Wing students get Basics Chat under the same label."""
     prof = get_profile(s, user, language)
-    nav: list[dict] = [{"label": "🏠 Home", "href": "/", "active": active == "home"}]
-    if prof and prof.wing_stage in ("wing", "graduated"):
-        nav.append({"section": "The Basics"})
-        nav.append({"label": "🌱 Script Garden", "href": "/garden", "active": active == "garden"})
-        nav.append({"label": "💬 Basics Chat", "href": "/basics-chat", "active": active == "basics_chat"})
-        nav.append({"label": "🎪 Games", "href": "/games", "active": active == "games"})
-    nav.append({"section": "Rooms"})
-    if not prof or prof.wing_stage != "wing":
-        nav.append({"label": "💬 Chat", "href": "/chat", "active": active == "chat"})
-    nav.append({"label": "🗺 Atlas", "href": "/atlas", "active": active == "atlas"})
-    state = unlocks.unlocked(s, user, language)
-    for feature, (label, href) in FEATURE_LABELS.items():
-        if state.get(feature):
-            nav.append({"label": label, "href": href,
-                        "active": active == feature})
-    nav.append({"section": "·"})
-    nav.append({"label": "⚙️ Settings", "href": "/settings", "active": active == "settings"})
-    return nav
+    in_wing = bool(prof and prof.wing_stage == "wing")
+    return [
+        {"label": "🏠 Home", "href": "/", "active": active == "home"},
+        {"label": "💬 Chat",
+         "href": "/basics-chat" if in_wing else "/chat",
+         "active": active in ("chat", "basics_chat")},
+        {"label": "⚙️ Settings", "href": "/settings",
+         "active": active == "settings"},
+    ]
 
 
 def page(req: Request, s: OrmSession, template: str, active: str = "",

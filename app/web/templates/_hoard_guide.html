@@ -1,0 +1,27 @@
+{# How the hoard works — plain-language guide to the status ladder, the
+   learn list, the Black Book, and the Truth tab. Shared by Home (Main
+   view) and the Atlas guide tab. Gates here must match estimator.py. #}
+<div class="hoard-guide">
+  <details>
+    <summary><b>Where a word stands</b> — encountered · learning · queued · familiar · mastered</summary>
+    <p><b>Encountered</b> — you've met it once or twice in passing. Nothing is expected of it yet.</p>
+    <p><b>Learning</b> — a few real observations exist; the jury is still out.</p>
+    <p><b>Queued</b> — you tapped "learn this". The word is claimed, and a flashcard is on its way.</p>
+    <p><b>Familiar</b> — from at least 3 real observations, the app is at least 70% sure you know it. Familiar words are what open new rooms.</p>
+    <p><b>Mastered</b> — familiar, <em>plus</em> positive proof on 3 different days (just seeing a word on a page doesn't count as a day — you have to have shown you understood or used it), <em>plus</em> you produced it at least once: typed it, said it, or answered with it.</p>
+    <p>One more rule: while a word sits unstruck in your Black Book, its ceiling is <b>familiar</b> — a word that keeps slipping and a mastered word can't be the same word. Strike it out and the ceiling lifts.</p>
+    <p class="dim small">The map can also mark itself down: the "you overestimate me" button in the Atlas posts contrary evidence, and every judgment can be rebuilt from the raw evidence log at any time.</p>
+  </details>
+  <details>
+    <summary><b>The learn list</b> — what the app reaches for first</summary>
+    <p>When drills, stories, and sets are generated, your deliberately-claimed words come first, in this order: <b>Black Book words</b> (weight 3), then words with an <b>active flashcard</b> (weight 2), then <b>queued</b> words (weight 1). Everything else fills in around them at your level.</p>
+  </details>
+  <details>
+    <summary><b>The Black Book</b> — the words that keep slipping</summary>
+    <p>Yours to manage — the app only suggests candidates (a word that failed you 3+ times across 3+ days). Adding a word puts it at the front of every generator's mind. Striking it out means <em>conquered</em>: struck through and kept forever, and the word can climb to mastered again.</p>
+  </details>
+  <details>
+    <summary><b>The Truth tab</b> — does the map tell the truth?</summary>
+    <p>For each difficulty band of words, the Atlas compares what the app <em>predicted</em> you'd know against how you <em>actually</em> did in recent activity. When the two roughly agree, the map is honest. When a band is far off, the app's model of you is wrong there — that's the app's problem to fix, it gets shown rather than hidden, and it is never a judgment of you.</p>
+  </details>
+</div>

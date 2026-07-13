@@ -229,6 +229,41 @@ def set_profile_text(s: OrmSession, user: int, language: str, text: str,
     set_state(s, _pkey(user, language), doc)
 
 
+GRADE_SKILLS = ("reading", "writing", "listening", "speaking")
+
+
+def set_profile_grades(s: OrmSession, user: int, language: str, grades: dict):
+    doc = get_state(s, _pkey(user, language)) or {}
+    doc["grades"] = grades
+    doc["graded_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    set_state(s, _pkey(user, language), doc)
+
+
+def get_grades(s: OrmSession, user: int, language: str) -> dict:
+    doc = get_state(s, _pkey(user, language)) or {}
+    return {"grades": doc.get("grades") or {},
+            "graded_at": doc.get("graded_at", "")}
+
+
+def _valid_grades(raw) -> dict:
+    """Keep only well-formed skill grades; a malformed grades field must
+    never sink the document write."""
+    from app.core import estimator
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for skill in GRADE_SKILLS:
+        g = raw.get(skill)
+        if not isinstance(g, dict):
+            continue
+        level = g.get("level")
+        if level is not None and level not in estimator.CEFR_ORDER:
+            continue
+        out[skill] = {"level": level,
+                      "note": str(g.get("note") or "").strip()[:160]}
+    return out
+
+
 def _profile_evidence(s: OrmSession, user: int,
                       language: str) -> tuple[list[str], str, int]:
     """(chronological chat lines with ✎/translation markers, the side-signal
@@ -276,6 +311,19 @@ def _profile_evidence(s: OrmSession, user: int,
     sig.append("KNOWLEDGE COUNTS: " + ", ".join(
         f"{k}={v}" for k, v in sorted(counts.items()))
         + f"; deliberate learn-list size={len(frontier.learn_list(s, user, language))}")
+    # the ONLY speaking evidence in the app — the grades pass may not grade
+    # speaking from anything else
+    from app.core.models import PronArchive
+    metas = s.execute(select(PronArchive.meta).where(
+        PronArchive.user == user, PronArchive.language == language,
+        PronArchive.kind == "dojo")
+        .order_by(PronArchive.id.desc()).limit(50)).scalars().all()
+    hits = [m.get("hit_rate") for m in metas
+            if isinstance(m, dict) and m.get("hit_rate") is not None]
+    sig.append(f"SHADOWING DOJO: {len(hits)} recent attempts, mean hit rate "
+               f"{round(100 * sum(hits) / len(hits))}%" if hits else
+               "SHADOWING DOJO: no attempts yet — there is NO speaking "
+               "evidence; the speaking grade must be null")
     return lines, "\n".join(sig), latest
 
 
@@ -303,14 +351,17 @@ def update_profile(user: int, language: str, llm=None) -> str | None:
     try:
         from app.engine import envelope as eng_envelope
         raw = (llm or _default)([{"role": "user", "content": prompt}])
-        text = str(eng_envelope.parse_llm_json(raw)
-                   .get("document") or "").strip()
+        parsed = eng_envelope.parse_llm_json(raw)
+        text = str(parsed.get("document") or "").strip()
     except Exception:
         return None
     if not text:
         return None
+    grades = _valid_grades(parsed.get("grades"))
     with session_scope() as s:
         set_profile_text(s, user, language, text, cursor=latest)
+        if grades:
+            set_profile_grades(s, user, language, grades)
     return text
 
 

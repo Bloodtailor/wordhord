@@ -8,8 +8,16 @@
 </div>
 {% endif %}
 
+{# ONE dashboard, two views — every activity is reached through here. The
+   default follows wing_stage; the toggle keeps both worlds reachable. #}
+<div class="ws-acts view-toggle" style="margin-bottom:12px">
+  <button class="btn small{% if default_view == 'basics' %} primary{% endif %}" data-view="basics">🌱 the Basics</button>
+  <button class="btn small{% if default_view == 'main' %} primary{% endif %}" data-view="main">⛰️ the Hoard</button>
+</div>
+
+{# ---------------- BASICS VIEW: the playroom (always fully open) -------- #}
+<div id="view-basics" {% if default_view != 'basics' %}hidden{% endif %}>
 {% if not graduated %}
-{# ---------------- WING STATE: the playroom ---------------- #}
 <div class="page-head">
   <h2>{{ greeting }}</h2>
   <div class="dim">You're in <b>the Basics</b> — Wordhord's starting wing.
@@ -23,6 +31,13 @@
   <span class="step {{ 'now' if garden_pct >= 30 else '' }}"><span class="n">3</span> talk with your teacher</span>
   <span class="step {{ 'now' if grad_ready else '' }}"><span class="n">4</span> graduate to real conversation</span>
 </div>
+{% else %}
+<div class="page-head">
+  <h2>The Basics — always yours</h2>
+  <div class="dim">The playroom stays open after graduation: sounds, games,
+    and the gentlest chat in the house.</div>
+</div>
+{% endif %}
 
 <div class="card" style="border-color:var(--accent)">
   <div class="small dim" style="text-transform:uppercase;letter-spacing:.08em">✦ suggested right now</div>
@@ -36,6 +51,7 @@
   </div>
 </div>
 
+{% if not graduated %}
 <div class="card">
   <h3>On the way to conversation</h3>
   <p class="small dim" style="margin-top:-6px">Fill all four and your teacher
@@ -58,6 +74,7 @@
   </div>
   {% endif %}
 </div>
+{% endif %}
 
 <h3 style="margin:20px 0 10px">Your rooms</h3>
 <div class="grid">
@@ -75,15 +92,15 @@
     <div class="small dim">{{ g.blurb }}</div></div>
   {% endfor %}
 </div>
+</div>
 
-{% else %}
-{# ---------------- GRADUATED STATE: the shrine ---------------- #}
+{# ---------------- MAIN VIEW: the hoard shrine + unlock tree ------------ #}
+<div id="view-main" {% if default_view != 'main' %}hidden{% endif %}>
 <div class="card" style="text-align:center">
   <div style="font-size:40px">⛰️</div>
   {% if mastered > 0 %}
   <h2 style="margin:6px 0">Your hoard: {{ mastered }} words</h2>
-  {% if weekly > 0 %}<div class="dim">{{ weekly }} words grew this week.</div>{% endif %}
-  <div class="dim">Your hoard reads at about {{ cefr.skills.reading }}{% if cefr.calibrating %} — calibrating…{% endif %}</div>
+  {% if weekly > 0 %}<div class="dim">{{ weekly }} words grew this week{% if portrait_tags %} — lately: {{ portrait_tags | join(' · ') }}{% endif %}.</div>{% endif %}
   {% elif familiar_plus > 0 %}
   <h2 style="margin:6px 0">Your hoard starts here — {{ familiar_plus }} words already on their way.</h2>
   {% else %}
@@ -91,17 +108,19 @@
   <div class="dim">Every word you meet in conversation can join it.</div>
   {% endif %}
   {% if absent %}<div class="dim">Welcome back — your hoard kept every word.</div>{% endif %}
+  {% if portrait %}
+  <p style="max-width:560px;margin:10px auto 4px">{{ portrait }}</p>
+  {% elif familiar_plus > 0 %}
+  <p class="dim small" style="margin:10px auto 4px">Your hoard's portrait is being painted — it'll be waiting next time you're here.</p>
+  {% endif %}
   <div class="badges" style="justify-content:center;margin:10px 0">
-    <span class="badge">読 {{ cefr.skills.reading }}</span>
-    <span class="badge">書 {{ cefr.skills.writing }}</span>
-    <span class="badge">聴 {{ cefr.skills.listening }}</span>
-    <span class="badge">話 {{ cefr.skills.speaking }}</span>
-    {% if cefr.calibrating %}<span class="badge dim">calibrating…</span>{% endif %}
+    {% for skill, kanji in [('reading', '読'), ('writing', '書'), ('listening', '聴'), ('speaking', '話')] %}
+    <span class="badge" title="{{ grades[skill].tip }}">{{ kanji }} {{ grades[skill].level }}</span>
+    {% endfor %}
   </div>
   <button class="btn primary big" onclick="location.href='/chat'">💬 続けましょう — continue the conversation</button>
   <div class="small dim" style="margin-top:10px">
-    {% if due_cards %}<a href="/flashcards">{{ due_cards }} cards ready</a> · {% endif %}
-    {% if bb_count %}<a href="/black-book">The Black Book holds {{ bb_count }} — ready when you are</a>{% endif %}
+    {% if due_cards %}<a href="/flashcards">{{ due_cards }} cards ready</a>{% endif %}
   </div>
 </div>
 
@@ -118,16 +137,55 @@
   </div>
 </div>
 
-<div class="small dim" style="text-align:center">
-  <a href="/atlas">Atlas</a> · <a href="#" id="to-basics">the Basics</a> · <a href="/settings">Settings</a>
-  · spend this month: ${{ '%.2f' % spend.total_usd }}
+<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:stretch">
+  <div class="card" style="flex:1;min-width:250px">
+    <h3 class="dim">Five weeks with 日本語</h3>
+    <div class="heatmap">
+      {% for week in heatmap.weeks %}{% for day in week %}
+      <span class="heatcell heat{{ day.lvl }}{% if day.future %} future{% endif %}"
+            {% if not day.future %}title="{{ day.d }} — {{ day.n }} moments"{% endif %}></span>
+      {% endfor %}{% endfor %}
+    </div>
+    <div class="small dim" style="margin-top:6px">each square is a day; deeper means more time in the language</div>
+  </div>
+  <div class="card" style="flex:1;min-width:250px">
+    <h3 class="dim">📓 The Black Book</h3>
+    {% if black_book %}
+    {% for b in black_book %}
+    <div style="margin:5px 0"><b>{{ b.lemma }}</b><span class="dim small">（{{ b.reading }}）{{ b.gloss }}</span>
+      {% if b.note %}<div class="dim small">{{ b.note }}</div>{% endif %}</div>
+    {% endfor %}
+    <div class="small dim" style="margin-top:6px"><a href="/black-book">{% if bb_count > black_book|length %}+{{ bb_count - black_book|length }} more — {% endif %}open the book</a></div>
+    {% else %}
+    <div class="dim small">Empty — the book holds the words that keep slipping, when you choose to write them in. <a href="/black-book">open the book</a></div>
+    {% endif %}
+  </div>
 </div>
-{% endif %}
+
+<details class="card">
+  <summary><b>how the hoard works</b> — the statuses, the learn list, the Black Book, the Truth tab</summary>
+  {% include "_hoard_guide.html" %}
+</details>
+
+<div class="small dim" style="text-align:center">
+  <a href="/settings">Settings</a> · spend this month: ${{ '%.2f' % spend.total_usd }}
+</div>
+</div>
 
 {% endblock %}
 {% block scripts %}
 <script>
 (() => {
+  // Basics/Hoard toggle — per-load, the default follows wing_stage
+  document.querySelectorAll('.view-toggle [data-view]').forEach(b => {
+    b.onclick = () => {
+      document.getElementById('view-basics').hidden = b.dataset.view !== 'basics';
+      document.getElementById('view-main').hidden = b.dataset.view !== 'main';
+      document.querySelectorAll('.view-toggle [data-view]').forEach(x =>
+        x.classList.toggle('primary', x === b));
+    };
+  });
+
   const cel = {{ celebrations | tojson }};
   const box = document.getElementById('celebrate-box');
   const wrap = document.getElementById('celebrate');
@@ -204,10 +262,6 @@
     await fetch('/api/home/graduate', {method:'POST',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify({self_serve: true})});
     location.reload();
-  };
-  const toBasics = document.getElementById('to-basics');
-  if (toBasics) toBasics.onclick = async (e) => {
-    e.preventDefault(); location.href = '/games';
   };
 
   // first visit: one gentle orientation card (never again after dismissal)
