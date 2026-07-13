@@ -13,7 +13,7 @@ app/main.py             FastAPI app factory + pywebview window (text_select=True
 ├── app/core/           the spine — no imports from services/ or web/
 │   ├── config.py       EVERY tunable knob: caps, thresholds, models, paths.
 │   │                   write_env_key() persists settings to .env.
-│   ├── models.py       schema (config.SCHEMA_VERSION = 6). One DB: data/compendium.db
+│   ├── models.py       schema (versioned by config.SCHEMA_VERSION). One DB: data/compendium.db
 │   ├── db.py           engine, session_scope, migrations, staged backup restore,
 │   │                   get_state/set_state (the app_state key-value table)
 │   ├── estimator.py    Beta-belief knowledge model. get_or_create_ks keys on
