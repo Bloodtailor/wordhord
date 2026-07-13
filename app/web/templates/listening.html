@@ -5,13 +5,17 @@
 <div class="card" id="episodes"></div>
 <div class="card" id="player" hidden>
   <h3 id="ep-title"></h3>
-  <div class="ws-acts">
-    <button class="btn" id="ep-play">▶</button>
+  <div id="ep-desc" class="dim small"></div>
+  <div class="ws-acts" style="margin-top:10px">
+    <button class="btn primary" id="ep-play">▶ listen</button>
     <span class="dim small">speed:</span>
     <button class="btn small" data-speed="0.8">0.8</button>
     <button class="btn small primary" data-speed="1.0">1.0</button>
     <button class="btn small" data-speed="1.2">1.2</button>
+    <label class="small dim"><input type="checkbox" id="ep-subs"> subtitles</label>
   </div>
+  <div id="ep-speaker" class="dim small" style="margin-top:10px"></div>
+  <div id="ep-subtitle" class="ws-text" hidden></div>
   <div id="ep-after" hidden style="margin-top:14px"></div>
 </div>
 {% endblock %}
@@ -21,36 +25,61 @@
   const LANG = '{{ lang }}';
   const h = (t, c, x) => { const e = document.createElement(t);
     if (c) e.className = c; if (x != null) e.textContent = x; return e; };
-  let audio = null, speed = 1.0, current = null;
+  let audio = null, speed = 1.0, current = null, playing = false, subsOn = false;
 
   async function list() {
+    document.getElementById('player').hidden = true;
     const d = await WS.api(`/api/listening/queue?lang=${LANG}`);
     const box = document.getElementById('episodes');
     box.innerHTML = '';
     box.append(h('h3', '', 'episodes'));
+    const gen = h('button', 'btn primary', '🎙 generate a new lesson (~1 min)');
+    gen.onclick = async () => {
+      gen.disabled = true; gen.textContent = 'writing a new episode…';
+      const r = await WS.api('/api/listening/generate', {lang: LANG});
+      gen.disabled = false; gen.textContent = '🎙 generate a new lesson (~1 min)';
+      if (r && r.error) { gen.textContent = r.error; return; }
+      list();
+    };
+    box.append(gen);
+    const grid = h('div', 'grid');
+    grid.style.marginTop = '12px';
     (d.episodes || []).forEach(ep => {
-      const b = h('button', 'btn small', `${ep.kind === 'eavesdrop' ? '🎭' : '📖'} ${ep.title}`);
-      b.style.margin = '4px';
-      b.onclick = () => open(ep);
-      box.append(b);
+      const tile = h('div', 'tile');
+      tile.append(h('div', '', ep.title));
+      if (ep.description) tile.append(h('div', 'small dim', ep.description));
+      const meta = h('div', 'small dim');
+      meta.style.marginTop = '4px';
+      meta.textContent = `${ep.topic ? ep.topic + ' · ' : ''}${ep.created}`;
+      tile.append(meta);
+      tile.onclick = () => open(ep.content_id);
+      grid.append(tile);
     });
+    box.append(grid);
     if (!(d.episodes || []).length)
-      box.append(h('div', 'dim small', 'nothing to hear yet — stories become episodes'));
+      box.append(h('div', 'dim small', 'nothing yet — generate your first lesson above'));
   }
 
-  function open(ep) {
-    current = ep;
+  async function open(contentId) {
+    current = await WS.api(`/api/listening/episode/${contentId}?lang=${LANG}`);
+    if (!current || current.error) return;
     document.getElementById('player').hidden = false;
-    document.getElementById('ep-title').textContent = ep.title;
+    document.getElementById('ep-title').textContent = current.title;
+    document.getElementById('ep-desc').textContent = current.description || '';
+    document.getElementById('ep-speaker').textContent = '';
+    const sub = document.getElementById('ep-subtitle');
+    sub.hidden = !subsOn;
+    sub.innerHTML = '';
     document.getElementById('ep-after').hidden = true;
-    document.getElementById('ep-play').onclick = () => {
-      if (audio) audio.pause();
-      audio = new Audio(`/api/words/audio?text=${encodeURIComponent(ep.text.slice(0, 480))}&lang=${LANG}`);
-      audio.playbackRate = speed;
-      audio.play();
-      audio.onended = finished;
-    };
+    document.getElementById('ep-after').innerHTML = '';
+    document.getElementById('ep-play').onclick = playAll;
   }
+
+  document.getElementById('ep-subs').onchange = (e) => {
+    subsOn = e.target.checked;
+    document.getElementById('ep-subtitle').hidden = !subsOn;
+  };
+
   document.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => {
     speed = parseFloat(b.dataset.speed);
     document.querySelectorAll('[data-speed]').forEach(x => x.classList.remove('primary'));
@@ -58,37 +87,81 @@
     if (audio) audio.playbackRate = speed;
   });
 
-  async function finished() {
+  async function playAll() {
+    if (playing || !current) return;
+    playing = true;
+    const speakerEl = document.getElementById('ep-speaker');
+    const sub = document.getElementById('ep-subtitle');
+    for (const t of current.turns) {
+      speakerEl.textContent = `speaker ${t.speaker}`;
+      if (subsOn) await WS.renderAnnotated(sub, t.text,
+        {lang: LANG, activity: 'listening', contextRef: `content:${current.content_id}`});
+      const a = new Audio(`/api/words/audio?text=${encodeURIComponent(t.text)}&lang=${LANG}` +
+        (t.voice ? `&voice=${encodeURIComponent(t.voice)}` : ''));
+      a.playbackRate = speed;
+      audio = a;
+      a.play().catch(() => {});
+      await new Promise(r => { a.onended = r; a.onerror = r; });
+    }
+    speakerEl.textContent = '';
+    playing = false;
+    afterListening();
+  }
+
+  async function afterListening() {
     const after = document.getElementById('ep-after');
     after.hidden = false;
     after.innerHTML = '';
-    after.append(h('div', 'dim small', 'one question? (optional — skipping is fine)'));
-    const ask = h('button', 'btn small', 'sure');
-    const skip = h('button', 'btn small', 'skip');
-    skip.onclick = () => { WS.api('/api/listening/finished',
-      {content_id: current.content_id, understood: null, lang: LANG});
-      after.innerHTML = 'kept. next one when you like.'; };
-    ask.onclick = async () => {
-      const q = await WS.api(`/api/listening/question/${current.content_id}?lang=${LANG}`);
-      after.innerHTML = '';
-      if (q.error) { skip.onclick(); return; }
-      { const qq = h('div', '', q.q); qq.style.fontSize = '19px'; after.append(qq); }
+    after.append(h('div', 'dim small', 'loading questions…'));
+    const d = await WS.api(`/api/listening/questions/${current.content_id}?lang=${LANG}`);
+    after.innerHTML = '';
+    if (!d || d.error || !(d.questions || []).length) {
+      after.append(h('div', 'dim small', 'no questions this time — kept anyway.'));
+      const done = h('button', 'btn primary', 'finish');
+      done.style.marginTop = '10px';
+      done.onclick = () => finish(0, 0);
+      after.append(done);
+      return;
+    }
+    let answered = 0, correct = 0;
+    const finishBtn = h('button', 'btn primary', 'finish');
+    finishBtn.hidden = true;
+    finishBtn.style.marginTop = '10px';
+    finishBtn.onclick = () => finish(correct, d.questions.length);
+
+    d.questions.forEach((q, qi) => {
+      const block = h('div', '');
+      block.style.margin = '12px 0';
+      const qq = h('div', '', `${qi + 1}. ${q.q}`);
+      qq.style.fontSize = '17px';
+      block.append(qq);
+      const opts = h('div', 'ws-acts');
+      let locked = false;
       (q.options || []).forEach((opt, idx) => {
         const b = h('button', 'btn small', opt);
-        b.style.margin = '4px';
         b.onclick = () => {
+          if (locked) return;
+          locked = true;
           const ok = idx === q.answer;
+          if (ok) correct += 1;
           b.style.borderColor = ok ? 'var(--accent2)' : 'var(--danger)';
-          WS.api('/api/listening/finished',
-            {content_id: current.content_id, understood: ok, lang: LANG});
+          answered += 1;
+          if (answered === d.questions.length) finishBtn.hidden = false;
         };
-        after.append(b);
+        opts.append(b);
       });
-    };
-    const row = h('div', 'ws-acts');
-    row.append(ask, skip);
-    after.append(row);
+      block.append(opts);
+      after.append(block);
+    });
+    after.append(finishBtn);
   }
+
+  async function finish(correct, total) {
+    await WS.api('/api/listening/finished',
+      {content_id: current.content_id, correct, total, lang: LANG});
+    list();
+  }
+
   list();
 })();
 </script>
