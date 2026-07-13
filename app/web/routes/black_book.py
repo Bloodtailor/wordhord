@@ -11,7 +11,7 @@ from sqlalchemy import distinct, func, select
 
 from app.core import config
 from app.core.db import session_scope
-from app.core.models import BlackBook, Evidence, Lexeme, Sense
+from app.core.models import BlackBook, Evidence, Lexeme
 from app.services import words as words_svc
 from app.web import render
 
@@ -30,23 +30,8 @@ def page(request: Request):
 @router.get("/api/blackbook/list")
 def list_book(user: int = 1, lang: str = "ja"):
     with session_scope() as s:
-        rows = s.execute(select(BlackBook).where(
-            BlackBook.user == user, BlackBook.language == lang)
-            .order_by(BlackBook.struck_ts.isnot(None), BlackBook.id.desc())
-        ).scalars().all()
-        out = []
-        for b in rows:
-            lx = s.get(Lexeme, b.lexeme)
-            if not lx:
-                continue
-            sense = s.execute(select(Sense).where(Sense.lexeme == lx.id)
-                              .order_by(Sense.id)).scalars().first()
-            out.append({"id": b.id, "lexeme_id": lx.id, "lemma": lx.lemma,
-                        "reading": lx.lemma_reading,
-                        "gloss": sense.gloss_native if sense else "",
-                        "note": b.note, "struck": b.struck_ts is not None,
-                        "entered": b.entered.strftime("%Y-%m-%d")})
-        return {"entries": out, "suggestions": _suggestions(s, user, lang)}
+        return {"entries": words_svc.black_book_entries(s, user, lang),
+                "suggestions": _suggestions(s, user, lang)}
 
 
 def _suggestions(s, user: int, lang: str) -> list[dict]:
@@ -101,4 +86,9 @@ async def strike(req: Request):
         row = s.get(BlackBook, b["id"])
         if row and row.struck_ts is None:
             row.struck_ts = dt.datetime.now(dt.timezone.utc)
+            s.flush()
+            # striking lifts the familiar cap — re-derive the word's status
+            from app.core import evidence
+            evidence.refresh_item_status(s, row.user, row.language,
+                                         "lexeme", row.lexeme)
     return {"ok": True}

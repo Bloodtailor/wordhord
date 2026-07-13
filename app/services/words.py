@@ -143,6 +143,31 @@ def learn_this(s: OrmSession, user: int, language: str, lexeme_id: int,
     return True
 
 
+def black_book_entries(s: OrmSession, user: int, language: str,
+                       include_struck: bool = True) -> list[dict]:
+    """The book's entries, struck-last then newest-first — shared by the
+    Black Book room and the Home dashboard (rooms never import rooms)."""
+    q = select(BlackBook).where(
+        BlackBook.user == user, BlackBook.language == language)
+    if not include_struck:
+        q = q.where(BlackBook.struck_ts.is_(None))
+    rows = s.execute(q.order_by(BlackBook.struck_ts.isnot(None),
+                                BlackBook.id.desc())).scalars().all()
+    out = []
+    for b in rows:
+        lx = s.get(Lexeme, b.lexeme)
+        if not lx:
+            continue
+        sense = s.execute(select(Sense).where(Sense.lexeme == lx.id)
+                          .order_by(Sense.id)).scalars().first()
+        out.append({"id": b.id, "lexeme_id": lx.id, "lemma": lx.lemma,
+                    "reading": lx.lemma_reading,
+                    "gloss": sense.gloss_native if sense else "",
+                    "note": b.note, "struck": b.struck_ts is not None,
+                    "entered": b.entered.strftime("%Y-%m-%d")})
+    return out
+
+
 def add_black_book(s: OrmSession, user: int, language: str, lexeme_id: int,
                    note: str = "") -> bool:
     exists = s.execute(select(BlackBook.id).where(
@@ -151,6 +176,10 @@ def add_black_book(s: OrmSession, user: int, language: str, lexeme_id: int,
     if exists:
         return False
     s.add(BlackBook(user=user, language=language, lexeme=lexeme_id, note=note))
+    s.flush()
+    # book membership caps status at familiar — re-derive now, not on the
+    # next evidence event
+    evidence.refresh_item_status(s, user, language, "lexeme", lexeme_id)
     return True
 
 

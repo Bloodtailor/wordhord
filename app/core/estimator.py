@@ -12,10 +12,13 @@ from sqlalchemy import distinct, func, select
 from sqlalchemy.orm import Session as OrmSession
 
 from app.core import config
-from app.core.models import Evidence, KnowledgeState, Profile, Queue
+from app.core.models import BlackBook, Evidence, KnowledgeState, Profile, Queue
 
 OVERALL = "overall"
 POSITIVE_SIGNALS = {s for s, (a, b) in config.SIGNAL_WEIGHTS.items() if a > 0}
+# The mastery days-gate demands PROOF, not sightings: passive exposure
+# (posted for up to 80 words per reader page-turn) must not count a day.
+DAYS_GATE_SIGNALS = POSITIVE_SIGNALS - {"exposure"}
 PRODUCE_POSITIVE = {"produce_success", "cloze_correct", "dictation_exact",
                     "translation_pass", "shadow_pass", "reorder_correct"}
 
@@ -62,11 +65,22 @@ def apply_signal(ks: KnowledgeState, signal: str, strength: float,
 
 
 def _fasttrack_active(s: OrmSession, user: int, language: str) -> bool:
+    """D2 fast-track relaxes mastery's days-gate DURING CALIBRATION ONLY.
+    It expires at CALIBRATION_EVIDENCE_CAP observed events — nothing used
+    to unset Profile.calibrating, which left the gate relaxed forever
+    (found live: Black Book words reaching 'mastered' same-day)."""
     prof = s.execute(select(Profile).where(
         Profile.user == user, Profile.language == language,
         Profile.archived == False)).scalar_one_or_none()  # noqa: E712
-    return bool(prof and prof.calibrating and prof.cefr_seed in
-                ("B1", "B2", "C1", "C2"))
+    if not (prof and prof.calibrating and prof.cefr_seed in
+            ("B1", "B2", "C1", "C2")):
+        return False
+    n = s.execute(select(func.count()).select_from(Evidence).where(
+        Evidence.user == user, Evidence.language == language)).scalar() or 0
+    if n >= config.CALIBRATION_EVIDENCE_CAP:
+        prof.calibrating = False   # self-healing: this count never runs again
+        return False
+    return True
 
 
 def derive_item_status(s: OrmSession, user: int, language: str,
@@ -98,6 +112,15 @@ def derive_item_status(s: OrmSession, user: int, language: str,
     if not familiar:
         return "queued" if queued else ("learning" if total_obs >= 2 else "encountered")
 
+    # An unstruck Black Book entry caps at familiar: a word that keeps
+    # slipping and a mastered word can't be the same word. Striking it out
+    # (conquered) lifts the cap.
+    if item_type == "lexeme" and s.execute(select(BlackBook.id).where(
+            BlackBook.user == user, BlackBook.language == language,
+            BlackBook.lexeme == item_id,
+            BlackBook.struck_ts.is_(None))).first() is not None:
+        return "familiar"
+
     # Mastery gates: distinct days + production leg (D2 fast-track may relax days).
     need_days = config.MASTERY_DISTINCT_DAYS
     if (_fasttrack_active(s, user, language)
@@ -105,14 +128,16 @@ def derive_item_status(s: OrmSession, user: int, language: str,
             and total_obs >= config.CALIBRATION_FASTTRACK_MIN_OBS):
         need_days = 1
     days = s.execute(select(func.count(distinct(func.date(Evidence.ts)))).where(
-        Evidence.user == user, Evidence.item_type == item_type,
+        Evidence.user == user, Evidence.language == language,
+        Evidence.item_type == item_type,
         Evidence.item_id == item_id,
-        Evidence.signal.in_(POSITIVE_SIGNALS))).scalar() or 0
+        Evidence.signal.in_(DAYS_GATE_SIGNALS))).scalar() or 0
     if days < need_days:
         return "familiar"
     if config.MASTERY_NEEDS_PRODUCE:
         produced = s.execute(select(Evidence.id).where(
-            Evidence.user == user, Evidence.item_type == item_type,
+            Evidence.user == user, Evidence.language == language,
+            Evidence.item_type == item_type,
             Evidence.item_id == item_id,
             Evidence.signal.in_(PRODUCE_POSITIVE))).first() is not None
         if not produced:

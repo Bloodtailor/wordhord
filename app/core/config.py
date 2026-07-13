@@ -130,6 +130,7 @@ MASTERY_NEEDS_PRODUCE = True       # >= 1 production-leg positive
 # distinct-days relaxes to 1 for densely-evidenced words.
 CALIBRATION_FASTTRACK_MIN_CHANNELS = 2
 CALIBRATION_FASTTRACK_MIN_OBS = 4.0
+CALIBRATION_EVIDENCE_CAP = 200    # fast-track ends here; calibrating flips off
 
 # ------------------------------------------------------- unlocks (D1: familiar+)
 # TESTING (2026-07-13, Aaron's ask): every familiar_plus gate capped under 50
