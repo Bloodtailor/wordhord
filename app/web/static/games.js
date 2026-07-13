@@ -9,6 +9,7 @@
   const panel = document.getElementById("game-panel");
   const GAME = panel.dataset.game;
   const LANG = panel.dataset.lang || "ja";
+  const GENERATE_IMAGES = panel.dataset.images === "true";
   const SFX = UI.SFX;
 
   const h = (t, c, x) => { const e = document.createElement(t);
@@ -114,7 +115,7 @@
   /* --------------- generated illustrations, emoji as instant fallback --- */
   function wordFace(w) {
     const parts = [];
-    if (w.lexeme_id) {
+    if (GENERATE_IMAGES && w.lexeme_id) {
       const img = h("img", "wimg");
       img.alt = "";
       img.src = `/api/media/word/${w.lexeme_id}?lang=${LANG}`;
@@ -130,7 +131,7 @@
     const box = h("div", "game-art");
     const em = h("div", "", art || "");
     box.append(em);
-    if (imageKey) {
+    if (GENERATE_IMAGES && imageKey) {
       let tries = 0;
       const img = h("img");
       img.alt = ""; img.style.display = "none";
@@ -390,32 +391,51 @@
   }
 
   /* ══════════ WEATHER REPORT ⛅ ══════════ */
+  function weatherGrid(week, icons) {
+    const table = h("table", "weather-table");
+    const head = h("tr");
+    head.append(h("th", "", ""));
+    week.forEach(day => head.append(h("th", day.today ? "today" : "", day.label)));
+    table.append(head);
+    icons.forEach((icon, qi) => {
+      const row = h("tr");
+      row.append(h("td", "row-icon", icon));
+      week.forEach(day => {
+        const emoji = day.answers[qi];
+        const cls = day.today ? "today" : (day.future ? "future" : "");
+        row.append(h("td", cls, emoji || (day.future ? "" : "・")));
+      });
+      table.append(row);
+    });
+    const wrap = h("div", "weather-report");
+    wrap.append(table);
+    return wrap;
+  }
+
   async function weather() {
     const d = await api(`/api/games/weather?lang=${LANG}`);
     panel.innerHTML = "";
-    const strip = h("div", "game-opts");
-    (d.strip || []).forEach(day => {
-      const el = h("div", "badge", "");
-      el.append(h("div", "small dim", day.day), h("div", "", day.emoji));
-      strip.append(el);
-    });
-    if (d.answered) {
-      panel.append(progress("today is stamped — see you tomorrow"));
-      panel.append(strip);
+    panel.append(weatherGrid(d.week, d.icons));
+    if (d.done_today) {
+      panel.append(progress("today's report is complete — see you tomorrow"));
       return;
     }
     const q = d.question;
-    panel.append(strip);
-    panel.append(h("div", "game-line", q.q));
+    panel.append(h("div", "game-line", q.icon + " " + q.q));
     const hr = h("div", "game-opts"); hr.append(hearBtn(q.q));
     panel.append(hr);
     const opts = h("div", "game-opts");
     q.opts.forEach(([emoji, text]) => {
       const b = h("button", "btn big", emoji + " " + text);
       bind(b, {text, kana: text}, async () => {
-        await api("/api/games/weather", {emoji, text, q: q.q, lang: LANG});
+        await api("/api/games/weather", {qi: q.qi, emoji, text, q: q.q, lang: LANG});
         play(text);
-        endCard("⛅", "Today is stamped!", ["one small true fact, kept"]);
+        const after = await api(`/api/games/weather?lang=${LANG}`);
+        if (after.done_today) {
+          endCard("⛅", "Today's report is complete!", ["3 small true facts, kept"]);
+        } else {
+          weather();
+        }
       });
       opts.append(b);
     });
@@ -560,19 +580,30 @@
   }
 
   /* ══════════ PICTURE TALK 🖼️ (generated scene art) ══════════ */
+  function pictureArt(imageKey) {
+    const box = h("div", "game-art picture-art");
+    const img = h("img");
+    img.alt = "";
+    img.src = `/api/media/scene/${imageKey}`;
+    img.onerror = () => { img.remove();
+      box.append(h("div", "dim small", "the picture didn't load")); };
+    box.append(img);
+    return box;
+  }
+
   async function picture() {
     panel.innerHTML = "";
-    panel.append(progress("composing scenes from your words…"));
+    panel.append(progress("painting a picture from your words…"));
     const data = await api(`/api/games/rounds/picture?lang=${LANG}`);
     const scenes = (data.scenes || []).slice(0, 2);
-    if (!scenes.length) { panel.textContent = "scenes unavailable — try again soon"; return; }
+    if (!scenes.length) { panel.textContent = "the picture didn't come together — try again soon"; return; }
     let sc = 0, st = 0;
     function render() {
       if (sc >= scenes.length) { endCard("🌿", "Picture Talk complete!", []); return; }
       const scene = scenes[sc], step = scene.steps[st];
       panel.innerHTML = "";
       panel.append(progress(`scene ${sc + 1}/${scenes.length} · ${step.lad}`));
-      panel.append(sceneArt(scene.art, scene.image_key));
+      panel.append(pictureArt(scene.image_key));
       const hr = h("div", "game-opts"); hr.append(hearBtn(step.q));
       panel.append(hr);
       panel.append(h("div", "game-line", step.q));
@@ -657,43 +688,64 @@
     }
   }
 
-  /* ══════════ HIDDEN OBJECT 🔎 (composed scene — hitboxes known) ══════════ */
+  /* ══════════ HIDDEN OBJECT 🔎 (composed scene — hitboxes known) ══════════
+     Every copy of the target emoji on screen is a correct answer — find
+     them all, none look-alike but unclickable. Legend at the bottom spells
+     out + glosses every word (an emoji like 🐘 standing for "big" needs a
+     key, or it just reads as "wrong, that's an elephant"). */
   async function hidden() {
-    const words = await getWords(10);
+    const COPIES = 3;
+    const raw = await getWords(10);
+    const seenEmoji = new Set();
+    const words = raw.filter(w => w.emoji && !seenEmoji.has(w.emoji) &&
+                                  seenEmoji.add(w.emoji)).slice(0, 6);
     if (words.length < 5) { needWords("Hidden Object needs a busier vocabulary — Safari fills it fast."); return; }
-    const DECOR = ["🌳", "🌳", "🌲", "🏠", "☁️", "☁️", "🪨", "🌼", "🍄", "🦋", "🌿", "⭐"];
+    const wordEmoji = new Set(words.map(w => w.emoji));
+    const DECOR = ["🌳", "🌲", "🏠", "☁️", "🪨", "🌼", "🍄", "🦋", "🌿", "⭐"]
+      .filter(e => !wordEmoji.has(e));
+    const remaining = {};
+    words.forEach(w => remaining[w.lexeme_id] = COPIES);
     let queue = shuffle(words.slice()), found = 0, current = null;
     panel.innerHTML = "";
     const prog = progress(`found 0 / ${words.length}`);
     panel.append(prog);
+    const hint = h("div", "game-progress");
+    panel.append(hint);
     const scene = h("div");
     scene.style.cssText = "position:relative;height:340px;background:var(--panel2);border:1px solid var(--border-soft);border-radius:14px;overflow:hidden;margin-bottom:10px";
-    const items = shuffle([...words.map(w => ({w, target: true})),
-                           ...DECOR.map(e => ({e, target: false}))]);
+    const items = shuffle([
+      ...words.flatMap(w => Array.from({length: COPIES}, () => ({w, target: true}))),
+      ...DECOR.map(e => ({e, target: false})),
+    ]);
     items.forEach((it, i) => {
       const el = h("span", "", it.target ? it.w.emoji : it.e);
       const top = 6 + (i * 37) % 76, left = 4 + (i * 23) % 86,
             size = 26 + (i * 7) % 20;
       el.style.cssText = `position:absolute;top:${top}%;left:${left}%;font-size:${size}px;cursor:pointer;user-select:none`;
       const act = () => {
-        if (!current) return;
-        if (it.target && it.w.lexeme_id === current.lexeme_id) {
-          el.style.filter = "drop-shadow(0 0 8px var(--accent2))";
-          SFX.play("correct");
-          const label = h("div", "small", current.kana);
-          label.style.cssText = "position:absolute;top:100%;left:50%;transform:translateX(-50%);color:var(--accent2);white-space:nowrap;font-size:11px";
-          el.append(label);
-          el.style.pointerEvents = "none";
-          evid(current.lexeme_id, true);
+        if (!current || !it.target || it.w.lexeme_id !== current.lexeme_id ||
+            el.dataset.done) {
+          if (current) {
+            el.style.opacity = .4;
+            SFX.play("wrong");
+            setTimeout(() => el.style.opacity = 1, 350);
+            evid(current.lexeme_id, false, {strength: 0.3});
+            play(current.kana);
+          }
+          return;
+        }
+        el.dataset.done = "1";
+        el.style.filter = "drop-shadow(0 0 8px var(--accent2))";
+        el.style.pointerEvents = "none";
+        SFX.play("correct");
+        evid(current.lexeme_id, true);
+        remaining[current.lexeme_id]--;
+        if (remaining[current.lexeme_id] <= 0) {
           found++; queue.shift();
           prog.textContent = `found ${found} / ${words.length}`;
           next();
         } else {
-          el.style.opacity = .4;
-          SFX.play("wrong");
-          setTimeout(() => el.style.opacity = 1, 350);
-          if (current) evid(current.lexeme_id, false, {strength: 0.3});
-          play(current.kana);
+          hint.textContent = `${current.emoji} ${current.kana} — もう ${remaining[current.lexeme_id]}こ`;
         }
       };
       if (it.target) bind(el, it.w, act);
@@ -706,6 +758,10 @@
     hear.onclick = () => current && play(current.kana);
     row.append(hear);
     panel.append(row);
+    const legend = h("div", "badges hidden-legend");
+    words.forEach(w => legend.append(
+      h("div", "badge", `${w.emoji} ${w.kana}${w.gloss ? " — " + w.gloss : ""}`)));
+    panel.append(legend);
     function next() {
       if (!queue.length) {
         endCard("🔎", "Everything found!",
@@ -713,6 +769,7 @@
         return;
       }
       current = queue[0];
+      hint.textContent = `${current.emoji} ${current.kana} — ${COPIES}こ さがして`;
       play(current.kana);
     }
     next();
