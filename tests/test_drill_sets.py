@@ -21,6 +21,8 @@ def wired(db_session, monkeypatch):
     """Route every session_scope the generators touch to the test DB, and
     stub the gap-annotation LLM so no network is needed."""
     from app.engine import annotate
+    from app.core.db import set_state
+    from app.services import wing_pool
     import app.core.db as core_db
 
     @contextmanager
@@ -28,9 +30,13 @@ def wired(db_session, monkeypatch):
         yield db_session
     import app.engine.generators as gen_pkg   # _known_sample's sessions
     from app.engine import twopass
-    for mod in (drill_sets, annotate, gen_pkg, twopass):
+    for mod in (drill_sets, annotate, gen_pkg, twopass, wing_pool):
         monkeypatch.setattr(mod, "session_scope", scope)
     monkeypatch.setattr(core_db, "session_scope", scope)
+    # _known_sample falls back to the wing pool when known words are thin
+    # (true here — these fixtures seed no lexemes) — pre-cache an empty pool
+    # so ensure_pool() never reaches for the real generation LLM.
+    set_state(db_session, "wing_pool:ja", {"emoji": {}, "kana": {}, "ids": []})
 
     def gap_llm(messages):
         import re

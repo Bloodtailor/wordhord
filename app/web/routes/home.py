@@ -15,7 +15,6 @@ from app.core.models import (BlackBook, Card, Evidence, KnowledgeState,
                              Profile, Session, User)
 from app.services import celebrations, spend, unlocks
 from app.web import render
-from app.web.routes.games import WEATHER_QS
 
 router = APIRouter()
 
@@ -105,7 +104,7 @@ def _wing_ctx(s, user, lang, prof) -> dict:
     # suggestion cascade (no LLM) — with a human reason attached
     today = dt.date.today().isoformat()
     weather_today = (get_state(s, f"weather:{user}:{lang}") or {}).get(today) or {}
-    weather_done = len(weather_today) >= len(WEATHER_QS)
+    weather_done = len(weather_today) >= config.WEATHER_QUESTIONS_PER_DAY
     if coverage < 0.3:
         suggested = "garden"
         suggest_card = {"emoji": "🌱", "name": "Script Garden", "href": "/garden",

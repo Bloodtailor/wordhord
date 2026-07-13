@@ -58,6 +58,10 @@ FACTS_UPDATE_EVERY = 8   # chat messages between automatic facts passes
 # emoji is the only art. Flip per-surface when he asks for images back.
 GAMES_GENERATE_IMAGES = False
 
+WEATHER_QUESTIONS_PER_DAY = 3   # rooms/games.py owns the questions themselves;
+                                # rooms/home.py needs only the count (no room-
+                                # imports-room — see tests/test_architecture_law.py)
+
 IMAGE_CACHE_DIR = DATA_DIR / "content-cache" / "images"
 SFX_CACHE_DIR = DATA_DIR / "content-cache" / "sfx"
 for _d in (IMAGE_CACHE_DIR, SFX_CACHE_DIR):

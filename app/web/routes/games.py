@@ -45,6 +45,8 @@ WEATHER_QS = [
                                                      ["😴", "ねむい"],
                                                      ["😐", "まあまあ"]]},
 ]
+assert len(WEATHER_QS) == config.WEATHER_QUESTIONS_PER_DAY, \
+    "home.py's suggestion cascade reads the count from config, not this list"
 WEEKDAY_JA = ["月", "火", "水", "木", "金", "土", "日"]  # date.weekday(): Mon=0
 
 
