@@ -36,10 +36,19 @@
     const gen = h('button', 'btn primary', '🎙 generate a new lesson (~1 min)');
     gen.onclick = async () => {
       gen.disabled = true; gen.textContent = 'writing a new episode…';
-      const r = await WS.api('/api/listening/generate', {lang: LANG});
-      gen.disabled = false; gen.textContent = '🎙 generate a new lesson (~1 min)';
-      if (r && r.error) { gen.textContent = r.error; return; }
-      list();
+      const job = await WS.api('/api/listening/generate', {lang: LANG});
+      for (let i = 0; i < 60; i++) {
+        await new Promise(r => setTimeout(r, 3000));
+        const st = await WS.api(`/api/listening/job?key=${encodeURIComponent(job.job)}`);
+        if (st.status === 'done') { list(); return; }
+        if (st.status === 'failed') {
+          gen.disabled = false;
+          gen.textContent = 'that one did not come together — try again';
+          return;
+        }
+      }
+      gen.disabled = false;
+      gen.textContent = '🎙 generate a new lesson (~1 min)';
     };
     box.append(gen);
     const grid = h('div', 'grid');

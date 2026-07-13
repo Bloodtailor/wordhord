@@ -5,13 +5,14 @@ extra TTS cost). Four comprehension questions, generated fresh every listen
 from __future__ import annotations
 
 import json
+import threading
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
 from app.core import evidence
-from app.core.db import session_scope
+from app.core.db import get_state, session_scope, set_state
 from app.core.models import Content
 from app.engine import rulebook
 from app.services import languages, providers, tts_cache
@@ -62,15 +63,34 @@ def queue(lang: str = "ja"):
 
 @router.post("/api/listening/generate")
 async def generate(req: Request):
-    """On-demand episode — the one permitted blocking generation (~1 min,
-    progress shown client-side, same convention as the Eavesdropper)."""
+    """On-demand episode as a background job (thread + poll, the reader's
+    pattern) — running the ~1min LLM chain inline in an async handler
+    freezes uvicorn's event loop and with it the whole app."""
     b = await req.json()
     lang, user = b.get("lang", "ja"), b.get("user", 1)
-    from app.engine.generators import extensive_listening as gen
-    content_id = gen.generate(lang, user)
-    if not content_id:
-        return {"error": "generation failed"}
-    return {"ok": True, "content_id": content_id}
+    key = f"listening_job:{user}:{lang}"
+    with session_scope() as s:
+        set_state(s, key, {"status": "working"})
+
+    def worker():
+        from app.engine.generators import extensive_listening as gen
+        try:
+            cid = gen.generate(lang, user)
+            with session_scope() as s:
+                set_state(s, key, {"status": "done", "content_id": cid}
+                          if cid else {"status": "failed"})
+        except Exception as e:
+            with session_scope() as s:
+                set_state(s, key, {"status": "failed", "detail": str(e)[:120]})
+
+    threading.Thread(target=worker, daemon=True).start()
+    return {"ok": True, "job": key}
+
+
+@router.get("/api/listening/job")
+def job(key: str):
+    with session_scope() as s:
+        return get_state(s, key) or {"status": "unknown"}
 
 
 @router.get("/api/listening/episode/{content_id}")
