@@ -13,13 +13,15 @@ from app.engine import identity
 
 def store(s: OrmSession, env: dict, kind: str, language: str,
           topics: list[str] | None = None, retelling_of: str = "",
-          audio_path: str | None = None, verified: bool = False,
-          provenance: dict | None = None, arbiter=None) -> Content:
+          story_id: str = "", audio_path: str | None = None,
+          verified: bool = False, provenance: dict | None = None,
+          arbiter=None) -> Content:
     """Resolve identity (counting corpus occurrences) and shelve the envelope."""
     from sqlalchemy.orm.attributes import flag_modified
     row = Content(language=language, kind=kind, text=env.get("text", ""),
                   envelope={}, topics=topics or [],
-                  retelling_of=retelling_of, audio_path=audio_path,
+                  retelling_of=retelling_of, story_id=story_id,
+                  audio_path=audio_path,
                   verified=verified, provenance=provenance or {},
                   difficulty_meta=env.get("meta", {}).get("difficulty_realized", {}))
     s.add(row)
@@ -46,6 +48,18 @@ def query(s: OrmSession, kind: str, language: str, *, unconsumed_only: bool = Fa
     if topic:
         rows = [r for r in rows if topic in (r.topics or [])] or rows
     return rows[:limit]
+
+
+def chapters_for_story(s: OrmSession, language: str, story_id: str) -> list[Content]:
+    """All chapters of one story, oldest first (by chapter number, then id)."""
+    if not story_id:
+        return []
+    rows = s.execute(select(Content).where(
+        Content.language == language, Content.story_id == story_id,
+        Content.kind == "reader", Content.flagged == False)  # noqa: E712
+        .order_by(Content.id)).scalars().all()
+    return sorted(rows, key=lambda r: ((r.envelope.get("meta") or {})
+                                       .get("reader", {}).get("chapter", 1), r.id))
 
 
 def consume(s: OrmSession, content_id: int):

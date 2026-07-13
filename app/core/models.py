@@ -292,13 +292,15 @@ class Content(Base):
     difficulty_meta: Mapped[dict] = mapped_column(JSON, default=dict)
     topics: Mapped[list] = mapped_column(JSON, default=list)
     retelling_of: Mapped[str] = mapped_column(String(120), default="")  # canon work id
+    story_id: Mapped[str] = mapped_column(String(40), default="")  # chapter-chaining key
     audio_path: Mapped[str | None] = mapped_column(String(240), nullable=True)
     verified: Mapped[bool] = mapped_column(Boolean, default=False)
     flagged: Mapped[bool] = mapped_column(Boolean, default=False)
     consumed: Mapped[bool] = mapped_column(Boolean, default=False)   # scheduler buffer state
     provenance: Mapped[dict] = mapped_column(JSON, default=dict)
     created: Mapped[dt.datetime] = mapped_column(DateTime, default=now)
-    __table_args__ = (Index("ix_content_kind", "language", "kind", "consumed"),)
+    __table_args__ = (Index("ix_content_kind", "language", "kind", "consumed"),
+                      Index("ix_content_story", "language", "story_id"))
 
 
 class Session(Base):

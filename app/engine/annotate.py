@@ -109,7 +109,7 @@ def match_token(s: OrmSession, language: str, tok: dict) -> bool:
 def _default_llm(messages: list[dict]) -> str:
     from app.services import providers
     return providers.deepseek_chat(messages, json_mode=True, temperature=0.2,
-                                   max_tokens=4000)["text"]
+                                   max_tokens=6000)["text"]
 
 
 # a gap GROUP is every occurrence of one unknown form: (text_idx, [tokens])
@@ -167,11 +167,15 @@ def _apply_gap_columns(groups: list[Gap], data: dict) -> dict[int, list]:
     return grammar
 
 
-def _annotate_gaps(texts: list[str], gaps: list[tuple[int, dict]],
-                   language: str, llm: Llm | None,
-                   max_retries: int = 2) -> dict[int, list]:
-    llm = llm or _default_llm
-    groups = _group_gaps(gaps)
+GAP_CHUNK = 32   # groups per LLM call — MEASURED ~90 output tokens per group
+                 # (deepseek spells out every JSON field), so 32 stays well
+                 # under the 6000-token reply budget; one oversized call
+                 # truncates and fails EVERY token (a fresh DB annotating a
+                 # whole chapter is 150+ groups)
+
+
+def _annotate_gap_chunk(texts: list[str], groups: list[Gap], language: str,
+                        llm: Llm, max_retries: int = 2) -> dict[int, list]:
     prompt = _gap_prompt(texts, groups, language)
     grammar: dict[int, list] = {}
     feedback = None
@@ -194,6 +198,26 @@ def _annotate_gaps(texts: list[str], gaps: list[tuple[int, dict]],
             break
         feedback = ("Some listed tokens are still unannotated — return the "
                     "corrected full JSON: " + "; ".join(missing[:8]))
+    return grammar
+
+
+def _annotate_gaps(texts: list[str], gaps: list[tuple[int, dict]],
+                   language: str, llm: Llm | None,
+                   max_retries: int = 2) -> dict[int, list]:
+    llm = llm or _default_llm
+    groups = _group_gaps(gaps)
+    grammar: dict[int, list] = {}
+    seen_gp: set[tuple] = set()
+    for start in range(0, len(groups), GAP_CHUNK):
+        part = _annotate_gap_chunk(texts, groups[start:start + GAP_CHUNK],
+                                   language, llm, max_retries)
+        # every chunk sees the full texts, so grammar points can repeat
+        for ti, gps in part.items():
+            for gp in gps:
+                key = (ti, gp.get("id"))
+                if key not in seen_gp:
+                    seen_gp.add(key)
+                    grammar.setdefault(ti, []).append(gp)
     return grammar
 
 

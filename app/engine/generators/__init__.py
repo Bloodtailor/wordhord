@@ -65,12 +65,57 @@ def gen_drill_batch(lang: str, user: int = 1, n: int = 10) -> int:
     return stored
 
 
+def _learner_signals(lang: str, user: int = 1) -> dict:
+    """What the chapter-planning step needs: vocabulary BREADTH (counts, so
+    the model can size a chapter), the placement estimate, and the living
+    learning-profile doc."""
+    from sqlalchemy import select as _select
+    from app.core import estimator
+    from app.core.models import Profile
+    from app.services import memories
+    with session_scope() as s:
+        familiar_plus = estimator.familiar_plus_count(s, user, lang)
+        mastered = estimator.mastered_count(s, user, lang)
+        prof = s.execute(_select(Profile).where(
+            Profile.user == user, Profile.language == lang,
+            Profile.archived == False)).scalars().first()  # noqa: E712
+        profile_text = memories.get_profile(s, user, lang)["text"][:600]
+    return {"familiar_plus": familiar_plus, "mastered": mastered,
+            "cefr_seed": (prof.cefr_seed if prof else "") or "unassessed",
+            "profile_text": profile_text}
+
+
+def _prior_chapters_block(prior_chapters: list[dict] | None) -> str:
+    """Prompt context for continuations: newest chapters kept whole, oldest
+    dropped first when the budget overflows, restored to reading order."""
+    if not prior_chapters:
+        return ""
+    budget, kept = 6000, []
+    for ch in reversed(prior_chapters):
+        t = f"[{ch.get('title', '')}]\n{ch.get('text', '')}"
+        if budget - len(t) < 0:
+            kept.append("…（earlier chapters omitted for length）…")
+            break
+        kept.append(t)
+        budget -= len(t)
+    return "\n\n".join(reversed(kept))
+
+
 def gen_reader_chapter(lang: str, user: int = 1, *, retelling_of: str = "",
                        work_title: str = "", topic: str = "",
-                       intensive: bool = False, chapter: int = 1) -> int | None:
+                       intensive: bool = False, chapter: int = 1,
+                       story_id: str = "", story_title: str = "",
+                       prior_chapters: list[dict] | None = None) -> int | None:
     """One chapter → pool (kind=reader). Returns content id or None.
-    Retellings stamp retelling_of so a work's versions group."""
+    The model PLANS first (chapter length/scope sized to the learner's
+    vocabulary breadth and the story's remaining ground), then writes.
+    Chapter 1 mints story_id; continuations pass it back with the prior
+    chapters so the whole story chains under one key. story_title is
+    threaded explicitly — chapter titles are per-chapter and throwaway."""
+    import uuid
     from app.services import content_pool, providers
+    if not story_id:
+        story_id = uuid.uuid4().hex[:24]
     if retelling_of:
         task = (f"Chapter {chapter} of a faithful retelling of the famous work "
                 f"「{work_title}」 (traditional/public-domain), told in the "
@@ -90,32 +135,40 @@ def gen_reader_chapter(lang: str, user: int = 1, *, retelling_of: str = "",
         if facts:
             interests = ("ABOUT THE READER (use for flavor and topical "
                          "hooks, never as a checklist):\n" + facts)
+    signals = _learner_signals(lang, user)
+    prompt_vars = dict(
+        TASK_DESC=task, KNOWN_SAMPLE=_known_sample(lang, user),
+        DENSITY_NOTE=density, INTERESTS=interests,
+        KNOWN_WORD_COUNT=signals["familiar_plus"],
+        MASTERED_WORD_COUNT=signals["mastered"],
+        CEFR_SEED=signals["cefr_seed"],
+        LEARNER_PROFILE=signals["profile_text"],
+        PRIOR_CHAPTERS=_prior_chapters_block(prior_chapters),
+        CHAPTER_NUM=chapter)
     from app.engine import annotate
     if annotate.available(lang):
         # Light path: the LLM writes ONLY the story; tokenization is local
         # and annotation is DB-first (one small gap call at most).
-        prompt = prompts.load(lang, "generate_reader_text", TASK_DESC=task,
-                              KNOWN_SAMPLE=_known_sample(lang, user),
-                              DENSITY_NOTE=density, INTERESTS=interests)
+        prompt = prompts.load(lang, "generate_reader_text", **prompt_vars)
         try:
             raw = providers.deepseek_chat(
                 [{"role": "user", "content": prompt}], json_mode=True,
-                temperature=0.9, max_tokens=2000)["text"]
+                temperature=0.9, max_tokens=3000)["text"]
             data = eng_envelope.parse_llm_json(raw)
         except Exception:
             return None
         text = (data.get("text") or "").strip()
-        if not text:
+        # runaway guards only — the model's own plan sets the target length
+        if not (80 <= len(text) <= 2000):
             return None
         env = (annotate.annotate_texts([text], lang) or [None])[0]
         if env is None:
             return None
         title = (data.get("title") or "").strip() or work_title or topic or "無題"
         has_next = bool(data.get("has_next"))
+        plan = data.get("plan") or {}
     else:
-        prompt = prompts.load(lang, "generate_reader", TASK_DESC=task,
-                              KNOWN_SAMPLE=_known_sample(lang, user),
-                              DENSITY_NOTE=density, INTERESTS=interests)
+        prompt = prompts.load(lang, "generate_reader", **prompt_vars)
 
         def call(feedback):
             m = [{"role": "user", "content": prompt}]
@@ -128,8 +181,13 @@ def gen_reader_chapter(lang: str, user: int = 1, *, retelling_of: str = "",
             env, _ = eng_envelope.generate_validated(call, language=lang)
         except eng_envelope.EnvelopeError:
             return None
+        if len(env.get("text", "")) > 500:
+            # the annotation had to fit the same reply; past the ceiling it
+            # is untrustworthy (truncation risk) — treat as a failed run
+            return None
         title = env.pop("title", work_title or topic or "無題")
         has_next = bool(env.pop("has_next", False))
+        plan = env.pop("plan", {}) or {}
     with session_scope() as s:
         from app.engine import identity
         identity.resolve_envelope(s, env, lang)
@@ -138,11 +196,14 @@ def gen_reader_chapter(lang: str, user: int = 1, *, retelling_of: str = "",
             env, lambda t: t.get("lexeme_id") in known_ids)
         env.setdefault("meta", {})["difficulty_realized"] = {
             "known_rate": round(rate, 3), "intensive": intensive}
-        env["meta"]["reader"] = {"title": title, "chapter": chapter,
-                                 "has_next": has_next}
+        env["meta"]["reader"] = {"story_id": story_id, "chapter": chapter,
+                                 "chapter_title": title,
+                                 "story_title": story_title or title,
+                                 "has_next": has_next, "plan": plan}
         row = content_pool.store(s, env, "reader", lang,
                                  topics=[topic] if topic else [],
-                                 retelling_of=retelling_of, verified=True)
+                                 retelling_of=retelling_of,
+                                 story_id=story_id, verified=True)
         return row.id
 
 

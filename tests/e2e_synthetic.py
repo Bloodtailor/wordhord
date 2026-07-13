@@ -82,7 +82,9 @@ def student_one():
             api("POST", "/api/garden/answer",
                 {"symbol_id": sym["id"], "correct": True, "lang": "ja"})
     state = api("GET", "/api/garden/state")
-    grown = sum(1 for x in state["hiragana"] if x["status"] != "unseen")
+    # multi-language rework: state is per-script "groups", not "hiragana"
+    grown = sum(1 for g in state["groups"] for x in g["symbols"]
+                if x["status"] != "unseen")
     check("garden lesson plants symbols", ok and grown >= len(lesson.get("new", [])),
           f"{grown} symbols have evidence")
 
@@ -180,22 +182,29 @@ def student_two():
     # flow: "drills generate in the background after your conversation")
     api("POST", "/api/chat/close", {"chat": "main", "lang": "ja"})
     items = []
-    for _ in range(50):
-        time.sleep(5)
-        batch = api("GET", "/api/drills/batch?kind=cloze&lang=ja")
-        items = batch.get("items", [])
+    for _ in range(4):
+        # the set endpoint self-forges when the buffer is drained (waits
+        # for the in-flight generation), so each call can take a while
+        d = api("GET", "/api/drills/set?kind=cloze&lang=ja", timeout=300)
+        items = d.get("items", [])
         if len(items) >= 3:
             break
-    check("cloze batch serves from the pool", len(items) >= 3, f"{len(items)}")
+        time.sleep(10)
+    check("cloze set serves generated items", len(items) >= 3,
+          f"{len(items)} items")
     gate_lex = None
-    for it in items[:6]:
+    for it in items:
         if it.get("target_lexeme_id"):
             gate_lex = it["target_lexeme_id"]
             api("POST", "/api/drills/answer",
-                {"kind": "cloze", "typed": it["target"], "target": it["target"],
-                 "target_lexeme_id": it["target_lexeme_id"],
+                {"kind": "cloze", "correct": True, "target_lexeme_id": gate_lex,
                  "content_id": it["content_id"], "lang": "ja"})
-    check("cloze production evidence posted", gate_lex is not None)
+            break
+    trail = (api("GET", f"/api/atlas/explain/{gate_lex}").get("trail") or []) \
+        if gate_lex else []
+    check("cloze production evidence posted",
+          any(e.get("activity") == "drill:cloze" for e in trail),
+          f"{len(trail)} events on the target word")
 
     # a word crosses the gate: pile dense multi-channel evidence on one word
     # (D2 fast-track: B-seed + calibrating relaxes distinct-days to 1)

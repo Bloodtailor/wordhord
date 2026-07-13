@@ -29,8 +29,6 @@ FEATURE_LABELS = {
     "stranger": ("🕵️ Spot the Stranger", "/drills/stranger"),
     "dictation": ("🤝 Advice Line", "/drills/dictation"),
     "reader": ("📖 Reader", "/reader"),
-    "intensive_reading": ("🔬 Intensive Reading", "/reader/intensive"),
-    "karaoke": ("🎤 Karaoke", "/karaoke"),
     "extensive_listening": ("🎧 Listening", "/listening"),
     "kanji_genesis": ("㊙️ Kanji Genesis", "/kanji"),
     "dojo": ("🥋 Shadowing Dojo", "/dojo"),

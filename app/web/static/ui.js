@@ -215,8 +215,8 @@ const UI = (() => {
   // except Home (Home plays the full ceremony itself).
   const FEATURE_NAMES = {flashcards: "Flashcards", black_book: "Black Book",
     cloze: "Cloze", reorder: "Reorder", stranger: "Spot the Stranger",
-    dictation: "The Advice Line", reader: "The Reader", intensive_reading:
-    "Intensive Reading", karaoke: "Karaoke", extensive_listening: "Listening",
+    dictation: "The Advice Line", reader: "The Reader",
+    extensive_listening: "Listening",
     kanji_genesis: "Kanji Genesis", dojo: "Shadowing Dojo", pimsleur:
     "Audio Sessions", eavesdropper: "The Eavesdropper", islands: "Islands",
     journal: "Journal", roleplay: "Roleplay", bidirectional: "Translation",

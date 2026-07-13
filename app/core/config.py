@@ -28,7 +28,7 @@ RECORDINGS_DIR = DATA_DIR / "recordings"
 for _d in (DATA_DIR, AUDIO_CACHE_DIR, BACKUP_DIR, RECORDINGS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
-SCHEMA_VERSION = 5   # v5: kanji gains readings + saved story + stale flag
+SCHEMA_VERSION = 6   # v6: content gains story_id (reader chapter-chaining)
 
 # ---------------------------------------------------------------- providers
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
@@ -132,27 +132,28 @@ CALIBRATION_FASTTRACK_MIN_CHANNELS = 2
 CALIBRATION_FASTTRACK_MIN_OBS = 4.0
 
 # ------------------------------------------------------- unlocks (D1: familiar+)
+# TESTING (2026-07-13, Aaron's ask): every familiar_plus gate capped under 50
+# so all activities are reachable without grinding vocabulary first. Restore
+# the original numbers (in comments) before this goes back in front of him.
 UNLOCK_THRESHOLDS = {
     "flashcards":   {"queued": 10},
     "black_book":   {},                       # first auto leech OR manual: always
     "cloze":        {"familiar_plus": 30},
     "reorder":      {"familiar_plus": 40},
-    "stranger":     {"familiar_plus": 50},
+    "stranger":     {"familiar_plus": 45},    # was 50
     "dictation":    {"familiar_plus": 20},
-    "reader":       {"familiar_plus": 150},
-    "kanji_genesis": {"familiar_plus": 75, "kanji_bearing": 25},
-    "dojo":         {"familiar_plus": 50},    # + mic gate at runtime
-    "pimsleur":     {"familiar_plus": 100},
-    "eavesdropper": {"familiar_plus": 300},
-    "islands":      {"familiar_plus": 200},
-    "journal":      {"familiar_plus": 200},
-    "roleplay":     {"familiar_plus": 150},
-    "bidirectional": {"familiar_plus": 100},
-    "goldlist":     {"familiar_plus": 50},
-    "intensive_reading": {"familiar_plus": 200},
-    "karaoke":      {"familiar_plus": 150},
-    "extensive_listening": {"familiar_plus": 100},
-    "pitch":        {"familiar_plus": 50},    # + V-4 data gate
+    "reader":       {"familiar_plus": 45},    # was 150
+    "kanji_genesis": {"familiar_plus": 45, "kanji_bearing": 25},  # was 75
+    "dojo":         {"familiar_plus": 45},    # was 50; + mic gate at runtime
+    "pimsleur":     {"familiar_plus": 45},    # was 100
+    "eavesdropper": {"familiar_plus": 45},    # was 300
+    "islands":      {"familiar_plus": 45},    # was 200
+    "journal":      {"familiar_plus": 45},    # was 200
+    "roleplay":     {"familiar_plus": 45},    # was 150
+    "bidirectional": {"familiar_plus": 45},   # was 100
+    "goldlist":     {"familiar_plus": 45},    # was 50
+    "extensive_listening": {"familiar_plus": 45},  # was 100
+    "pitch":        {"familiar_plus": 45},    # was 50; + V-4 data gate
     "daily_set":    {"familiar_plus": 30},
     "atlas":        {},                       # always visible
     "sentence_mining": {},                    # a verb, not a room

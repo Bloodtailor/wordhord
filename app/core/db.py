@@ -115,6 +115,7 @@ def init_db():
     if not fresh:
         _migrate_v4()
         _migrate_v5()
+        _migrate_v6()
     with engine.connect() as conn:
         conn.execute(text(f"PRAGMA user_version={config.SCHEMA_VERSION}"))
         conn.commit()
@@ -164,6 +165,21 @@ def _migrate_v5():
                           ("story_stale", "INTEGER DEFAULT 0")):
             if name not in cols:
                 conn.execute(text(f"ALTER TABLE kanji ADD COLUMN {name} {ddl}"))
+        conn.commit()
+
+
+def _migrate_v6():
+    """v5→v6: content gains story_id — the chapter-chaining key that lets an
+    ORIGINAL story (no retelling_of) group its own chapters, and keeps two
+    different retellings of the same canon work from interleaving.
+    Purely additive — create_all doesn't ALTER existing tables."""
+    with engine.connect() as conn:
+        cols = {r[1] for r in conn.execute(text("PRAGMA table_info(content)"))}
+        if "story_id" not in cols:
+            conn.execute(text(
+                "ALTER TABLE content ADD COLUMN story_id TEXT DEFAULT ''"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_content_story "
+                          "ON content(language, story_id)"))
         conn.commit()
 
 
