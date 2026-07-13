@@ -1,22 +1,32 @@
-"""Kanji Genesis — characters taken apart and named by YOU. Rolling
-Component Congress (+ optional founding session at unlock); component name
-candidates are original proposals only — no Heisig names verbatim (ledger:
-derivative-work hygiene)."""
+"""Kanji Genesis — the kanji/radicals wing (JAPANESE ONLY: every endpoint
+here guards on the language). Characters taken apart and named by YOU;
+component name candidates are original proposals only — no Heisig names
+verbatim (ledger: derivative-work hygiene).
+
+The wing: Atlas-style tables of kanji and components by status, saved
+mnemonics with a stale flag when a component was renamed, the component
+flashcard deck, and 🎓 ask for any character."""
 from __future__ import annotations
 
+import datetime as dt
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
-from sqlalchemy import func, select
+from sqlalchemy import select
 
-from app.core import evidence
 from app.core.db import session_scope
-from app.core.models import Component, Kanji, Lexeme, LexemeKanji
-from app.engine import envelope as eng_envelope
-from app.services import providers
+from app.core.models import Card, Component, Kanji, Lexeme
+from app.services import kanji_service
 from app.web import render
 
 router = APIRouter()
+
+
+def _ja_only(lang: str) -> dict | None:
+    if lang != "ja":
+        return {"error": "Kanji Genesis is a Japanese thing — "
+                         "switch to 日本語 to use it."}
+    return None
 
 
 @router.get("/kanji", response_class=HTMLResponse)
@@ -25,100 +35,90 @@ def page(request: Request):
         return render.page(request, s, "kanji.html", active="kanji_genesis")
 
 
-@router.get("/api/kanji/list")
-def list_kanji(lang: str = "ja", user: int = 1):
-    """Kanji from the student's own words, most-seen first."""
-    with session_scope() as s:
-        rows = s.execute(
-            select(LexemeKanji.char, func.count())
-            .join(Lexeme, Lexeme.id == LexemeKanji.lexeme)
-            .where(Lexeme.language == lang)
-            .group_by(LexemeKanji.char)
-            .order_by(func.count().desc()).limit(60)).all()
-        out = []
-        for char, n in rows:
-            k = s.execute(select(Kanji).where(Kanji.char == char)).scalars().first()
-            out.append({"char": char, "in_words": n,
-                        "meanings": (k.core_meanings if k else []) or [],
-                        "components": (k.components if k else []) or []})
-        congress = s.execute(select(Component)
-                             .order_by(Component.ratified_name.isnot(None))
-                             .limit(20)).scalars().all()
-        return {"kanji": out, "congress": [
-            {"id": c.id, "glyph": c.glyph, "ratified": c.ratified_name,
-             "candidates": c.candidates or []} for c in congress]}
+@router.get("/api/kanji/wing")
+def wing(lang: str = "ja", user: int = 1):
+    return _ja_only(lang) or kanji_service.wing(user, lang)
 
 
-@router.post("/api/kanji/study/{char}")
-async def study(char: str, req: Request):
-    """Fill in a kanji's story: meanings + components + candidate names
-    (original proposals) — generated once, then ratified by the student."""
+@router.post("/api/kanji/breakdown")
+async def breakdown(req: Request):
+    """Per-kanji view for the popover ('learn this ▸ the kanji') and the
+    wing detail: readings, meanings, components with the student's names,
+    the story. Generates once for unseen characters."""
     b = await req.json()
     lang, user = b.get("lang", "ja"), b.get("user", 1)
-    with session_scope() as s:
-        k = s.execute(select(Kanji).where(Kanji.char == char)).scalars().first()
-        if k and k.core_meanings and k.components:
-            comps = k.components
-            meanings = k.core_meanings
-        else:
-            comps = meanings = None
-    if comps is None:
-        try:
-            raw = providers.deepseek_chat([{"role": "user", "content":
-                f"Decompose the kanji 「{char}」 for a learner. Reply JSON: "
-                '{"meanings": ["<2-3 core meanings, EN>"], '
-                '"components": [{"glyph": "<component>", "role": "<semantic|phonetic>", '
-                '"name_candidates": ["<2 ORIGINAL vivid names you invent — never '
-                'existing textbook names>"]}], '
-                '"story": "<one ORIGINAL 1-2 line mnemonic image using those names>", '
-                '"stroke_note": "<one line on stroke order>"}'}],
-                json_mode=True, temperature=0.9, max_tokens=800)["text"]
-            data = eng_envelope.parse_llm_json(raw)
-        except Exception:
-            return {"error": "generation failed"}
-        meanings = data.get("meanings", [])
-        comps = data.get("components", [])
+    guard = _ja_only(lang)
+    if guard:
+        return guard
+    word = (b.get("word") or "").strip()
+    if not word and b.get("lexeme_id"):
         with session_scope() as s:
-            k = s.execute(select(Kanji).where(Kanji.char == char)).scalars().first()
-            if k is None:
-                k = Kanji(char=char)
-                s.add(k)
-            k.core_meanings = meanings
-            k.components = comps
-            for c in comps:
-                row = s.execute(select(Component).where(
-                    Component.glyph == c.get("glyph", ""))).scalars().first()
-                if row is None and c.get("glyph"):
-                    s.add(Component(glyph=c["glyph"],
-                                    candidates=[{"name": n, "author": "app"}
-                                                for n in c.get("name_candidates", [])]))
-        with session_scope() as s:
-            evidence.post(s, user=user, language=lang, item_type="kanji",
-                          item_id=_kanji_id(s, char), channel="read_kanji_alone",
-                          signal="exposure", activity="kanji_genesis")
-        return {"char": char, "meanings": meanings, "components": comps,
-                "story": data.get("story", ""),
-                "stroke_note": data.get("stroke_note", "")}
-    return {"char": char, "meanings": meanings, "components": comps,
-            "story": "", "stroke_note": ""}
+            lx = s.get(Lexeme, int(b["lexeme_id"]))
+            word = lx.lemma if lx else ""
+    chars = kanji_service.kanji_chars(word)
+    if not chars:
+        return {"error": "no kanji here"}
+    data = kanji_service.ensure_kanji_data(chars, user)
+    return {"word": word, "kanji": [data[c] for c in chars if c in data]}
 
 
-def _kanji_id(s, char: str) -> int:
-    k = s.execute(select(Kanji).where(Kanji.char == char)).scalars().first()
-    return k.id if k else 0
+@router.post("/api/kanji/learn")
+async def learn(req: Request):
+    b = await req.json()
+    lang = b.get("lang", "ja")
+    return _ja_only(lang) or kanji_service.learn_kanji(
+        b.get("user", 1), lang, (b.get("char") or "").strip()[:1])
+
+
+@router.post("/api/kanji/combo_card")
+async def combo(req: Request):
+    b = await req.json()
+    lang = b.get("lang", "ja")
+    return _ja_only(lang) or kanji_service.combo_card(
+        b.get("user", 1), lang, int(b.get("lexeme_id") or 0))
+
+
+@router.post("/api/kanji/refresh_story")
+async def refresh_story(req: Request):
+    b = await req.json()
+    return _ja_only(b.get("lang", "ja")) or kanji_service.refresh_story(
+        (b.get("char") or "").strip()[:1], b.get("user", 1))
 
 
 @router.post("/api/kanji/ratify")
 async def ratify(req: Request):
-    """The Congress ratifies a component's name — the student's word is law."""
+    """The Congress ratifies a component's name — the student's word is
+    law; dependent stories go stale, the component's flashcard updates."""
     b = await req.json()
     with session_scope() as s:
-        c = s.get(Component, b["component_id"])
-        if c:
-            name = (b.get("name") or "").strip()[:80]
-            c.ratified_name = name
-            cands = list(c.candidates or [])
-            if name and not any(x.get("name") == name for x in cands):
-                cands.append({"name": name, "author": "student"})
-                c.candidates = cands
-    return {"ok": True}
+        ok = kanji_service.set_component_name(
+            s, int(b.get("component_id") or 0), b.get("name") or "",
+            user=b.get("user", 1))
+    return {"ok": ok}
+
+
+@router.get("/api/kanji/component_cards")
+def component_cards(lang: str = "ja", user: int = 1):
+    """The component deck — separate from the main flashcards."""
+    guard = _ja_only(lang)
+    if guard:
+        return guard
+    now = dt.datetime.now(dt.timezone.utc)
+    with session_scope() as s:
+        rows = s.execute(select(Card).where(
+            Card.user == user, Card.item_type == "component",
+            Card.suspended == False,  # noqa: E712
+            Card.due <= now).order_by(Card.due).limit(30)).scalars().all()
+        out = []
+        for c in rows:
+            comp = s.get(Component, c.item_id)
+            if comp is None:
+                continue
+            used_in = [k.char for k in s.execute(select(Kanji)).scalars()
+                       if any(x.get("glyph") == comp.glyph
+                              for x in (k.components or []))]
+            out.append({"id": c.id, "component_id": comp.id,
+                        "glyph": comp.glyph, "name": comp.ratified_name,
+                        "candidates": comp.candidates or [],
+                        "used_in": used_in[:8], "back": c.back})
+    return {"due": out}

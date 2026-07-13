@@ -6,20 +6,67 @@ const UI = (() => {
     if (cls) el.className = cls; if (text != null) el.textContent = text;
     return el; };
 
-  /* ------------------------------------------------------------- SFX */
+  /* ------------------------------------------------ audio keep-alive
+     Windows/Bluetooth output pipelines go idle after a quiet spell and
+     take ~0.5s to wake — the clock keeps advancing meanwhile, so the
+     first syllables of the next clip get swallowed (heard app-wide as
+     audio "starting half a second in"). Holding a silent WebAudio
+     stream open keeps the device awake, so every clip — TTS, SFX,
+     karaoke, dojo — starts at its true beginning. */
+  let keepCtx = null;
+  function wakeAudio() {
+    if (keepCtx && keepCtx.state === "running") return;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    try {
+      if (!keepCtx) {
+        keepCtx = new Ctx();
+        const gain = keepCtx.createGain();
+        gain.gain.value = 0;               // pure silence; the open stream
+        const osc = keepCtx.createOscillator(); // is what keeps the device hot
+        osc.connect(gain);
+        gain.connect(keepCtx.destination);
+        osc.start();
+        window.__audioKeepAlive = keepCtx;  // debug/verification handle
+      }
+      if (keepCtx.state === "suspended") keepCtx.resume().catch(() => {});
+    } catch (e) { /* no WebAudio: nothing to keep alive */ }
+  }
+  // the app window allows autoplay (no-user-gesture-required); plain
+  // browsers need a first gesture — cover both
+  document.addEventListener("DOMContentLoaded", wakeAudio);
+  ["pointerdown", "keydown"].forEach(ev =>
+    document.addEventListener(ev, wakeAudio, {capture: true}));
+
+  /* ------------------------------------------------------------- SFX
+     Plays through the keep-alive WebAudio context (see below) so the
+     first milliseconds are never swallowed by a sleeping output device;
+     <audio> element fallback when WebAudio is unavailable. */
   const SFX = (() => {
-    const cache = {};      // name -> Audio | null (null = unavailable)
+    const cache = {};      // name -> Promise<AudioBuffer> | null (failed)
     let muted = localStorage.getItem("sfx_muted") === "1";
     function play(name) {
-      if (muted) return;
-      if (cache[name] === null) return;
-      if (cache[name]) { cache[name].currentTime = 0;
-        cache[name].play().catch(() => {}); return; }
-      const a = new Audio(`/api/media/sfx/${name}`);
-      a.volume = 0.45;
-      a.addEventListener("error", () => { cache[name] = null; });
-      cache[name] = a;
-      a.play().catch(() => {});
+      if (muted || cache[name] === null) return;
+      const ctx = window.__audioKeepAlive;
+      if (!ctx) {
+        const a = new Audio(`/api/media/sfx/${name}`);
+        a.volume = 0.45;
+        a.play().catch(() => {});
+        return;
+      }
+      cache[name] = cache[name] || fetch(`/api/media/sfx/${name}`)
+        .then(r => { if (!r.ok) throw new Error("sfx " + r.status);
+                     return r.arrayBuffer(); })
+        .then(ab => ctx.decodeAudioData(ab));
+      cache[name].then(buf => {
+        const src = ctx.createBufferSource();
+        const gain = ctx.createGain();
+        gain.gain.value = 0.45;
+        src.buffer = buf;
+        src.connect(gain);
+        gain.connect(ctx.destination);
+        src.start(ctx.currentTime + 0.04);
+      }).catch(() => { cache[name] = null; });
     }
     function toggle() {
       muted = !muted;
@@ -45,11 +92,130 @@ const UI = (() => {
     return t;
   }
 
+  /* --------------------------------------- highlight tools (app-wide)
+     Any element carrying data-hl (value = its context text) gets the
+     chat's highlight verbs on selection: 🎓 ask the teacher about the
+     fragment, 📇 learn it as a phrase card. data-hl-ref = provenance,
+     data-hl-lang = language. The chat keeps its own richer panel; this
+     covers every other room (drill reveals today, more tomorrow). */
+  const hlAsk = h("button", "ask-float", "🎓 ask about this");
+  const hlPhrase = h("button", "ask-float phrase", "📇 learn this phrase");
+  hlAsk.hidden = hlPhrase.hidden = true;
+  let hlSel = null;
+  let hlPanel = null;
+  document.addEventListener("DOMContentLoaded", () =>
+    document.body.append(hlAsk, hlPhrase));
+
+  function hlFragment(sel) {
+    // drop ruby <rt> readings before reading the selection's text
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return "";
+    const frag = sel.getRangeAt(0).cloneContents();
+    frag.querySelectorAll && frag.querySelectorAll("rt").forEach(rt => rt.remove());
+    return (frag.textContent || "").trim();
+  }
+
+  document.addEventListener("selectionchange", () => {
+    const sel = window.getSelection();
+    const text = hlFragment(sel);
+    const anchor = sel.anchorNode;
+    const node = anchor && (anchor.nodeType === 1 ? anchor
+                                                  : anchor.parentElement);
+    const host = node && node.closest && node.closest("[data-hl]");
+    if (!text || text.length > 200 || !host) {
+      hlAsk.hidden = hlPhrase.hidden = true;
+      return;
+    }
+    hlSel = {fragment: text, ctx: host.dataset.hl || "",
+             ref: host.dataset.hlRef || "", lang: host.dataset.hlLang || "ja"};
+    const r = sel.getRangeAt(0).getBoundingClientRect();
+    hlAsk.style.left = Math.max(8, r.left) + "px";
+    hlAsk.style.top = (r.bottom + window.scrollY + 6) + "px";
+    hlAsk.hidden = false;
+    hlPhrase.style.left = Math.max(8, r.left + hlAsk.offsetWidth + 6) + "px";
+    hlPhrase.style.top = hlAsk.style.top;
+    hlPhrase.hidden = false;
+  });
+
+  hlPhrase.onclick = () => {
+    if (!hlSel) return;
+    hlAsk.hidden = hlPhrase.hidden = true;
+    WS.api("/api/words/learn_phrase", {phrase: hlSel.fragment,
+      lang: hlSel.lang, context: hlSel.ctx, context_ref: hlSel.ref});
+    SFX.play("click");
+    toast("📇 phrase kept", `“${hlSel.fragment}” is becoming a flashcard`);
+    window.getSelection()?.removeAllRanges();
+  };
+
+  hlAsk.onclick = () => {
+    if (!hlSel) return;
+    hlAsk.hidden = hlPhrase.hidden = true;
+    askAbout(hlSel.fragment, hlSel.ctx, hlSel.lang);
+  };
+
+  /* public: open the ask-the-teacher panel about any fragment+context —
+     rooms call this directly (kanji wing) or via highlight (drills) */
+  function askAbout(fragment, ctx, lang) {
+    const sel = {fragment, ctx: ctx || "", lang: lang || "ja"};
+    if (!hlPanel) {
+      hlPanel = h("aside", "ask-panel");
+      const head = h("div", "ask-head");
+      head.append(h("b", "", "🎓 Ask the teacher"));
+      const x = h("button", "btn small", "✕");
+      x.style.marginLeft = "auto";
+      x.onclick = () => hlPanel.hidden = true;
+      head.append(x);
+      hlPanel.append(head);
+      hlPanel.append(h("div", "ask-fragment"));
+      const quicks = h("div", "ask-quicks");
+      ["Is this a special phrase?", "Why is this particle/word needed here?",
+       "How formal is this?"].forEach(q => {
+        const b = h("button", "ws-btn", q);
+        b.onclick = () => askIt(q);
+        quicks.append(b);
+      });
+      hlPanel.append(quicks);
+      const row = h("div", "chat-input");
+      row.style.padding = "8px 0";
+      const input = h("input");
+      input.placeholder = "or ask anything about the highlight…";
+      input.onkeydown = (e) => { if (e.key === "Enter") send.click(); };
+      const send = h("button", "btn primary", "ask");
+      send.onclick = () => {
+        const q = input.value.trim();
+        if (q) { input.value = ""; askIt(q); }
+      };
+      row.append(input, send);
+      hlPanel.append(row);
+      hlPanel.append(h("div", "ask-log"));
+      document.body.append(hlPanel);
+    }
+    hlPanel.dataset.ctx = sel.ctx;
+    hlPanel.dataset.fragment = sel.fragment;
+    hlPanel.dataset.lang = sel.lang;
+    hlPanel.querySelector(".ask-fragment").textContent = "「" + sel.fragment + "」";
+    hlPanel.querySelector(".ask-log").innerHTML = "";
+    hlPanel.hidden = false;
+    hlPanel.querySelector("input").focus();
+  };
+
+  async function askIt(question) {
+    const log = hlPanel.querySelector(".ask-log");
+    const qEl = h("div", "ask-q", "Q: " + question);
+    const aEl = h("div", "ask-a dim", "thinking…");
+    log.prepend(aEl);
+    log.prepend(qEl);
+    const d = await WS.api("/api/chat/ask_teacher", {
+      fragment: hlPanel.dataset.fragment, question,
+      context: hlPanel.dataset.ctx, lang: hlPanel.dataset.lang});
+    aEl.textContent = (d && d.answer) || "(no answer — try again)";
+    aEl.classList.remove("dim");
+  }
+
   // Unlock watcher: new pending celebrations become toasts everywhere
   // except Home (Home plays the full ceremony itself).
   const FEATURE_NAMES = {flashcards: "Flashcards", black_book: "Black Book",
     cloze: "Cloze", reorder: "Reorder", stranger: "Spot the Stranger",
-    dictation: "Dictation", reader: "The Reader", intensive_reading:
+    dictation: "The Advice Line", reader: "The Reader", intensive_reading:
     "Intensive Reading", karaoke: "Karaoke", extensive_listening: "Listening",
     kanji_genesis: "Kanji Genesis", dojo: "Shadowing Dojo", pimsleur:
     "Audio Sessions", eavesdropper: "The Eavesdropper", islands: "Islands",
@@ -225,5 +391,5 @@ const UI = (() => {
       showHelp();
   });
 
-  return {toast, SFX, showHelp};
+  return {toast, SFX, showHelp, askAbout};
 })();

@@ -28,7 +28,7 @@ RECORDINGS_DIR = DATA_DIR / "recordings"
 for _d in (DATA_DIR, AUDIO_CACHE_DIR, BACKUP_DIR, RECORDINGS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
-SCHEMA_VERSION = 4   # v4: knowledge_state unique key includes language
+SCHEMA_VERSION = 5   # v5: kanji gains readings + saved story + stale flag
 
 # ---------------------------------------------------------------- providers
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")

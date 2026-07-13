@@ -162,6 +162,12 @@ class Kanji(Base):
     char: Mapped[str] = mapped_column(String(4), unique=True)
     core_meanings: Mapped[list] = mapped_column(JSON, default=list)
     components: Mapped[list] = mapped_column(JSON, default=list)
+    kun_readings: Mapped[list] = mapped_column(JSON, default=list)
+    on_readings: Mapped[list] = mapped_column(JSON, default=list)
+    story: Mapped[str] = mapped_column(Text, default="")        # the mnemonic
+    stroke_note: Mapped[str] = mapped_column(Text, default="")
+    # a component rename makes dependent stories stale (schema v5)
+    story_stale: Mapped[bool] = mapped_column(Boolean, default=False)
     verified: Mapped[bool] = mapped_column(Boolean, default=False)
 
 

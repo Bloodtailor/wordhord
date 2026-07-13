@@ -1,16 +1,17 @@
-"""The four drills — cloze, reorder, Spot the Stranger, dictation. Items are
-views over verified pool sentences (offline play); they are the mastery
-system's production/perception gates. IME-aware: kana-normalized comparison."""
+"""The four drills — cloze, reorder, Spot the Stranger, and the Advice
+Line (the listening game that replaced dictation). Every room serves sets
+of 10 generated on demand from the student's own hoard (frontier
+prioritization: learn list first) with the facts + learning-profile
+documents as context; buffers refill in the background so the next set is
+always preloaded."""
 from __future__ import annotations
-
-import random
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
 from app.core import evidence
-from app.core.db import session_scope
-from app.core.models import Content, Lexeme
+from app.core.db import get_state, session_scope, set_state
+from app.core.models import Content
 from app.engine import rulebook
 from app.services import content_pool
 from app.web import render
@@ -18,123 +19,131 @@ from app.web import render
 router = APIRouter()
 
 DRILLS = {"cloze", "reorder", "stranger", "dictation"}
+# route key → generator kind (the dictation path keeps its unlock key and
+# URL; the room itself is the Advice Line now)
+SERVER_KIND = {"cloze": "cloze", "reorder": "reorder",
+               "stranger": "stranger", "dictation": "advice"}
 
 
 @router.get("/drills/{kind}", response_class=HTMLResponse)
 def page(kind: str, request: Request):
     if kind not in DRILLS:
         kind = "cloze"
+    from app.engine.generators import drill_sets
+    from app.services import languages
     with session_scope() as s:
-        return render.page(request, s, "drills.html", active=kind, drill=kind)
+        lang = languages.active_language(s)
+        resp = render.page(request, s, "drills.html", active=kind, drill=kind)
+    drill_sets.kick_refill_async(SERVER_KIND[kind], lang)  # preload ahead
+    return resp
 
 
-@router.get("/api/drills/batch")
-def batch(kind: str = "cloze", n: int = 10, lang: str = "ja", user: int = 1):
+def _collect(kind: str, lang: str, limit: int, user: int = 1) -> list[dict]:
+    """Serve unconsumed items (marking them consumed). Each item carries
+    its decorated envelope so the answer reveal renders through Word
+    Services — clickable words, furigana policy, learn-this, mining."""
+    from app.services import words as words_svc
     with session_scope() as s:
-        rows = content_pool.query(s, "drill_item", lang, limit=n * 3)
-    random.shuffle(rows)
-    items = []
-    for row in rows[:n]:
-        d = (row.envelope.get("meta") or {}).get("drill") or {}
-        if not d.get("words"):
-            continue
-        target = d.get("target", "")
-        words = d["words"]
-        item = {"content_id": row.id, "sentence": row.text,
-                "words": words, "gloss": d.get("gloss_en", ""),
-                "target": target,
-                "target_lexeme_id": _target_lexeme(row, target)}
-        if kind == "cloze":
-            item["blanked"] = row.text.replace(target, "＿＿", 1)
-            item["choices"] = _choices(target, rows, row.id)
-        elif kind == "stranger":
-            if not d.get("stranger_sentence"):
-                continue
-            item["sentence"] = d["stranger_sentence"]
-            item["stranger"] = d["stranger_word"]
-            words_out = _split_stranger(d)
-            if d.get("stranger_word") not in words_out:
-                continue  # can't reconstruct the swap — an unanswerable
-                          # drill is worse than one fewer item
-            item["stranger_words"] = words_out
-        elif kind == "reorder":
-            item["scrambled"] = random.sample(words, len(words))
-        items.append(item)
-    return {"items": items, "kind": kind,
+        rows = content_pool.query(s, f"drill2_{kind}", lang,
+                                  unconsumed_only=True, limit=limit)
+        out = []
+        for r in rows:
+            meta = (r.envelope.get("meta") or {}).get("drill2") or {}
+            out.append({"content_id": r.id, "sentence": r.text, **meta,
+                        "envelope": words_svc.decorate_envelope(
+                            s, user, dict(r.envelope), lang)})
+            r.consumed = True
+        return out
+
+
+def _active_key(gen_kind: str, lang: str, user: int) -> str:
+    return f"drill_active:{gen_kind}:{lang}:{user}"
+
+
+@router.get("/api/drills/set")
+def drill_set(kind: str = "cloze", lang: str = "ja", user: int = 1,
+              fresh: int = 0):
+    """The ACTIVE set persists: leaving mid-set (or restarting the app)
+    returns the same set with a resume offer; an unstarted set is simply
+    re-served — nothing regenerates until the set is completed or the
+    student explicitly asks to start fresh (?fresh=1).
+
+    Serving a new set: buffer hit = instant; a drained buffer forges now.
+    If another thread is mid-forge (the page load kicks one — that race
+    shipped an empty set once), WAIT for its items instead of bailing."""
+    import time
+    from app.engine.generators import drill_sets
+    gen_kind = SERVER_KIND.get(kind)
+    if gen_kind is None:
+        return {"error": "unknown drill"}
+    key = _active_key(gen_kind, lang, user)
+    if not fresh:
+        with session_scope() as s:
+            active = get_state(s, key) or {}
+        if active.get("items") and \
+                active.get("index", 0) < len(active["items"]):
+            return {"items": active["items"], "kind": kind,
+                    "resume": {"index": int(active.get("index") or 0),
+                               "right": int(active.get("right") or 0)}}
+    items = _collect(gen_kind, lang, 10, user)
+    if len(items) < 10:
+        drill_sets.ensure_buffer(gen_kind, lang, user, min_items=10)
+        for _ in range(60):                    # a forge takes ~30-60s
+            items += _collect(gen_kind, lang, 10 - len(items), user)
+            if len(items) >= 10:
+                break
+            time.sleep(2)
+    items = items[:10]
+    if items:
+        with session_scope() as s:
+            set_state(s, key, {"items": items, "index": 0, "right": 0})
+    drill_sets.kick_refill_async(gen_kind, lang, user)
+    return {"items": items, "kind": kind, "resume": None,
             "note": "" if items else
-            "No drill items shelved yet — they generate in the background "
-            "after your next conversation."}
+            "Couldn't forge a set — check spend caps and try again."}
 
 
-def _split_stranger(d: dict) -> list[str]:
-    """Word list of the stranger sentence (swap the replaced word in).
-    `words` come from the ORIGINAL sentence, so the replaced word is simply
-    the one that no longer appears in the stranger sentence — the old extra
-    `w in d["sentence"]` guard bailed whenever meta lacked a "sentence" key,
-    shipping the original word list with NO stranger in it (unanswerable)."""
-    words = list(d.get("words", []))
-    stranger = d.get("stranger_word", "")
-    ss = d.get("stranger_sentence", "")
-    replaced = None
-    for w in words:
-        if w and w != d.get("target") and w not in ss:
-            replaced = w
-            break
-    if replaced and stranger:
-        return [stranger if w == replaced else w for w in words]
-    return words
+def save_progress(kind: str, lang: str, user: int, index: int, right: int,
+                  done: bool = False):
+    gen_kind = SERVER_KIND.get(kind)
+    if gen_kind is None:
+        return
+    key = _active_key(gen_kind, lang, user)
+    with session_scope() as s:
+        if done:
+            set_state(s, key, {})
+        else:
+            active = get_state(s, key) or {}
+            active["index"] = int(index or 0)
+            active["right"] = int(right or 0)
+            set_state(s, key, active)
 
 
-def _choices(target: str, rows, exclude_id: int) -> list[str]:
-    pool = {(r.envelope.get("meta") or {}).get("drill", {}).get("target", "")
-            for r in rows if r.id != exclude_id}
-    pool.discard("")
-    pool.discard(target)
-    picks = random.sample(sorted(pool), min(3, len(pool))) if pool else []
-    out = picks + [target]
-    random.shuffle(out)
-    return out
-
-
-def _target_lexeme(row: Content, target: str) -> int | None:
-    for tok in row.envelope.get("tokens", []):
-        if tok.get("surface") == target and tok.get("lexeme_id"):
-            return tok["lexeme_id"]
-    for tok in row.envelope.get("tokens", []):
-        if tok.get("lexeme_id") and target and tok.get("surface", "") in target:
-            return tok["lexeme_id"]
-    return None
+@router.post("/api/drills/progress")
+async def progress(req: Request):
+    """The client reports after every answered item; done=True clears the
+    active set so the next visit serves a fresh one."""
+    b = await req.json()
+    save_progress(b.get("kind", ""), b.get("lang", "ja"), b.get("user", 1),
+                  b.get("index", 0), b.get("right", 0),
+                  done=bool(b.get("done")))
+    return {"ok": True}
 
 
 @router.post("/api/drills/answer")
 async def answer(req: Request):
-    """Kana-normalized comparison; kana-for-kanji accepted (IME-aware)."""
     b = await req.json()
     kind, user, lang = b.get("kind"), b.get("user", 1), b.get("lang", "ja")
     lex_id = b.get("target_lexeme_id")
     correct = bool(b.get("correct"))
-    if kind == "cloze" and b.get("typed") is not None:
-        with session_scope() as s:
-            lx = s.get(Lexeme, lex_id) if lex_id else None
-        typed = rulebook.normalize_kana(b["typed"])
-        accepted = {rulebook.normalize_kana(b.get("target", ""))}
-        if lx:
-            accepted.add(rulebook.normalize_kana(lx.lemma))
-            accepted.add(rulebook.normalize_kana(lx.lemma_reading))
-            for sp in (lx.spellings or []):
-                accepted.add(rulebook.normalize_kana(sp))
-        correct = typed in accepted
     if lex_id:
         signal_map = {
             "cloze": ("cloze_correct", "cloze_wrong", "produce"),
             "reorder": ("reorder_correct", "reorder_wrong", "produce"),
             "stranger": ("stranger_found", "stranger_missed", "produce"),
-            "dictation": ("dictation_exact", "dictation_partial", "hear"),
         }
         pos, neg, channel = signal_map.get(kind, signal_map["cloze"])
-        strength = 1.0
-        if kind == "cloze" and not b.get("typed"):
-            strength = 0.5  # picked, not typed — weaker production credit
+        strength = 0.5 if kind == "cloze" else 1.0  # picked, not typed
         with session_scope() as s:
             evidence.post(s, user=user, language=lang, item_type="lexeme",
                           item_id=lex_id, channel=channel,
@@ -146,21 +155,30 @@ async def answer(req: Request):
     return {"ok": True, "correct": correct}
 
 
-@router.post("/api/drills/dictation_check")
-async def dictation_check(req: Request):
-    """Per-word diff in kana-normalized space."""
+@router.post("/api/drills/advice_answer")
+async def advice_answer(req: Request):
+    """Advice Line: hearing credit for the friend's words — comprehension
+    was proven (or not) by the advice the student chose."""
     b = await req.json()
-    typed = rulebook.normalize_kana(b.get("typed", ""))
-    words = b.get("words", [])
-    diff = []
-    matched = 0
-    for w in words:
-        norm = rulebook.normalize_kana(w)
-        if rulebook.is_punct_token({"surface": w, "pos": ""}):
-            continue
-        hit = norm in typed
-        if hit:
-            matched += 1
-        diff.append({"word": w, "hit": hit})
-    return {"diff": diff, "matched": matched,
-            "total": len(diff), "exact": matched == len(diff) and len(diff) > 0}
+    user, lang = b.get("user", 1), b.get("lang", "ja")
+    correct = bool(b.get("correct"))
+    with session_scope() as s:
+        row = s.get(Content, b.get("content_id") or 0)
+        if row is not None:
+            posted = 0
+            for tok in (row.envelope.get("tokens") or []):
+                if posted >= 15:
+                    break
+                if tok.get("lexeme_id") and rulebook.is_content_word(tok):
+                    evidence.post(
+                        s, user=user, language=lang, item_type="lexeme",
+                        item_id=tok["lexeme_id"], channel="hear",
+                        signal="dictation_exact" if correct
+                        else "dictation_partial",
+                        strength=0.6 if correct else 0.3,
+                        activity="drill:advice",
+                        context_ref=f"content:{row.id}")
+                    posted += 1
+        from app.services import unlocks
+        unlocks.check_new_unlocks(s, user, lang)
+    return {"ok": True}

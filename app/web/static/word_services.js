@@ -8,6 +8,10 @@
 const WS = (() => {
   let pop = null;          // singleton popover element
   let audioEl = null;
+  let waSrc = null;        // current WebAudio source
+  let waCtx = null;
+  let playGen = 0;         // race guard: only the latest play() wins
+  const bufCache = {};     // url -> Promise<AudioBuffer>
 
   const HAS_KANJI = /[一-鿿㐀-䶿々]/;
 
@@ -26,11 +30,56 @@ const WS = (() => {
     return res.ok ? res.json() : null;
   }
 
+  function _ctx() {
+    if (window.__audioKeepAlive) return window.__audioKeepAlive;  // ui.js
+    if (!waCtx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      waCtx = C ? new C() : null;
+    }
+    return waCtx;
+  }
+
+  function stopAudio() {
+    if (audioEl) { audioEl.pause(); audioEl = null; }
+    if (waSrc) { try { waSrc.stop(); } catch (e) {} waSrc = null; }
+  }
+
+  /* Normal-speed clips play through WebAudio: decode fully, then schedule
+     onto the persistent (keep-alive) output stream — the first consonant
+     can't be swallowed by a sleeping device, because the stream never
+     sleeps and playback starts only when the whole buffer is ready.
+     Slow replays (speed ≠ 1) keep the <audio> element: it preserves pitch
+     when slowed, and by replay time the device is provably awake. */
   function playAudio(text, lang, speed) {
-    if (audioEl) { audioEl.pause(); }
-    audioEl = new Audio(`/api/words/audio?text=${encodeURIComponent(text)}&lang=${lang || "ja"}&speed=${speed || 1}`);
-    audioEl.play().catch(() => {});
-    return audioEl;
+    const url = `/api/words/audio?text=${encodeURIComponent(text)}&lang=${lang || "ja"}&speed=1`;
+    stopAudio();
+    const c = _ctx();
+    const gen = ++playGen;
+    if (!c || (speed && speed !== 1)) {
+      audioEl = new Audio(url);
+      if (speed) audioEl.playbackRate = speed;
+      audioEl.play().catch(() => {});
+      return audioEl;
+    }
+    if (c.state === "suspended") c.resume().catch(() => {});
+    bufCache[url] = bufCache[url] || fetch(url)
+      .then(r => { if (!r.ok) throw new Error("audio " + r.status);
+                   return r.arrayBuffer(); })
+      .then(ab => c.decodeAudioData(ab));
+    bufCache[url].then(buf => {
+      if (gen !== playGen) return;         // a newer play superseded this
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.connect(c.destination);
+      src.start(c.currentTime + 0.06);     // tiny scheduled lead-in
+      waSrc = src;
+    }).catch(() => {
+      delete bufCache[url];                // don't cache failures
+      if (gen !== playGen) return;
+      audioEl = new Audio(url);            // last resort: element path
+      audioEl.play().catch(() => {});
+    });
+    return {pause: stopAudio};
   }
 
   function closePopover() {
@@ -83,19 +132,28 @@ const WS = (() => {
           e.stopPropagation();
           const menu = h("div", "ws-intents");
           // phrases are learned by HIGHLIGHTING text now (chat.js), not here
-          [["whole-word", "the whole word"], ["kanji", "the kanji"],
-           ["reading", "the reading"]].forEach(([v, label]) => {
-            const b = h("button", "ws-btn ws-intent", label);
-            b.onclick = async (ev) => {
+          [["whole-word", "the whole word"], ["reading", "the reading"]]
+            .forEach(([v, label]) => {
+              const b = h("button", "ws-btn ws-intent", label);
+              b.onclick = async (ev) => {
+                ev.stopPropagation();
+                await api("/api/words/learn", {lexeme_id: tok.lexeme_id,
+                  lang: opts.lang || "ja", intent: v,
+                  intent_context: opts.contextRef || ""});
+                menu.replaceWith(h("div", "ws-queued", "queued ✓"));
+                if (opts.onQueue) opts.onQueue(tok);
+              };
+              menu.append(b);
+            });
+          // ja only: "the kanji" opens the Genesis view instead of queueing
+          if ((opts.lang || "ja") === "ja" && HAS_KANJI.test(data.lemma)) {
+            const kb = h("button", "ws-btn ws-intent", "the kanji ▸");
+            kb.onclick = (ev) => {
               ev.stopPropagation();
-              await api("/api/words/learn", {lexeme_id: tok.lexeme_id,
-                lang: opts.lang || "ja", intent: v,
-                intent_context: opts.contextRef || ""});
-              menu.replaceWith(h("div", "ws-queued", "queued ✓"));
-              if (opts.onQueue) opts.onQueue(tok);
+              kanjiView(tok, opts);
             };
-            menu.append(b);
-          });
+            menu.append(kb);
+          }
           learn.replaceWith(menu);
         };
         acts.append(learn);
@@ -158,6 +216,86 @@ const WS = (() => {
     const pw = Math.min(320, window.innerWidth - 24);
     pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pw - 12)) + "px";
     pop.style.top = (r.bottom + window.scrollY + 6) + "px";
+  }
+
+  /* ja-only kanji view: keeps the popover header (word/reading/🔊),
+     swaps everything under it for the per-character Genesis breakdown —
+     readings, meanings, learn, take-apart, and the combination card. */
+  async function kanjiView(tok, opts) {
+    if (!pop) return;
+    [...pop.children].slice(1).forEach(el => el.remove());  // keep the head
+    const wait = h("div", "dim small", "taking the kanji apart…");
+    pop.append(wait);
+    const d = await api("/api/kanji/breakdown",
+      {lexeme_id: tok.lexeme_id, lang: opts.lang || "ja"});
+    if (!pop) return;
+    wait.remove();
+    if (!d || d.error || !(d.kanji || []).length) {
+      pop.append(h("div", "dim small",
+        (d && d.error) || "couldn't take this word apart — try again"));
+      return;
+    }
+    d.kanji.forEach(k => {
+      const row = h("div", "kj-row");
+      const head = h("div", "kj-row-head");
+      head.append(h("span", "kj-char", k.char));
+      const info = h("div", "");
+      info.append(h("div", "", (k.meanings || []).join("・")));
+      if ((k.kun || []).length)
+        info.append(h("div", "dim small", "kun: " + k.kun.join("・")));
+      if ((k.on || []).length)
+        info.append(h("div", "dim small", "on: " + k.on.join("・")));
+      head.append(info);
+      row.append(head);
+      const acts = h("div", "ws-acts");
+      const learnB = h("button", "ws-btn",
+        k.has_card ? "in Genesis ✓" : "learn");
+      if (!k.has_card) learnB.onclick = async (e) => {
+        e.stopPropagation();
+        learnB.disabled = true;
+        const r = await api("/api/kanji/learn",
+          {char: k.char, lang: opts.lang || "ja"});
+        learnB.textContent = (r && r.ok) ? "in Genesis ✓" : "try again";
+        learnB.disabled = !!(r && r.ok);
+      };
+      const exp = h("button", "ws-btn", "▾ take apart");
+      exp.onclick = (e) => {
+        e.stopPropagation();
+        exp.remove();
+        const box = h("div", "kj-genesis");
+        (k.components || []).forEach(c => {
+          box.append(h("div", "small",
+            `${c.glyph}　` + (c.name ? `「${c.name}」`
+              : "(unnamed — name it in Kanji Genesis)")
+            + (c.role ? ` · ${c.role}` : "")));
+        });
+        if (k.story)
+          box.append(h("div", "ws-bridge",
+            (k.story_stale ? "⚠ " : "") + k.story));
+        if (k.story_stale)
+          box.append(h("div", "dim small",
+            "⚠ a component was renamed — rewrite this story in Kanji Genesis"));
+        row.append(box);
+      };
+      acts.append(learnB, exp);
+      row.append(acts);
+      pop.append(row);
+    });
+    const foot = h("div", "ws-acts");
+    const comboB = h("button", "ws-btn", "🗂 card for this combination");
+    comboB.onclick = async (e) => {
+      e.stopPropagation();
+      comboB.disabled = true;
+      const r = await api("/api/kanji/combo_card",
+        {lexeme_id: tok.lexeme_id, lang: opts.lang || "ja"});
+      comboB.textContent = (r && r.ok)
+        ? (r.duplicate ? "already carded ✓" : "carded ✓") : "failed — retry";
+      comboB.disabled = !!(r && r.ok);
+    };
+    const wingLink = h("a", "ws-why", "open Kanji Genesis →");
+    wingLink.href = "/kanji";
+    foot.append(comboB, wingLink);
+    pop.append(foot);
   }
 
   function renderToken(tok, opts) {

@@ -110,7 +110,8 @@ def due(user: int = 1, lang: str = "ja"):
     with session_scope() as s:
         rows = s.execute(select(Card).where(
             Card.user == user, Card.language == lang,
-            Card.suspended == False,  # noqa: E712
+            Card.item_type != "component",   # the component deck lives in
+            Card.suspended == False,  # noqa: E712  the kanji wing
             Card.due <= now).order_by(Card.due).limit(50)).scalars().all()
         # auto-suspend cards whose word mastered elsewhere ("knows this — resting")
         out = []
@@ -130,6 +131,31 @@ def due(user: int = 1, lang: str = "ja"):
                         "lexeme_id": c.item_id if c.item_type == "lexeme" else None,
                         "type": c.card_type})
         return {"due": out}
+
+
+@router.post("/api/cards/revise")
+async def revise(req: Request):
+    """✎ describe-an-edit: returns an LLM proposal, writes nothing."""
+    b = await req.json()
+    from app.services import words as words_svc
+    return words_svc.revise_card(b.get("user", 1), b.get("lang", "ja"),
+                                 int(b.get("card_id") or 0),
+                                 b.get("request") or "")
+
+
+@router.post("/api/cards/update")
+async def update_card(req: Request):
+    """Apply a previewed revision — exactly the text the student saw."""
+    b = await req.json()
+    with session_scope() as s:
+        c = s.get(Card, b.get("card_id") or 0)
+        if c is None:
+            return {"error": "no card"}
+        if b.get("front"):
+            c.front = str(b["front"])[:500]
+        if b.get("back"):
+            c.back = str(b["back"])[:1500]
+    return {"ok": True}
 
 
 @router.post("/api/cards/delete")
@@ -157,9 +183,11 @@ async def rate(req: Request):
         state, new_due = fsrs_adapter.review(dict(c.fsrs_state or {}), rating)
         c.fsrs_state = state
         c.due = new_due
-        if c.item_type == "lexeme":
-            evidence.post(s, user=user, language=lang, item_type="lexeme",
-                          item_id=c.item_id, channel="read_kanji_ctx",
+        if c.item_type in ("lexeme", "kanji", "component"):
+            channel = ("read_kanji_ctx" if c.item_type == "lexeme"
+                       else "read_kanji_alone")
+            evidence.post(s, user=user, language=lang, item_type=c.item_type,
+                          item_id=c.item_id, channel=channel,
                           signal={1: "fsrs_again", 2: "fsrs_hard",
                                   3: "fsrs_good", 4: "fsrs_easy"}[rating],
                           activity="flashcards")

@@ -48,6 +48,10 @@
       }
       const c = cards[i];
       const head = h('div', 'dim small', `${i + 1} of ${cards.length} `);
+      const edit = h('button', 'ws-btn', '✎');
+      edit.title = 'edit this card — describe the change you want';
+      edit.onclick = () => openEditor();
+      head.append(edit);
       const del = h('button', 'ws-btn', '🗑');
       del.title = 'delete this card permanently';
       del.onclick = async () => {
@@ -59,6 +63,56 @@
       };
       head.append(del);
       revP.append(head);
+
+      // ✎ describe-an-edit: LLM proposes, the student previews and keeps
+      // or discards — nothing changes until "keep"
+      function openEditor() {
+        if (revP.querySelector('.card-edit')) return;
+        const box = h('div', 'card-edit');
+        box.style.cssText = 'margin-top:14px;text-align:left';
+        const row = h('div', 'chat-input');
+        const input = h('input');
+        input.placeholder = 'describe the change — e.g. “add a few example sentences”';
+        const go = h('button', 'btn small primary', 'propose');
+        go.onclick = async () => {
+          const reqText = input.value.trim();
+          if (!reqText) return;
+          go.disabled = true; go.textContent = '…';
+          const d = await WS.api('/api/cards/revise',
+            {card_id: c.id, lang: LANG, request: reqText});
+          go.disabled = false; go.textContent = 'propose';
+          box.querySelector('.ask-card-preview')?.remove();
+          box.querySelector('.card-edit-acts')?.remove();
+          if (!d || d.error) {
+            UI.toast('✎', (d && d.error) || 'no proposal — try again');
+            return;
+          }
+          const prev = h('div', 'ask-card-preview');
+          const pf = h('div', 'ask-card-front', d.front);
+          pf.style.whiteSpace = 'pre-line';
+          prev.append(pf, h('div', 'ask-card-back', d.back));
+          box.append(prev);
+          const acts = h('div', 'ws-acts card-edit-acts');
+          const keep = h('button', 'btn small primary', 'keep this change');
+          keep.onclick = async () => {
+            await WS.api('/api/cards/update',
+              {card_id: c.id, front: d.front, back: d.back, lang: LANG});
+            c.front = d.front; c.back = d.back;
+            show();                          // re-render, updated
+          };
+          const discard = h('button', 'btn small', 'discard');
+          discard.onclick = () => box.remove();
+          acts.append(keep, discard);
+          box.append(acts);
+        };
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') go.click();
+        });
+        row.append(input, go);
+        box.append(row);
+        revP.append(box);
+        input.focus();
+      }
       // fronts/backs render through Word Services: clickable words,
       // furigana rules, the popover — same machinery as teacher turns
       const wsOpts = {lang: LANG, activity: 'flashcards',
@@ -111,6 +165,7 @@
       });
       revP.append(buttons);
       document.onkeydown = (e) => {
+        if (e.target.tagName === 'INPUT') return;   // typing in ✎ editor
         if (!buttons.hidden && '1234'.includes(e.key))
           buttons.children[+e.key - 1].click();
         else if (buttons.hidden && (e.key === ' ' || e.key === 'Enter')) flip.click();

@@ -18,7 +18,11 @@ _running = False
 
 BUFFERS = [
     # (kind, target_count, generator) — cheapest-per-minute first
-    ("drill_item", 20, "drills"),      # 2 sessions ahead
+    ("drill2_cloze", 10, "drill2"),    # one full set preloaded per drill
+    ("drill2_stranger", 10, "drill2"),
+    ("drill2_reorder", 10, "drill2"),
+    ("drill2_advice", 10, "drill2"),
+    ("drill_item", 20, "drills"),      # dojo + bidirectional still consume
     ("reader", 2, "reader"),           # 2 original stories shelved
     ("eavesdrop", 1, "eavesdrop"),     # stage 9 wires the generator
     ("episode", 0, "episode"),         # stage 8: only when >= 15 due
@@ -35,7 +39,11 @@ def ensure(kind: str, lang: str, count: int) -> int:
         return 0
     from app.engine import generators
     added = 0
-    if kind == "drill_item":
+    if kind.startswith("drill2_"):
+        from app.engine.generators import drill_sets
+        added = drill_sets.ensure_buffer(kind.removeprefix("drill2_"),
+                                         lang, min_items=count)
+    elif kind == "drill_item":
         added = generators.gen_drill_batch(lang, n=min(10, count - have))
     elif kind == "reader":
         for _ in range(count - have):

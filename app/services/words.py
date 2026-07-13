@@ -250,6 +250,53 @@ def mine_card(user: int, language: str, text: str, word: str,
     return True
 
 
+def revise_card(user: int, language: str, card_id: int, request: str,
+                llm: Llm | None = None) -> dict:
+    """✎ in flashcard review: describe a change ('add a few example
+    sentences'), the LLM rewrites the card, the student previews and
+    confirms. NOTHING is written here — /api/cards/update applies exactly
+    the previewed text after the student keeps it."""
+    from app.engine import envelope as eng_envelope
+    from app.services import languages
+    request = (request or "").strip()[:300]
+    if not request:
+        return {"error": "empty"}
+    with session_scope() as s:
+        c = s.get(Card, card_id)
+        if c is None or c.user != user:
+            return {"error": "no card"}
+        front, back, ctype = c.front, c.back, c.card_type
+        native = _native_name(s, user)
+    lang_name = languages.name_en(language)
+    cloze_note = ""
+    if ctype == "cloze":
+        cloze_note = ("The front is a cloze: keep the ＿＿ blank and never "
+                      "reveal the hidden word on the front. The back's FIRST "
+                      "line must remain the full target-language sentence "
+                      "(it is read aloud on flip).\n")
+    try:
+        raw = (llm or _default_llm)([{"role": "user", "content":
+            f"You edit ONE {lang_name} flashcard to a student's request.\n"
+            f"CARD TYPE: {ctype}\n"
+            f"CURRENT FRONT:\n{front}\n"
+            f"CURRENT BACK:\n{back}\n"
+            f"THE STUDENT'S REQUEST: {request}\n"
+            + cloze_note +
+            "Apply the request; keep everything they did not ask to change. "
+            f"Explanations and glosses in {native}; example sentences in "
+            f"{lang_name}, each with a short {native} translation. Keep it "
+            "a flashcard, not an essay.\n"
+            'Reply ONLY JSON: {"front": "...", "back": "..."}'}])
+        data = eng_envelope.parse_llm_json(raw)
+        new_front = str(data.get("front") or "").strip()[:500]
+        new_back = str(data.get("back") or "").strip()[:1500]
+    except Exception:
+        new_front = new_back = ""
+    if not new_front or not new_back:
+        return {"error": "revision unavailable — try wording it differently"}
+    return {"ok": True, "front": new_front, "back": new_back}
+
+
 def tl_definition(user: int, language: str, lexeme_id: int,
                   llm: Llm | None = None) -> dict:
     """📖 in the popover: define the word IN the target language, built
@@ -367,6 +414,7 @@ def phrase_card(user: int, language: str, phrase: str, context_text: str = "",
     means). Replaces the popover's old 'this phrase' learn intent."""
     from app.engine import envelope as eng_envelope
     from app.services import fsrs_adapter
+    from app.services import languages
     phrase = phrase.strip()
     if not phrase:
         return False
@@ -374,6 +422,7 @@ def phrase_card(user: int, language: str, phrase: str, context_text: str = "",
         if _card_exists(s, user, "phrase", phrase):
             return False
         native = _native_name(s, user)
+    reading_help = languages.features(language).get("reading_help", "")
     back = _containing_sentence(context_text, phrase) if context_text else ""
     try:
         raw = (llm or _default_llm)([{"role": "user", "content":
@@ -383,7 +432,8 @@ def phrase_card(user: int, language: str, phrase: str, context_text: str = "",
             + (f"IT APPEARED IN: {context_text[:600]}\n" if context_text else "")
             + "Reply ONLY JSON: "
             f'{{"translation": "<the phrase in {native}, natural>", '
-            '"reading": "<reading of the phrase, empty if the script needs '
+            f'"reading": "<reading of the phrase as {reading_help}; NEVER '
+            'romanization for non-Latin scripts; empty if the script needs '
             'none>", '
             '"note": "<one short note on nuance/register/when to use it, '
             'or empty>"}'}])

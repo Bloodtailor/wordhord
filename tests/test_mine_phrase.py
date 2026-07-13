@@ -163,6 +163,52 @@ def _seed_word(s, lemma, reading, pos, gloss):
     return lx
 
 
+def test_revise_card_proposes_without_writing(local_scope):
+    s = local_scope
+    card = Card(user=1, language="ja", item_type="pattern", item_id=0,
+                card_type="cloze",
+                front="新しい曲の作り方に、＿＿ていないから？",
+                back="新しい曲の作り方に、ハマっていないから？\n"
+                     "ハマっ（はまっ）— to be into")
+    s.add(card)
+    s.flush()
+    seen = {}
+
+    def llm(messages):
+        seen["prompt"] = messages[0]["content"]
+        return json.dumps({
+            "front": "新しい曲の作り方に、＿＿ていないから？",
+            "back": "新しい曲の作り方に、ハマっていないから？\n"
+                    "ハマっ（はまっ）— to be into\n"
+                    "例: ゲームにハマっています。— I'm hooked on a game."},
+            ensure_ascii=False)
+
+    res = words.revise_card(1, "ja", card.id,
+                            "add a few example sentences for ハマる", llm=llm)
+    assert res["ok"] and "ゲームにハマっています" in res["back"]
+    # the LLM saw the current card + the request, with the cloze guard
+    assert "ハマっ（はまっ）— to be into" in seen["prompt"]
+    assert "add a few example sentences" in seen["prompt"]
+    assert "keep the ＿＿ blank" in seen["prompt"]
+    # and NOTHING was written — only /api/cards/update applies it
+    assert card.back.count("\n") == 1
+    assert "例" not in card.back
+
+
+def test_revise_card_guards(local_scope):
+    assert "error" in words.revise_card(1, "ja", 999, "whatever")
+    card = Card(user=1, language="ja", item_type="pattern", item_id=0,
+                card_type="phrase", front="仕方がない", back="it can't be helped")
+    local_scope.add(card)
+    local_scope.flush()
+    assert "error" in words.revise_card(1, "ja", card.id, "   ")
+
+    def broken(_messages):
+        raise RuntimeError("down")
+    assert "error" in words.revise_card(1, "ja", card.id, "add nuance",
+                                        llm=broken)
+
+
 def test_tl_definition_prefers_known_and_caches(local_scope):
     lx = _seed_word(local_scope, "犬", "いぬ", "noun", "dog")
     calls = {"n": 0}

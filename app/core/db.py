@@ -114,6 +114,7 @@ def init_db():
     Base.metadata.create_all(engine)
     if not fresh:
         _migrate_v4()
+        _migrate_v5()
     with engine.connect() as conn:
         conn.execute(text(f"PRAGMA user_version={config.SCHEMA_VERSION}"))
         conn.commit()
@@ -147,6 +148,22 @@ def _migrate_v4():
             "SELECT id, user, language, item_type, item_id, channel, alpha, "
             "beta, status, exposures, last_seen FROM ks_v3"))
         conn.execute(text("DROP TABLE ks_v3"))
+        conn.commit()
+
+
+def _migrate_v5():
+    """v4→v5: kanji gains kun/on readings, the saved mnemonic (story), a
+    stroke note, and story_stale (set when a component is renamed).
+    Purely additive — create_all doesn't ALTER existing tables."""
+    with engine.connect() as conn:
+        cols = {r[1] for r in conn.execute(text("PRAGMA table_info(kanji)"))}
+        for name, ddl in (("kun_readings", "TEXT DEFAULT '[]'"),
+                          ("on_readings", "TEXT DEFAULT '[]'"),
+                          ("story", "TEXT DEFAULT ''"),
+                          ("stroke_note", "TEXT DEFAULT ''"),
+                          ("story_stale", "INTEGER DEFAULT 0")):
+            if name not in cols:
+                conn.execute(text(f"ALTER TABLE kanji ADD COLUMN {name} {ddl}"))
         conn.commit()
 
 

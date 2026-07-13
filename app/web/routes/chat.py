@@ -260,17 +260,20 @@ async def ask_teacher(req: Request):
         return {"error": "empty"}
     with session_scope() as s:
         msg = s.get(ChatMessage, b.get("msg_id") or 0)
-        full_text = msg.text if msg else ""
-        chat_kind = msg.chat if msg else "main"
         native = _native_name(s, user)
-        recent = s.execute(select(ChatMessage).where(
-            ChatMessage.user == user, ChatMessage.language == lang,
-            ChatMessage.chat == chat_kind,
-            ChatMessage.id <= (msg.id if msg else 0))
-            .order_by(ChatMessage.id.desc()).limit(6)).scalars().all()[::-1]
-        context = "\n".join(
-            f"{'Teacher' if m.role == 'teacher' else 'Student'}: {m.text[:200]}"
-            for m in recent)
+        if msg is not None:
+            full_text = msg.text
+            recent = s.execute(select(ChatMessage).where(
+                ChatMessage.user == user, ChatMessage.language == lang,
+                ChatMessage.chat == msg.chat, ChatMessage.id <= msg.id)
+                .order_by(ChatMessage.id.desc()).limit(6)).scalars().all()[::-1]
+            context = "\n".join(
+                f"{'Teacher' if m.role == 'teacher' else 'Student'}: {m.text[:200]}"
+                for m in recent)
+        else:
+            # non-chat rooms (drill reveals…) send their own context text
+            full_text = (b.get("context") or "")[:800]
+            context = full_text or "(a standalone sentence from an exercise)"
     res = providers.deepseek_chat([
         {"role": "system", "content":
             f"You are a patient language teacher's assistant. The student "

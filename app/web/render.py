@@ -27,7 +27,7 @@ FEATURE_LABELS = {
     "cloze": ("✏️ Cloze", "/drills/cloze"),
     "reorder": ("🔀 Reorder", "/drills/reorder"),
     "stranger": ("🕵️ Spot the Stranger", "/drills/stranger"),
-    "dictation": ("👂 Dictation", "/drills/dictation"),
+    "dictation": ("🤝 Advice Line", "/drills/dictation"),
     "reader": ("📖 Reader", "/reader"),
     "intensive_reading": ("🔬 Intensive Reading", "/reader/intensive"),
     "karaoke": ("🎤 Karaoke", "/karaoke"),

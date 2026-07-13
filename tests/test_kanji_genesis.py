@@ -1,0 +1,141 @@
+"""Kanji Genesis service — breakdown, learn, combo cards, the Congress
+rename→stale-story chain, and the auto component deck. No network."""
+from __future__ import annotations
+
+import json
+from contextlib import contextmanager
+
+import pytest
+from sqlalchemy import select
+
+from app.core.models import Card, Component, Evidence, Kanji, Lexeme, Sense
+from app.services import kanji_service as ks
+
+
+@pytest.fixture()
+def wired(db_session, monkeypatch):
+    @contextmanager
+    def scope():
+        yield db_session
+    monkeypatch.setattr(ks, "session_scope", scope)
+    return db_session
+
+
+def _llm_for(char="毎", comp="毋"):
+    def llm(_messages):
+        return json.dumps({"kanji": [{
+            "char": char, "meanings": ["every", "each"],
+            "kun": ["ごと"], "on": ["マイ"],
+            "components": [{"glyph": comp, "role": "semantic",
+                            "name_candidates": ["the sealed jar",
+                                                "the barred window"]}],
+            "story": f"The {comp} appears every single day.",
+            "stroke_note": "top stroke first"}]}, ensure_ascii=False)
+    return llm
+
+
+def test_ensure_kanji_data_generates_once(wired):
+    calls = {"n": 0}
+    base = _llm_for()
+
+    def counting(messages):
+        calls["n"] += 1
+        return base(messages)
+
+    data = ks.ensure_kanji_data(["毎"], llm=counting)
+    k = data["毎"]
+    assert k["kun"] == ["ごと"] and k["on"] == ["マイ"]
+    assert k["meanings"] == ["every", "each"]
+    assert "every single day" in k["story"] and not k["story_stale"]
+    assert k["components"][0]["glyph"] == "毋"
+    assert k["components"][0]["candidates"] == ["the sealed jar",
+                                                "the barred window"]
+    # the component got its automatic flashcard (the separate deck)
+    comp = wired.execute(select(Component).where(
+        Component.glyph == "毋")).scalars().first()
+    card = wired.execute(select(Card).where(
+        Card.item_type == "component", Card.item_id == comp.id)).scalars().first()
+    assert card is not None and card.front == "毋"
+    assert "unnamed" in card.back
+    # complete data → the second ask never touches the LLM
+    ks.ensure_kanji_data(["毎"], llm=counting)
+    assert calls["n"] == 1
+
+
+def test_rename_flags_stories_and_updates_card(wired):
+    ks.ensure_kanji_data(["毎"], llm=_llm_for())
+    comp = wired.execute(select(Component).where(
+        Component.glyph == "毋")).scalars().first()
+    assert ks.set_component_name(wired, comp.id, "the sealed jar")
+    k = wired.execute(select(Kanji).where(Kanji.char == "毎")).scalars().first()
+    assert k.story_stale is True                 # story used the old world
+    card = wired.execute(select(Card).where(
+        Card.item_type == "component", Card.item_id == comp.id)).scalars().first()
+    assert card.back.startswith("the sealed jar")
+    assert "毎" in card.back                      # seen-inside line
+
+
+def test_learn_kanji_cards_once_and_posts_evidence(wired):
+    llm = _llm_for()
+    assert ks.learn_kanji(1, "ja", "毎", llm=llm)["ok"]
+    assert ks.learn_kanji(1, "ja", "毎", llm=llm)["ok"]   # idempotent card
+    cards = wired.execute(select(Card).where(
+        Card.item_type == "kanji")).scalars().all()
+    assert len(cards) == 1
+    assert cards[0].front == "毎" and "kun: ごと" in cards[0].back
+    ev = wired.execute(select(Evidence).where(
+        Evidence.item_type == "kanji")).scalars().all()
+    assert len(ev) == 2 and ev[0].activity == "kanji_genesis"
+
+
+def test_combo_card_lists_each_kanji(wired):
+    def llm(_messages):
+        return json.dumps({"kanji": [
+            {"char": "毎", "meanings": ["every"], "kun": ["ごと"], "on": ["マイ"],
+             "components": [], "story": "s1", "stroke_note": ""},
+            {"char": "日", "meanings": ["day", "sun"], "kun": ["ひ"], "on": ["ニチ"],
+             "components": [], "story": "s2", "stroke_note": ""}]},
+            ensure_ascii=False)
+
+    lx = Lexeme(language="ja", lemma="毎日", lemma_reading="まいにち",
+                pos_class="noun", band=1, spellings=["毎日"],
+                verified_status="unverified")
+    wired.add(lx)
+    wired.flush()
+    wired.add(Sense(lexeme=lx.id, gloss_native="every day"))
+    wired.flush()
+    res = ks.combo_card(1, "ja", lx.id, llm=llm)
+    assert res["ok"]
+    card = wired.execute(select(Card).where(
+        Card.card_type == "kanji-combo")).scalars().first()
+    assert card.front == "毎日"
+    assert "まいにち — every day" in card.back
+    assert "毎（" in card.back and "日（" in card.back
+    assert ks.combo_card(1, "ja", lx.id, llm=llm).get("duplicate")
+
+
+def test_refresh_story_uses_new_names(wired):
+    ks.ensure_kanji_data(["毎"], llm=_llm_for())
+    comp = wired.execute(select(Component).where(
+        Component.glyph == "毋")).scalars().first()
+    ks.set_component_name(wired, comp.id, "the sealed jar")
+
+    def llm(messages):
+        assert "the sealed jar" in messages[0]["content"]   # names fed in
+        return '{"story": "The sealed jar opens every morning."}'
+
+    res = ks.refresh_story("毎", llm=llm)
+    assert res["ok"]
+    k = wired.execute(select(Kanji).where(Kanji.char == "毎")).scalars().first()
+    assert k.story == "The sealed jar opens every morning."
+    assert k.story_stale is False
+
+
+def test_wing_counts_and_components(wired):
+    ks.learn_kanji(1, "ja", "毎", llm=_llm_for())
+    w = ks.wing(1, "ja")
+    chars = {k["char"]: k for k in w["kanji"]}
+    assert "毎" in chars and chars["毎"]["has_card"]
+    comps = {c["glyph"]: c for c in w["components"]}
+    assert "毋" in comps and "毎" in comps["毋"]["used_in"]
+    assert w["component_due"] >= 1               # the auto card is due now
