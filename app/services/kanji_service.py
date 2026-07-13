@@ -189,6 +189,104 @@ def breakdown(chars: list[str], user: int = 1) -> dict[str, dict]:
     return out
 
 
+_STATUS_RANK = {"mastered": 0, "familiar": 1, "learning": 2,
+                "encountered": 3, "unseen": 4}
+
+
+def words_with_kanji(char: str, user: int = 1, lang: str = "ja") -> list[dict]:
+    """Every word in the hoard containing this kanji, with the learner's
+    status — the detail card's 'seen in your words' section. Best-known
+    words first: recognizing the kanji inside a mastered word is the hook."""
+    from app.core import estimator
+    from app.core.models import KnowledgeState, Sense
+    out: list[dict] = []
+    with session_scope() as s:
+        lex_ids = list(s.execute(
+            select(LexemeKanji.lexeme).where(LexemeKanji.char == char)
+            .distinct()).scalars())
+        if not lex_ids:
+            return []
+        status_by = {r.item_id: r.status for r in s.execute(
+            select(KnowledgeState).where(
+                KnowledgeState.user == user, KnowledgeState.language == lang,
+                KnowledgeState.item_type == "lexeme",
+                KnowledgeState.item_id.in_(lex_ids),
+                KnowledgeState.channel == estimator.OVERALL)).scalars()}
+        for lx in s.execute(select(Lexeme).where(
+                Lexeme.id.in_(lex_ids),
+                Lexeme.language == lang)).scalars():
+            if lx.is_function_word or lx.non_study:
+                continue
+            sense = s.execute(select(Sense).where(Sense.lexeme == lx.id)
+                              .order_by(Sense.id)).scalars().first()
+            out.append({"lexeme_id": lx.id, "lemma": lx.lemma,
+                        "reading": lx.lemma_reading,
+                        "gloss": sense.gloss_native if sense else "",
+                        "status": status_by.get(lx.id, "unseen")})
+    out.sort(key=lambda w: (_STATUS_RANK.get(w["status"], 5), w["lemma"]))
+    return out
+
+
+def ensure_component_notes(glyphs: list[str],
+                           llm: Llm | None = None) -> dict[str, str]:
+    """Generate-once per component: the 'about this piece' paragraph for
+    the Congress — what the shape depicts, what it contributes inside
+    kanji, its traditional radical name(s), and the naming space (this
+    app's candidates and the student's ratified name; never textbook/
+    Heisig keywords — ledger: derivative-work hygiene). Stored in
+    Component.canon_notes; one batched LLM call covers the missing ones."""
+    glyphs = [g for g in dict.fromkeys(glyphs) if g][:12]
+    if not glyphs:
+        return {}
+    with session_scope() as s:
+        comps = {c.glyph: c for c in s.execute(select(Component).where(
+            Component.glyph.in_(glyphs))).scalars()}
+    missing = [g for g in glyphs if g in comps and not comps[g].canon_notes]
+    if missing:
+        hints = []
+        for g in missing:
+            c = comps[g]
+            names = [x.get("name") for x in (c.candidates or [])
+                     if x.get("name")]
+            if c.ratified_name:
+                hints.append(f"{g} (the student calls it "
+                             f"「{c.ratified_name}」)")
+            elif names:
+                hints.append(f"{g} (name candidates: {', '.join(names[:3])})")
+            else:
+                hints.append(g)
+        try:
+            raw = (llm or _default_llm)([{"role": "user", "content":
+                "For each kanji component below, write ONE short paragraph "
+                "(3-4 sentences) for a learner: what the shape depicts or "
+                "derives from, what meaning or sound it tends to contribute "
+                "inside kanji, its traditional Japanese radical name(s) if "
+                "it has any (e.g. さんずい), and the different ways a "
+                "student might reasonably name it — weave in the names "
+                "given in parentheses. NEVER use Heisig or other textbook "
+                "keyword names.\n"
+                "COMPONENTS: " + "; ".join(hints) + "\n"
+                'Reply ONLY JSON: {"components": '
+                '[{"glyph": "...", "note": "..."}]}'}])
+            data = eng_envelope.parse_llm_json(raw).get("components", [])
+        except Exception:
+            data = []
+        by_glyph = {d.get("glyph"): str(d.get("note") or "").strip()
+                    for d in data if isinstance(d, dict)}
+        with session_scope() as s:
+            for g in missing:
+                note = by_glyph.get(g)
+                if note:
+                    comp = s.execute(select(Component).where(
+                        Component.glyph == g)).scalars().first()
+                    if comp is not None:
+                        comp.canon_notes = note[:800]
+    with session_scope() as s:
+        return {c.glyph: c.canon_notes for c in s.execute(
+            select(Component).where(Component.glyph.in_(glyphs))).scalars()
+            if c.canon_notes}
+
+
 def learn_kanji(user: int, lang: str, char: str, llm: Llm | None = None) -> dict:
     """learn (this kanji) → a kanji flashcard + Genesis learning claim."""
     data = ensure_kanji_data([char], user, llm=llm).get(char)
@@ -371,6 +469,7 @@ def wing(user: int = 1, lang: str = "ja") -> dict:
                               "name": comp.ratified_name,
                               "candidates": comp.candidates or [],
                               "used_in": used_in,
+                              "note": comp.canon_notes or "",
                               "status": comp_status.get(comp.id, "unseen")})
         import datetime as dt
         due_count = s.execute(select(func.count()).select_from(Card).where(

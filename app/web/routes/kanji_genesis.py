@@ -97,6 +97,32 @@ async def ratify(req: Request):
     return {"ok": ok}
 
 
+@router.get("/api/kanji/words")
+def kanji_words(char: str = "", lang: str = "ja", user: int = 1):
+    """Words in the hoard that contain this kanji — the detail card's
+    'seen in your words' section."""
+    guard = _ja_only(lang)
+    if guard:
+        return guard
+    char = char.strip()[:1]
+    if not char:
+        return {"error": "which kanji?"}
+    return {"char": char,
+            "words": kanji_service.words_with_kanji(char, user, lang)}
+
+
+@router.post("/api/kanji/component_info")
+async def component_info(req: Request):
+    """'About this piece' paragraphs for the Congress — generated once
+    per component, then read from the stored note."""
+    b = await req.json()
+    guard = _ja_only(b.get("lang", "ja"))
+    if guard:
+        return guard
+    glyphs = [str(g).strip()[:2] for g in (b.get("glyphs") or []) if g]
+    return {"notes": kanji_service.ensure_component_notes(glyphs)}
+
+
 @router.get("/api/kanji/component_cards")
 def component_cards(lang: str = "ja", user: int = 1):
     """The component deck — separate from the main flashcards."""

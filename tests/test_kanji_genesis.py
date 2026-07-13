@@ -8,7 +8,8 @@ from contextlib import contextmanager
 import pytest
 from sqlalchemy import select
 
-from app.core.models import Card, Component, Evidence, Kanji, Lexeme, Sense
+from app.core.models import (Card, Component, Evidence, Kanji, Lexeme,
+                             LexemeKanji, Sense)
 from app.services import kanji_service as ks
 
 
@@ -129,6 +130,48 @@ def test_refresh_story_uses_new_names(wired):
     k = wired.execute(select(Kanji).where(Kanji.char == "毎")).scalars().first()
     assert k.story == "The sealed jar opens every morning."
     assert k.story_stale is False
+
+
+def test_words_with_kanji_lists_hoard_words(wired):
+    lx = Lexeme(language="ja", lemma="毎日", lemma_reading="まいにち",
+                pos_class="noun", band=1)
+    wired.add(lx)
+    wired.flush()
+    wired.add(Sense(lexeme=lx.id, gloss_native="every day"))
+    wired.add(LexemeKanji(lexeme=lx.id, char="毎", position=0))
+    wired.add(LexemeKanji(lexeme=lx.id, char="日", position=1))
+    wired.flush()
+    words = ks.words_with_kanji("毎")
+    assert [w["lemma"] for w in words] == ["毎日"]
+    assert words[0]["reading"] == "まいにち"
+    assert words[0]["gloss"] == "every day"
+    assert words[0]["status"] == "unseen"
+    assert ks.words_with_kanji("水") == []
+
+
+def test_component_notes_generate_once_and_reach_the_wing(wired):
+    ks.ensure_kanji_data(["毎"], llm=_llm_for())
+    calls = {"n": 0}
+
+    def llm(messages):
+        calls["n"] += 1
+        assert "毋" in messages[0]["content"]
+        assert "the sealed jar" in messages[0]["content"]   # candidates fed in
+        return json.dumps({"components": [{
+            "glyph": "毋",
+            "note": "A sealed jar shape; inside kanji it whispers 'do not'."}]},
+            ensure_ascii=False)
+
+    notes = ks.ensure_component_notes(["毋"], llm=llm)
+    assert "sealed jar" in notes["毋"]
+    comp = wired.execute(select(Component).where(
+        Component.glyph == "毋")).scalars().first()
+    assert comp.canon_notes.startswith("A sealed jar")
+    # stored → the second ask never touches the LLM
+    ks.ensure_component_notes(["毋"], llm=llm)
+    assert calls["n"] == 1
+    comps = {c["glyph"]: c for c in ks.wing(1, "ja")["components"]}
+    assert "sealed jar" in comps["毋"]["note"]
 
 
 def test_wing_counts_and_components(wired):
