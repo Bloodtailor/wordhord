@@ -12,3 +12,6 @@ __pycache__/
 Thumbs.db
 .DS_Store
 e2e_results.log
+
+# harness-managed worktree checkouts (sessions' scratch copies)
+.claude/worktrees/
