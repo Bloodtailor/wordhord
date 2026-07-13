@@ -35,21 +35,40 @@
   }
 
   /* ------------------------------------------------ 漢字 the kanji map */
-  async function kanjiTab(filter) {
+  const FLT = {status: '', comp: ''};   // the table's two filters
+  let detail = null;                    // the card that mounts UNDER the table
+
+  async function kanjiTab() {
     if (!W && !(await loadWing())) return;
     panel.innerHTML = '';
     const counts = W.counts || {};
     const filters = h('div', 'ws-acts');
     ['', 'encountered', 'learning', 'familiar', 'mastered'].forEach(st => {
-      const b = h('button', 'btn small' + (st === (filter || '') ? ' primary' : ''),
+      const b = h('button', 'btn small' + (st === FLT.status ? ' primary' : ''),
         (st || 'all') + (counts[st] ? ` (${counts[st]})` : ''));
-      b.onclick = () => kanjiTab(st);
+      b.onclick = () => { FLT.status = st; kanjiTab(); };
       filters.append(b);
     });
+    // filter by component — pick a piece, see every kanji built with it
+    const compSel = document.createElement('select');
+    const comps = (W.components || []).filter(c => (c.used_in || []).length)
+      .sort((a, b) => b.used_in.length - a.used_in.length);
+    compSel.append(new Option('🏛 any component', ''));
+    comps.forEach(c => compSel.append(new Option(
+      `${c.glyph} ${c.name ? `「${c.name}」` : ''}(${c.used_in.length})`,
+      c.glyph, false, c.glyph === FLT.comp)));
+    compSel.onchange = () => { FLT.comp = compSel.value; kanjiTab(); };
+    filters.append(compSel);
     panel.append(filters);
+    const inComp = FLT.comp ? new Set(
+      ((W.components || []).find(c => c.glyph === FLT.comp) || {}).used_in || []
+    ) : null;
     const field = h('div', '', '');
     field.style.cssText = 'line-height:2.6;margin-top:10px';
-    (W.kanji || []).filter(k => !filter || k.status === filter).forEach(k => {
+    const shown = (W.kanji || []).filter(k =>
+      (!FLT.status || k.status === FLT.status) &&
+      (!inComp || inComp.has(k.char)));
+    shown.forEach(k => {
       const sp = h('span', 'badge',
         k.char + (k.story_stale ? '⚠' : k.has_card ? '🗂' : ''));
       sp.style.cssText = 'font-size:22px;margin:3px;cursor:pointer;' +
@@ -59,45 +78,47 @@
       sp.onclick = () => kanjiDetail(k.char);
       field.append(sp);
     });
-    if (!(W.kanji || []).length)
-      field.append(h('div', 'dim', 'kanji arrive with your words — meet more in conversation'));
+    if (!shown.length)
+      field.append(h('div', 'dim', (W.kanji || []).length
+        ? 'nothing matches these filters'
+        : 'kanji arrive with your words — meet more in conversation'));
     panel.append(field);
+    detail = h('div', '', '');
+    panel.append(detail);
   }
 
   async function kanjiDetail(char) {
-    panel.innerHTML = '';
+    if (!detail) return;
+    if (!W && !(await loadWing())) return;   // a ratify may have dropped it
+    detail.innerHTML = '';
+    const card = h('div', 'card', '');
+    card.style.marginTop = '14px';
     const big = h('div', '', char);
     big.style.cssText = 'font-size:90px;text-align:center';
-    panel.append(big, h('div', 'dim small', 'taking it apart…'));
+    card.append(big, h('div', 'dim small', 'taking it apart…'));
+    detail.append(card);
+    card.scrollIntoView({behavior: 'smooth', block: 'nearest'});
     const d = await WS.api('/api/kanji/breakdown', {word: char, lang: LANG});
-    panel.innerHTML = '';
+    card.innerHTML = '';
     const k = d && d.kanji && d.kanji[0];
-    if (!k) { panel.textContent = (d && d.error) || 'no luck — try again'; return; }
-    panel.append(big);
+    if (!k) { card.textContent = (d && d.error) || 'no luck — try again'; return; }
+    card.append(big);
     const mn = h('div', '', (k.meanings || []).join('・'));
     mn.style.textAlign = 'center';
-    panel.append(mn);
+    card.append(mn);
     const reads = h('div', 'dim small', '');
     reads.style.textAlign = 'center';
     reads.textContent = [(k.kun || []).length ? 'kun: ' + k.kun.join('・') : '',
                          (k.on || []).length ? 'on: ' + k.on.join('・') : '']
                         .filter(Boolean).join('　');
-    panel.append(reads);
-    const comps = h('div', '', '');
-    comps.style.margin = '12px 0';
-    (k.components || []).forEach(c => {
-      comps.append(h('div', 'small', `${c.glyph}　` +
-        (c.name ? `「${c.name}」` : '(unnamed — see Components)') +
-        (c.role ? ` · ${c.role}` : '')));
-    });
-    panel.append(comps);
+    card.append(reads);
     if (k.story) {
       const st = h('div', 'ws-bridge', (k.story_stale ? '⚠ ' : '') + k.story);
-      panel.append(st);
+      card.append(st);
       if (k.story_stale) {
         const warn = h('div', 'dim small',
           '⚠ a component was renamed since this story was written');
-        panel.append(warn);
+        card.append(warn);
         const rw = h('button', 'btn small', 'rewrite the story with my names');
         rw.onclick = async () => {
           rw.disabled = true; rw.textContent = 'rewriting…';
@@ -105,10 +126,10 @@
           if (r && r.story) { st.textContent = r.story; warn.remove(); rw.remove(); }
           else { rw.textContent = 'failed — retry'; rw.disabled = false; }
         };
-        panel.append(rw);
+        card.append(rw);
       }
     }
-    if (k.stroke_note) panel.append(h('div', 'dim small', '✍ ' + k.stroke_note));
+    if (k.stroke_note) card.append(h('div', 'dim small', '✍ ' + k.stroke_note));
     const acts = h('div', 'ws-acts');
     const learn = h('button', 'btn small primary',
       k.has_card ? 'in Genesis ✓' : 'learn this kanji');
@@ -123,76 +144,168 @@
       `The kanji ${char}: meanings ${(k.meanings || []).join(', ')}; ` +
       `components ${(k.components || []).map(c => c.glyph + (c.name ? `(${c.name})` : '')).join(' ')}; ` +
       `story: ${k.story || '(none)'}`, LANG);
-    const back = h('button', 'btn small', '← the map');
-    back.onclick = () => { W = null; kanjiTab(); };
-    acts.append(learn, ask, back);
-    panel.append(acts);
+    const close = h('button', 'btn small', '✕ close');
+    close.onclick = () => { detail.innerHTML = ''; };
+    acts.append(learn, ask, close);
+    card.append(acts);
+
+    // 📖 the hoard's words that use this kanji — open on demand
+    const wk = (W.kanji || []).find(x => x.char === char);
+    const wordsSec = h('div', '', '');
+    wordsSec.style.marginTop = '10px';
+    const wToggle = h('button', 'btn small', `📖 words in your hoard with ${char}` +
+      (wk && wk.in_words ? ` (${wk.in_words})` : ''));
+    const wList = h('div', '', '');
+    wList.style.margin = '8px 0 0 4px';
+    wList.hidden = true;
+    let wLoaded = false;
+    wToggle.onclick = async () => {
+      if (wLoaded) { wList.hidden = !wList.hidden; return; }
+      wToggle.disabled = true;
+      const r = await WS.api(
+        `/api/kanji/words?char=${encodeURIComponent(char)}&lang=${LANG}`);
+      wToggle.disabled = false;
+      wList.innerHTML = '';
+      ((r && r.words) || []).forEach(w => {
+        const row = h('div', 'small',
+          `${w.lemma}${w.reading ? `（${w.reading}）` : ''}` +
+          `${w.gloss ? ' — ' + w.gloss : ''}`);
+        if (w.status !== 'unseen') row.append(h('span', 'dim small', `　${w.status}`));
+        wList.append(row);
+      });
+      if (!((r && r.words) || []).length)
+        wList.append(h('div', 'dim small', 'none yet — meet it in more words'));
+      wLoaded = true;
+      wList.hidden = false;
+    };
+    wordsSec.append(wToggle, wList);
+    card.append(wordsSec);
+
+    // 🏛 beneath the card: this kanji's pieces, Congress-style — rename here
+    const glyphs = (k.components || []).map(c => c.glyph).filter(Boolean);
+    if (glyphs.length) {
+      if (glyphs.some(g => !(W.components || []).some(c => c.glyph === g)))
+        await loadWing();     // the breakdown minted new components
+      const rows = glyphs.map(g =>
+        (W.components || []).find(c => c.glyph === g)).filter(Boolean);
+      if (rows.length) {
+        const congress = h('div', '', '');
+        congress.style.marginTop = '14px';
+        congress.append(h('h4', '', '🏛 the pieces — name them here'));
+        rows.forEach(c => {
+          const bc = (k.components || []).find(x => x.glyph === c.glyph);
+          congress.append(congressRow(c, () => kanjiDetail(char),
+                                      bc && bc.role));
+        });
+        detail.append(congress);
+        fillNotes(rows, congress);
+      }
+    }
+    detail.scrollIntoView({behavior: 'smooth', block: 'start'});
   }
 
   /* --------------------------------------------- 🏛 the component roster */
+  // One Congress row — used by the roster tab AND under the kanji card.
+  // c is a wing-format component; onRatified (optional) runs after a rename;
+  // role (optional) is this component's job inside the kanji being viewed.
+  function congressRow(c, onRatified, role) {
+    const row = h('div', '', '');
+    row.style.margin = '10px 0';
+    const top = h('div', '', '');
+    top.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap';
+    const gl = h('span', '', c.glyph);
+    gl.style.cssText = 'font-size:26px';
+    top.append(gl);
+    const nameSpot = h('span', '', '');
+    const paintName = () => {
+      nameSpot.innerHTML = '';
+      if (c.name) {
+        const nm = h('span', '', `「${c.name}」`);
+        nm.style.color = 'var(--accent)';
+        nm.title = 'tap to rename';
+        nm.style.cursor = 'pointer';
+        nm.onclick = () => { c.name = null; paintName(); };
+        nameSpot.append(nm);
+      } else {
+        (c.candidates || []).slice(0, 3).forEach(cand => {
+          const b = h('button', 'btn small', cand.name);
+          b.onclick = () => ratify(c, cand.name, paintName, onRatified);
+          b.style.margin = '2px';
+          nameSpot.append(b);
+        });
+        const own = h('input');
+        own.placeholder = 'your own name…';
+        own.style.width = '140px';
+        own.onkeydown = (e) => {
+          if (e.key === 'Enter' && own.value.trim())
+            ratify(c, own.value.trim(), paintName, onRatified);
+        };
+        nameSpot.append(own);
+      }
+    };
+    paintName();
+    top.append(nameSpot);
+    top.append(h('span', 'dim small',
+      (c.used_in || []).length ? 'in: ' + c.used_in.join(' ') : ''));
+    top.append(h('span', 'dim small', c.status !== 'unseen' ? c.status : ''));
+    if (role) top.append(h('span', 'dim small', role));
+    const ask = h('button', 'ws-btn', '🎓');
+    ask.title = 'ask about this component';
+    ask.onclick = () => UI.askAbout(c.glyph,
+      `The kanji component ${c.glyph}` +
+      (c.name ? ` (which the student calls 「${c.name}」)` : '') +
+      `, seen inside: ${(c.used_in || []).join(' ')}`, LANG);
+    top.append(ask);
+    row.append(top);
+    const note = h('div', 'dim small', c.note || '');
+    note.style.cssText = 'margin:4px 0 0 2px;max-width:640px';
+    note.dataset.noteFor = c.glyph;
+    row.append(note);
+    return row;
+  }
+
+  // The 'about this piece' paragraphs — generated once server-side, then
+  // painted into the rows. 12 per visit (batched LLM call); the rest fill
+  // in on later visits.
+  async function fillNotes(comps, container) {
+    const missing = comps.filter(c => !c.note).map(c => c.glyph).slice(0, 12);
+    if (!missing.length) return;
+    container.querySelectorAll('[data-note-for]').forEach(n => {
+      if (missing.includes(n.dataset.noteFor) && !n.textContent)
+        n.textContent = '…studying this piece…';
+    });
+    const r = await WS.api('/api/kanji/component_info',
+                           {glyphs: missing, lang: LANG});
+    const notes = (r && r.notes) || {};
+    comps.forEach(c => { if (notes[c.glyph]) c.note = notes[c.glyph]; });
+    container.querySelectorAll('[data-note-for]').forEach(n => {
+      const g = n.dataset.noteFor;
+      if (notes[g]) n.textContent = notes[g];
+      else if (missing.includes(g)) n.textContent = '';
+    });
+  }
+
   async function componentsTab() {
     if (!W && !(await loadWing())) return;
     panel.innerHTML = '';
     panel.append(h('h3', '', '🏛 the Component Congress'));
     panel.append(h('div', 'dim small',
       'every piece needs a name — yours is law. Renaming flags every kanji story built on the old name.'));
-    (W.components || []).forEach(c => {
-      const row = h('div', '', '');
-      row.style.cssText = 'margin:10px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap';
-      const gl = h('span', '', c.glyph);
-      gl.style.cssText = 'font-size:26px';
-      row.append(gl);
-      const nameSpot = h('span', '', '');
-      const paintName = () => {
-        nameSpot.innerHTML = '';
-        if (c.name) {
-          const nm = h('span', '', `「${c.name}」`);
-          nm.style.color = 'var(--accent)';
-          nm.title = 'tap to rename';
-          nm.style.cursor = 'pointer';
-          nm.onclick = () => { c.name = null; paintName(); };
-          nameSpot.append(nm);
-        } else {
-          (c.candidates || []).slice(0, 3).forEach(cand => {
-            const b = h('button', 'btn small', cand.name);
-            b.onclick = () => ratify(c, cand.name, paintName);
-            b.style.margin = '2px';
-            nameSpot.append(b);
-          });
-          const own = h('input');
-          own.placeholder = 'your own name…';
-          own.style.width = '140px';
-          own.onkeydown = (e) => {
-            if (e.key === 'Enter' && own.value.trim())
-              ratify(c, own.value.trim(), paintName);
-          };
-          nameSpot.append(own);
-        }
-      };
-      paintName();
-      row.append(nameSpot);
-      row.append(h('span', 'dim small',
-        (c.used_in || []).length ? 'in: ' + c.used_in.join(' ') : ''));
-      row.append(h('span', 'dim small', c.status !== 'unseen' ? c.status : ''));
-      const ask = h('button', 'ws-btn', '🎓');
-      ask.title = 'ask about this component';
-      ask.onclick = () => UI.askAbout(c.glyph,
-        `The kanji component ${c.glyph}` +
-        (c.name ? ` (which the student calls 「${c.name}」)` : '') +
-        `, seen inside: ${(c.used_in || []).join(' ')}`, LANG);
-      row.append(ask);
-      panel.append(row);
-    });
-    if (!(W.components || []).length)
+    const comps = W.components || [];
+    comps.forEach(c => panel.append(congressRow(c)));
+    if (!comps.length)
       panel.append(h('div', 'dim', 'components appear as kanji get taken apart'));
+    else
+      fillNotes(comps, panel);
   }
 
-  async function ratify(c, name, repaint) {
+  async function ratify(c, name, repaint, then) {
     await WS.api('/api/kanji/ratify', {component_id: c.id, name});
     c.name = name;
     repaint();
     UI.toast('🏛 ratified', `${c.glyph} is now 「${name}」 — dependent stories flagged for rewrite`);
     W = null;   // stale counts/flags: reload on next tab switch
+    if (then) then();
   }
 
   /* ------------------------------------------- 🗂 the component deck */
