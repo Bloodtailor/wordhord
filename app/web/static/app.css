@@ -342,6 +342,19 @@ rt.ws-furi-hidden { visibility: hidden; }
 .game-end .big-emoji { font-size: 56px; animation: pop .4s ease; }
 .game-end h3 { margin: 8px 0 4px; }
 @keyframes pop { 0% { transform: scale(.4); } 70% { transform: scale(1.15); } }
+
+.weather-report { overflow-x: auto; margin-bottom: 16px; }
+.weather-table { border-collapse: collapse; width: 100%; min-width: 420px; }
+.weather-table th, .weather-table td { text-align: center; padding: 6px 4px;
+  font-size: 20px; border-bottom: 1px solid var(--border-soft); }
+.weather-table th { font-size: 13px; color: var(--ink-dim); font-weight: 500; }
+.weather-table th.today { color: var(--accent); font-weight: 700; }
+.weather-table td.row-icon { font-size: 17px; text-align: left; padding-left: 2px; }
+.weather-table td.today { background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-radius: 6px; }
+.weather-table td.future { color: var(--ink-dim); opacity: .4; }
+
+.hidden-legend { flex-wrap: wrap; justify-content: center; margin-top: 4px; }
 .lookup-hint { text-align: center; font-size: 12.5px; color: var(--ink-faint);
   margin-top: 10px; }
 body.lookup-mode .game-tile, body.lookup-mode [data-lex] { cursor: help;

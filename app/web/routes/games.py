@@ -36,18 +36,16 @@ SIMON_VERBS = [
 ]
 
 WEATHER_QS = [
-    {"q": "きょうは あついですか？", "opts": [["🥵", "あつい"], ["🥶", "さむい"],
+    {"icon": "🌡️", "q": "きょうは あついですか？", "opts": [["🥵", "あつい"], ["🥶", "さむい"],
                                               ["😊", "ちょうどいい"]]},
-    {"q": "あさごはんを たべましたか？", "opts": [["🍞", "たべました"],
+    {"icon": "🍞", "q": "あさごはんを たべましたか？", "opts": [["🍞", "たべました"],
                                                   ["❌", "たべて いません"],
                                                   ["☕", "コーヒーだけ"]]},
-    {"q": "きょうの きぶんは どうですか？", "opts": [["😄", "げんき"],
+    {"icon": "😊", "q": "きょうの きぶんは どうですか？", "opts": [["😄", "げんき"],
                                                      ["😴", "ねむい"],
                                                      ["😐", "まあまあ"]]},
-    {"q": "きょうは そとに いきますか？", "opts": [["🚶", "いきます"],
-                                                   ["🏠", "いえに います"],
-                                                   ["🤷", "わかりません"]]},
 ]
+WEEKDAY_JA = ["月", "火", "水", "木", "金", "土", "日"]  # date.weekday(): Mon=0
 
 
 @router.get("/games", response_class=HTMLResponse)
@@ -71,7 +69,8 @@ def game_page(gid: str, request: Request):
     emoji, name, _, _ = config.WING_GAMES[gid]
     with session_scope() as s:
         return render.page(request, s, "game.html", active="games",
-                           gid=gid, gname=f"{emoji} {name}")
+                           gid=gid, gname=f"{emoji} {name}",
+                           generate_images=config.GAMES_GENERATE_IMAGES)
 
 
 @router.get("/api/games/words")
@@ -135,29 +134,49 @@ def simon(lang: str = "ja", user: int = 1):
 
 # ---------------------------------------------------------------- weather
 
+def _weather_week(state: dict, today: dt.date) -> list[dict]:
+    """Monday-start week, so the report reads like a real weekly forecast."""
+    monday = today - dt.timedelta(days=today.weekday())
+    out = []
+    for i in range(7):
+        d = monday + dt.timedelta(days=i)
+        answers = state.get(d.isoformat(), {})
+        out.append({
+            "label": WEEKDAY_JA[i], "today": d == today, "future": d > today,
+            "answers": [answers.get(str(qi), {}).get("emoji")
+                        for qi in range(len(WEATHER_QS))],
+        })
+    return out
+
+
 @router.get("/api/games/weather")
 def weather(lang: str = "ja", user: int = 1):
-    today = dt.date.today().isoformat()
+    today = dt.date.today()
     with session_scope() as s:
         state = get_state(s, f"weather:{user}:{lang}") or {}
-    days = sorted(state.keys())[-8:]
-    if today in state:
-        return {"answered": True,
-                "strip": [{"day": d[5:], "emoji": state[d]["emoji"]} for d in days]}
-    q = WEATHER_QS[dt.date.today().toordinal() % len(WEATHER_QS)]
-    return {"answered": False, "question": q,
-            "strip": [{"day": d[5:], "emoji": state[d]["emoji"]} for d in days]}
+    today_answers = state.get(today.isoformat(), {})
+    next_qi = next((i for i in range(len(WEATHER_QS))
+                    if str(i) not in today_answers), None)
+    return {"week": _weather_week(state, today),
+            "icons": [q["icon"] for q in WEATHER_QS],
+            "done_today": next_qi is None,
+            "question": None if next_qi is None
+            else {"qi": next_qi, **WEATHER_QS[next_qi]}}
 
 
 @router.post("/api/games/weather")
 async def weather_answer(req: Request):
     b = await req.json()
     user, lang = b.get("user", 1), b.get("lang", "ja")
+    qi = int(b.get("qi", -1))
+    if not 0 <= qi < len(WEATHER_QS):
+        return {"ok": False}
     today = dt.date.today().isoformat()
     with session_scope() as s:
         state = get_state(s, f"weather:{user}:{lang}") or {}
-        if today not in state:
-            state[today] = {"emoji": b.get("emoji", ""), "text": b.get("text", "")}
+        day = state.setdefault(today, {})
+        if str(qi) not in day:
+            day[str(qi)] = {"emoji": b.get("emoji", ""), "text": b.get("text", "")}
             set_state(s, f"weather:{user}:{lang}", state)
             # ledger: weather answers are facts about the student — the one
             # non-chat memory writer, by exception
@@ -186,15 +205,6 @@ GAME_TASKS = {
         'Exactly one sensible option per scene (shuffle which position). '
         'End: {"end_line": "<happy ending line>"}. '
         'Reply {"scenes": [...], "end_line": "..."}'),
-    "picture": (
-        'Build 2 Picture-Talk scenes FROM the given words. Each: {"art": '
-        '"<4-6 emoji tableau using the words>", "steps": [{"lad": "yes/no", '
-        '"q": "<beginner Japanese yes/no question about the scene>", "opts": '
-        '[{"text": "はい", "ok": true}, {"text": "いいえ", "ok": false}]}, '
-        '{"lad": "either/or", "q": "<either/or question>", "opts": [2 options, '
-        'one ok]}, {"lad": "wh-", "q": "<what/where question>", "opts": [3 '
-        'options with emoji, one ok]}]}. Questions must be answerable from '
-        'the emoji alone. Reply {"scenes": [...]}'),
     "rush": (
         'Write 6 very short natural Japanese sentences (3-6 words each) using '
         'the given words, all in kana with spaces between words. Each: '
@@ -239,10 +249,6 @@ def _envelope_rounds(game: str, lang: str, data: dict):
             for o in sc.get("opts", []):
                 texts.append(o.get("text", ""))
         texts.append(data.get("end_line", ""))
-    elif game == "picture":
-        for sc in data.get("scenes", []):
-            for st in sc.get("steps", []):
-                texts.append(st.get("q", ""))
     texts = [t for t in texts if t]
     if texts:
         import threading
@@ -257,10 +263,11 @@ def _envelope_rounds(game: str, lang: str, data: dict):
 
 
 def _attach_scene_images(game: str, data: dict, lang: str = "ja"):
-    """Picture Talk / Fork scenes get a generated-illustration key; the
-    client shows the emoji tableau instantly and swaps in the art when the
-    image endpoint has it (emoji is the permanent fallback)."""
-    if game not in ("picture", "fork"):
+    """Fork scenes get a generated-illustration key; the client shows the
+    emoji tableau instantly and swaps in the art when the image endpoint has
+    it (emoji is the permanent fallback). Off by default (config flag) — Fork
+    wasn't asked to change, unlike Picture Talk (see _gen_picture_scene)."""
+    if not config.GAMES_GENERATE_IMAGES or game != "fork":
         return
     from app.services import media
     for sc in data.get("scenes", []):
@@ -273,8 +280,125 @@ def _attach_scene_images(game: str, data: dict, lang: str = "ja"):
             continue
 
 
+# --------------------------------------------------- picture talk (image-first)
+# Aaron's ask (2026-07-13): the picture IS the scene now, not an emoji
+# tableau with art bolted on. Pipeline per scene: (1) pick a natural word
+# combo + an illustrator brief, (2) generate the image FOR REAL (synchronous
+# — the question-writer needs the actual pixels), (3) Gemini vision describes
+# what the image actually shows (ground truth), (4) questions are written
+# from that description, so they're always answerable from the picture.
+
+def _gen_picture_scene(word_list: str, lang: str) -> dict | None:
+    import base64
+    from pathlib import Path
+
+    from app.services import media
+
+    try:
+        brief_raw = providers.deepseek_chat(
+            [{"role": "user", "content":
+              f"From these {lang} words a beginner knows: {word_list}\n"
+              "Pick 3-5 that combine naturally and describe, in English, in "
+              "one sentence for a children's-picture-book illustrator, a "
+              "simple coherent scene using them. "
+              'Reply JSON: {"subject": "<scene for the illustrator>"}'}],
+            json_mode=True, temperature=0.9, max_tokens=200)["text"]
+        subject = eng_envelope.parse_llm_json(brief_raw).get("subject", "")
+    except Exception:
+        return None
+    if not subject:
+        return None
+
+    key = media.scene_key(subject, lang)
+    media.register_scene(subject, lang)
+    path = media.scene_image(key, subject, lang)
+    if not path:
+        return None
+
+    try:
+        img_b64 = base64.b64encode(Path(path).read_bytes()).decode()
+        desc_raw = providers.gemini_generate(
+            "Describe this children's-picture-book illustration for a "
+            "language-learning app: the concrete visible objects, animals, "
+            "people, colors, and any action, in plain English, so a teacher "
+            "can write comprehension questions about exactly what is drawn. "
+            'Reply JSON: {"description": "<1-2 sentences>", '
+            '"elements": ["<visible element>", "..."]}',
+            image_b64=img_b64, json_mode=True)["text"]
+        desc = eng_envelope.parse_llm_json(desc_raw)
+    except Exception:
+        return None
+    if not desc.get("description"):
+        return None
+
+    try:
+        q_raw = providers.deepseek_chat(
+            [{"role": "user", "content":
+              f'A picture shows: {desc["description"]} '
+              f'(visible: {", ".join(desc.get("elements", []))}). '
+              f'Write 3 beginner {lang} questions ANSWERABLE FROM THE '
+              'PICTURE ALONE, most concrete/easy first: '
+              '{"lad": "yes/no", "q": "<beginner question>", "opts": '
+              '[{"text": "はい", "ok": true}, {"text": "いいえ", "ok": false}]}, '
+              '{"lad": "either/or", "q": "<either/or question about a '
+              'visible element>", "opts": [2 options, exactly one ok]}, '
+              '{"lad": "wh-", "q": "<what/where/how-many question>", '
+              '"opts": [3 options, exactly one ok]}. '
+              'Reply JSON: {"steps": [...]}'}],
+            json_mode=True, temperature=0.8, max_tokens=800)["text"]
+        steps = eng_envelope.parse_llm_json(q_raw).get("steps", [])
+    except Exception:
+        return None
+    if not steps:
+        return None
+    return {"image_key": key, "steps": steps}
+
+
+def _gen_picture_rounds(lang: str, user: int) -> dict:
+    with session_scope() as s:
+        ws = wing_pool.game_words(s, lang, 12, user, require_emoji=False)
+    word_list = "・".join(w["kana"] or w["lemma"] for w in ws)
+    scenes = [sc for sc in (_gen_picture_scene(word_list, lang)
+                            for _ in range(2)) if sc]
+    if scenes:
+        _envelope_picture_scenes(lang, scenes)
+    return {"scenes": scenes}
+
+
+def _envelope_picture_scenes(lang: str, scenes: list[dict]):
+    """No-raw-text law: every multi-word TL string enters the pool."""
+    from app.engine import twopass
+    texts = [t for sc in scenes for st in sc.get("steps", [])
+             if (t := st.get("q", ""))]
+    if not texts:
+        return
+    import threading
+
+    def worker():
+        try:
+            twopass.annotate_batch(texts, lang, store_kind="wing_picture")
+        except Exception:
+            pass  # rounds still playable; batch re-annotates on refresh
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
 @router.get("/api/games/rounds/{game}")
 def rounds(game: str, lang: str = "ja", user: int = 1, hero: str = ""):
+    if game == "picture":
+        cache_key = f"game_rounds:picture:{lang}"
+        with session_scope() as s:
+            cached = get_state(s, cache_key)
+            if cached and cached.get("_used", 0) < 2:  # serve twice, then refresh
+                cached["_used"] = cached.get("_used", 0) + 1
+                set_state(s, cache_key, cached)
+                return cached
+        data = _gen_picture_rounds(lang, user)
+        if data.get("scenes"):
+            data["_used"] = 1
+            with session_scope() as s:
+                set_state(s, cache_key, data)
+        return data
     if game not in GAME_TASKS:
         return {"error": "unknown game"}
     cache_key = f"game_rounds:{game}:{lang}" + (f":{hero}" if hero else "")

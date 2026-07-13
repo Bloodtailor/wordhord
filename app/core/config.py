@@ -53,6 +53,11 @@ LLM_CONTEXT_TOKENS = int(os.getenv("LLM_CONTEXT_TOKENS") or "131072")
 FACTS_CONTEXT_FILL = 0.7
 FACTS_UPDATE_EVERY = 8   # chat messages between automatic facts passes
 
+# Off by default (Aaron's call, 2026-07-12): the 11 wing games no longer
+# trigger Gemini image generation for word tiles or picture/fork scenes —
+# emoji is the only art. Flip per-surface when he asks for images back.
+GAMES_GENERATE_IMAGES = False
+
 IMAGE_CACHE_DIR = DATA_DIR / "content-cache" / "images"
 SFX_CACHE_DIR = DATA_DIR / "content-cache" / "sfx"
 for _d in (IMAGE_CACHE_DIR, SFX_CACHE_DIR):

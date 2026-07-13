@@ -25,7 +25,7 @@ SETS = {
          ("reader", "📖 a reader page", "/reader"),
          ("chat", "💬 the conversation — take your time", "/chat")],
 }
-WING_SET = [("weather", "⛅ today's question", "/games/weather"),
+WING_SET = [("weather", "⛅ today's 3 questions", "/games/weather"),
             ("garden", "🌱 one garden lesson", "/garden"),
             ("basics", "💬 Basics Chat", "/basics-chat")]
 
