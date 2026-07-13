@@ -180,9 +180,13 @@ def gemini_image(prompt: str, *, model: str | None = None,
 
 def elevenlabs_tts(text: str, voice_id: str, *, model: str | None = None,
                    language_code: str | None = None,
+                   output_format: str | None = None,
                    timeout: float = 60.0) -> bytes:
     """language_code FORCES the output language (turbo/flash v2.5) — without
-    it the model guesses per clip and reads kanji as Mandarin on short text."""
+    it the model guesses per clip and reads kanji as Mandarin on short text.
+    output_format (e.g. "pcm_24000") switches the response from mp3 to raw
+    PCM — used for episode stitching, where concatenating mp3 frames needs
+    ffmpeg but concatenating raw samples doesn't."""
     if not config.ELEVENLABS_API_KEY:
         raise ProviderError("elevenlabs", "no API key configured")
     state = spend.guard(spend.tts_cost(len(text)), kind="audio")
@@ -191,16 +195,15 @@ def elevenlabs_tts(text: str, voice_id: str, *, model: str | None = None,
     body = {"text": text, "model_id": model or config.ELEVENLABS_MODEL}
     if language_code:
         body["language_code"] = language_code
-    r = httpx.post(
-        f"{config.ELEVENLABS_BASE}/text-to-speech/{voice_id}",
-        headers={"xi-api-key": config.ELEVENLABS_API_KEY},
-        json=body, timeout=timeout)
+    url = f"{config.ELEVENLABS_BASE}/text-to-speech/{voice_id}"
+    if output_format:
+        url += f"?output_format={output_format}"
+    r = httpx.post(url, headers={"xi-api-key": config.ELEVENLABS_API_KEY},
+                   json=body, timeout=timeout)
     if r.status_code == 400 and language_code and "language" in r.text.lower():
         body.pop("language_code")  # model without enforcement: retry plain
-        r = httpx.post(
-            f"{config.ELEVENLABS_BASE}/text-to-speech/{voice_id}",
-            headers={"xi-api-key": config.ELEVENLABS_API_KEY},
-            json=body, timeout=timeout)
+        r = httpx.post(url, headers={"xi-api-key": config.ELEVENLABS_API_KEY},
+                       json=body, timeout=timeout)
     if r.status_code != 200:
         raise ProviderError("elevenlabs", f"HTTP {r.status_code}: {r.text[:200]}",
                             r.status_code)

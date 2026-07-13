@@ -208,3 +208,39 @@ def cached_only(text: str, lang: str, voice: str | None = None,
         return None
     p = _path_for(text, lang, voice, speed)
     return str(p) if p.exists() else None
+
+
+# ---------------------------------------------------------- PCM (stitching)
+
+PCM_SAMPLE_RATE = 24000  # matches the "pcm_24000" output_format requested below
+
+
+def _pcm_path_for(text: str, lang: str, voice: str) -> Path:
+    key = f"pcm{PCM_SAMPLE_RATE}|{lang}|{voice}|{text}"
+    h = hashlib.sha256(key.encode()).hexdigest()[:32]
+    d = config.AUDIO_CACHE_DIR / lang / "pcm"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"{h}.pcm"
+
+
+def speak_pcm(text: str, lang: str, voice: str | None = None) -> bytes | None:
+    """Raw 16-bit mono PCM at PCM_SAMPLE_RATE for one segment — separate
+    cache from speak()'s mp3 (different wire format, same content identity).
+    This is the building block full-episode stitching concatenates directly,
+    with no ffmpeg/mp3-decoding step required."""
+    text = respell_for_tts(text, lang)
+    voice = voice or resolve_voice(lang)
+    if not voice:
+        return None
+    p = _pcm_path_for(text, lang, voice)
+    if p.exists():
+        return p.read_bytes()
+    if spend.guard(spend.tts_cost(len(text)), kind="audio") != spend.ALLOWED:
+        return None
+    try:
+        pcm = providers.elevenlabs_tts(text, voice, language_code=lang,
+                                       output_format=f"pcm_{PCM_SAMPLE_RATE}")
+    except Exception:
+        return None
+    p.write_bytes(pcm)
+    return pcm
