@@ -38,8 +38,11 @@ def kanji_chars(text: str) -> list[str]:
 
 
 def _complete(k: Kanji | None) -> bool:
+    # split_version 0 = legacy flat component list (every nesting level in
+    # one row, and a story woven from all of it) — regenerate on next touch
     return bool(k and k.core_meanings and k.components and
-                (k.kun_readings or k.on_readings) and k.story)
+                (k.kun_readings or k.on_readings) and k.story and
+                k.split_version >= 1)
 
 
 def _ratified_names(s: OrmSession) -> dict[str, str]:
@@ -93,14 +96,19 @@ def ensure_kanji_data(chars: list[str], user: int = 1,
         name_note = "; ".join(f"{g}={n}" for g, n in names.items())
         try:
             raw = (llm or _default_llm)([{"role": "user", "content":
-                "Break down each kanji below for a learner. For components, "
-                "invent 2 ORIGINAL vivid names each — never existing "
+                "Break down each kanji below for a learner. Components are "
+                "ONLY the immediate top-level split — the 2-3 LARGEST pieces "
+                "the character visually divides into (e.g. 深 = 氵 + 罙). "
+                "NEVER list the pieces of a piece; those are reached by "
+                "taking the piece itself apart later. For each component, "
+                "invent 2 ORIGINAL vivid names — never existing "
                 "textbook/Heisig names. "
                 + (f"The student has already named some components — use "
                    f"their names VERBATIM in stories: {name_note}. "
                    if name_note else "")
-                + "The story is a 1-2 line mnemonic image built from the "
-                "component names, tying them to the kanji's meaning.\n"
+                + "The story is a 1-2 line mnemonic image built ONLY from "
+                "those top-level component names (one image per component, "
+                "short and clean), tying them to the kanji's meaning.\n"
                 "KANJI: " + " ".join(missing) + "\n"
                 'Reply ONLY JSON: {"kanji": [{"char": "...", '
                 '"meanings": ["<2-3 core meanings, EN>"], '
@@ -129,10 +137,11 @@ def ensure_kanji_data(chars: list[str], user: int = 1,
                 k.kun_readings = [str(r)[:20] for r in (d.get("kun") or [])][:5]
                 k.on_readings = [str(r)[:20] for r in (d.get("on") or [])][:5]
                 k.components = [c2 for c2 in (d.get("components") or [])
-                                if isinstance(c2, dict) and c2.get("glyph")][:6]
+                                if isinstance(c2, dict) and c2.get("glyph")][:4]
                 k.story = str(d.get("story") or "")[:400]
                 k.stroke_note = str(d.get("stroke_note") or "")[:200]
                 k.story_stale = False
+                k.split_version = 1
                 for c2 in k.components:
                     comp = s.execute(select(Component).where(
                         Component.glyph == c2["glyph"])).scalars().first()
@@ -155,8 +164,9 @@ def breakdown(chars: list[str], user: int = 1) -> dict[str, dict]:
     out: dict[str, dict] = {}
     with session_scope() as s:
         names = _ratified_names(s)
-        comp_ids = {c.glyph: c.id for c in
-                    s.execute(select(Component)).scalars()}
+        comp_rows = {c.glyph: c for c in
+                     s.execute(select(Component)).scalars()}
+        comp_ids = {g: c.id for g, c in comp_rows.items()}
         for c in chars:
             k = s.execute(select(Kanji).where(
                 Kanji.char == c)).scalars().first()
@@ -184,9 +194,82 @@ def breakdown(chars: list[str], user: int = 1) -> dict[str, dict]:
                      "role": c2.get("role", ""),
                      "component_id": comp_ids.get(c2.get("glyph", "")),
                      "name": names.get(c2.get("glyph", "")),
-                     "candidates": c2.get("name_candidates") or []}
+                     "candidates": c2.get("name_candidates") or [],
+                     # null = never dug, [] = atomic, [...] = its own split
+                     "parts": (comp_rows[g].parts
+                               if (g := c2.get("glyph", "")) in comp_rows
+                               else None)}
                     for c2 in (k.components or [])]}
     return out
+
+
+def decompose_component(glyph: str, user: int = 1,
+                        llm: Llm | None = None) -> dict:
+    """Dig one level into a component: its own immediate split (e.g.
+    罙 → 穴 + 木), generated once and cached on Component.parts ([] means
+    atomic — it splits no further). Every discovered part becomes a real
+    Component (namable, cardable, and itself diggable)."""
+    glyph = (glyph or "").strip()[:2]
+    if not glyph:
+        return {"error": "which component?"}
+    with session_scope() as s:
+        comp = s.execute(select(Component).where(
+            Component.glyph == glyph)).scalars().first()
+        cached = comp.parts if comp is not None else None
+        names = _ratified_names(s)
+    if cached is None:
+        try:
+            raw = (llm or _default_llm)([{"role": "user", "content":
+                f"Split the kanji component 「{glyph}」 into its immediate "
+                "sub-parts — ONLY the largest pieces it visually divides "
+                "into, never the pieces of those pieces. If it is a basic "
+                "shape that doesn't meaningfully split (a radical stroke "
+                "group like 氵 or 八), reply with an empty parts list. "
+                "For each sub-part, invent 2 ORIGINAL vivid names — never "
+                "existing textbook/Heisig names. "
+                'Reply ONLY JSON: {"parts": [{"glyph": "...", '
+                '"name_candidates": ["...", "..."]}]}'}])
+            data = eng_envelope.parse_llm_json(raw).get("parts")
+        except Exception:
+            return {"error": "couldn't take it apart — try again"}
+        if not isinstance(data, list):
+            return {"error": "couldn't take it apart — try again"}
+        parts = [p for p in data if isinstance(p, dict) and p.get("glyph")
+                 and p["glyph"] != glyph][:4]
+        with session_scope() as s:
+            comp = s.execute(select(Component).where(
+                Component.glyph == glyph)).scalars().first()
+            if comp is None:
+                comp = Component(glyph=glyph)
+                s.add(comp)
+                s.flush()
+            comp.parts = [p["glyph"] for p in parts]
+            for p in parts:
+                sub = s.execute(select(Component).where(
+                    Component.glyph == p["glyph"])).scalars().first()
+                if sub is None:
+                    sub = Component(
+                        glyph=p["glyph"],
+                        candidates=[{"name": n, "author": "app"}
+                                    for n in (p.get("name_candidates")
+                                              or [])[:3]])
+                    s.add(sub)
+                    s.flush()
+                ensure_component_card(s, sub, user=user)
+            cached = comp.parts
+            names = _ratified_names(s)
+    with session_scope() as s:
+        rows = {c.glyph: c for c in s.execute(select(Component).where(
+            Component.glyph.in_(cached or [glyph]))).scalars()}
+    return {"glyph": glyph, "atomic": not cached,
+            "parts": [{"glyph": g,
+                       "component_id": rows[g].id if g in rows else None,
+                       "name": names.get(g),
+                       "candidates": [x.get("name") for x in
+                                      (rows[g].candidates if g in rows
+                                       else []) or [] if x.get("name")],
+                       "parts": rows[g].parts if g in rows else None}
+                      for g in (cached or [])]}
 
 
 _STATUS_RANK = {"mastered": 0, "familiar": 1, "learning": 2,
@@ -359,6 +442,16 @@ def refresh_story(char: str, user: int = 1, llm: Llm | None = None) -> dict:
         k = s.execute(select(Kanji).where(Kanji.char == char)).scalars().first()
         if k is None:
             return {"error": "unknown kanji"}
+        legacy = k.split_version < 1
+    if legacy:
+        # a legacy flat component list would rebuild the same everything-
+        # at-once mnemonic — regenerate the breakdown wholesale instead
+        d = ensure_kanji_data([char], user, llm=llm).get(char)
+        if d and d.get("story"):
+            return {"ok": True, "story": d["story"]}
+        return {"error": "story unavailable — try again"}
+    with session_scope() as s:
+        k = s.execute(select(Kanji).where(Kanji.char == char)).scalars().first()
         names = _ratified_names(s)
         comps = [(c.get("glyph", ""), names.get(c.get("glyph", "")))
                  for c in (k.components or [])]

@@ -168,6 +168,9 @@ class Kanji(Base):
     stroke_note: Mapped[str] = mapped_column(Text, default="")
     # a component rename makes dependent stories stale (schema v5)
     story_stale: Mapped[bool] = mapped_column(Boolean, default=False)
+    # v7: 0 = legacy flat component list (every nesting level mixed in);
+    # 1 = top-level-only split — legacy rows regenerate on next touch
+    split_version: Mapped[int] = mapped_column(Integer, default=0)
     verified: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
@@ -179,6 +182,9 @@ class Component(Base):
     candidates: Mapped[list] = mapped_column(JSON, default=list)  # {name, author, note}
     phonetic_hint: Mapped[str] = mapped_column(String(80), default="")
     canon_notes: Mapped[str] = mapped_column(Text, default="")
+    # v7: this component's own immediate split (list of glyphs) —
+    # null = never computed, [] = atomic (splits no further)
+    parts: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
 
 class LexemeKanji(Base):

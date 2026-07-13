@@ -111,6 +111,18 @@ def kanji_words(char: str = "", lang: str = "ja", user: int = 1):
             "words": kanji_service.words_with_kanji(char, user, lang)}
 
 
+@router.post("/api/kanji/decompose")
+async def decompose(req: Request):
+    """Dig one level into a component (罙 → 穴 + 木) — generated once,
+    cached, and every discovered part is itself diggable."""
+    b = await req.json()
+    guard = _ja_only(b.get("lang", "ja"))
+    if guard:
+        return guard
+    return kanji_service.decompose_component(b.get("glyph") or "",
+                                             user=b.get("user", 1))
+
+
 @router.post("/api/kanji/component_info")
 async def component_info(req: Request):
     """'About this piece' paragraphs for the Congress — generated once

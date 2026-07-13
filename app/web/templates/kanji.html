@@ -196,6 +196,29 @@
           const bc = (k.components || []).find(x => x.glyph === c.glyph);
           congress.append(congressRow(c, () => kanjiDetail(char),
                                       bc && bc.role));
+          // dig: a piece can be taken apart into ITS pieces (罙 → 穴 + 木)
+          const digWrap = h('div', 'small');
+          digWrap.style.marginLeft = '14px';
+          const dig = h('button', 'btn small', '▸ dig into ' + c.glyph);
+          dig.onclick = async () => {
+            dig.disabled = true;
+            const r = await WS.api('/api/kanji/decompose',
+                                   {glyph: c.glyph, lang: LANG});
+            if (!r || r.error) {
+              dig.textContent = (r && r.error) || 'try again';
+              dig.disabled = false;
+              return;
+            }
+            dig.remove();
+            if (r.atomic)
+              digWrap.append(h('span', 'dim small',
+                               c.glyph + ' splits no further'));
+            else
+              (r.parts || []).forEach(p =>
+                digWrap.append(WS.componentRow(p, {lang: LANG})));
+          };
+          digWrap.append(dig);
+          congress.append(digWrap);
         });
         detail.append(congress);
         fillNotes(rows, congress);

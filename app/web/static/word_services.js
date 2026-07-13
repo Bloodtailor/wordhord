@@ -218,6 +218,51 @@ const WS = (() => {
     pop.style.top = (r.bottom + window.scrollY + 6) + "px";
   }
 
+  /* One component line, recursively diggable: a component that splits
+     further (罙 → 穴 + 木) grows an indented sub-list on demand; a known-
+     atomic one (parts === []) offers no dig. */
+  function componentRow(c, opts) {
+    const wrap = h("div", "");
+    const line = h("div", "small");
+    line.append(h("span", "",
+      `${c.glyph}　` + (c.name ? `「${c.name}」`
+        : "(unnamed — name it in Kanji Genesis)")
+      + (c.role ? ` · ${c.role}` : "")));
+    wrap.append(line);
+    const kids = h("div", "kj-parts");
+    wrap.append(kids);
+    const renderParts = (parts) => {
+      kids.innerHTML = "";
+      parts.forEach(p => kids.append(componentRow(p, opts)));
+    };
+    if (Array.isArray(c.parts) && c.parts.length && c.parts[0] &&
+        typeof c.parts[0] === "object") {
+      renderParts(c.parts);          // already-expanded payloads
+    } else if (!Array.isArray(c.parts) || c.parts.length) {
+      // parts unknown (null) or known-splittable (list of glyphs): diggable
+      const dig = h("button", "ws-btn", "▸ dig");
+      dig.onclick = async (e) => {
+        e.stopPropagation();
+        dig.disabled = true;
+        const r = await api("/api/kanji/decompose",
+          {glyph: c.glyph, lang: (opts && opts.lang) || "ja"});
+        if (!r || r.error) {
+          dig.disabled = false;
+          dig.textContent = (r && r.error) || "try again";
+          return;
+        }
+        dig.remove();
+        if (r.atomic) {
+          line.append(h("span", "dim small", " · splits no further"));
+        } else {
+          renderParts(r.parts || []);
+        }
+      };
+      line.append(dig);
+    }
+    return wrap;
+  }
+
   /* ja-only kanji view: keeps the popover header (word/reading/🔊),
      swaps everything under it for the per-character Genesis breakdown —
      readings, meanings, learn, take-apart, and the combination card. */
@@ -263,12 +308,7 @@ const WS = (() => {
         e.stopPropagation();
         exp.remove();
         const box = h("div", "kj-genesis");
-        (k.components || []).forEach(c => {
-          box.append(h("div", "small",
-            `${c.glyph}　` + (c.name ? `「${c.name}」`
-              : "(unnamed — name it in Kanji Genesis)")
-            + (c.role ? ` · ${c.role}` : "")));
-        });
+        (k.components || []).forEach(c => box.append(componentRow(c, opts)));
         if (k.story)
           box.append(h("div", "ws-bridge",
             (k.story_stale ? "⚠ " : "") + k.story));
@@ -369,5 +409,6 @@ const WS = (() => {
     return container;
   }
 
-  return {renderEnvelope, renderAnnotated, playAudio, closePopover, api};
+  return {renderEnvelope, renderAnnotated, playAudio, closePopover, api,
+          componentRow};
 })();

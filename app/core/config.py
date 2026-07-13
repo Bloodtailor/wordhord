@@ -28,7 +28,7 @@ RECORDINGS_DIR = DATA_DIR / "recordings"
 for _d in (DATA_DIR, AUDIO_CACHE_DIR, BACKUP_DIR, RECORDINGS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
-SCHEMA_VERSION = 6   # v6: content gains story_id (reader chapter-chaining)
+SCHEMA_VERSION = 7   # v7: hierarchical kanji components (parts, split_version)
 
 # ---------------------------------------------------------------- providers
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")

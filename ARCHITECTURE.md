@@ -13,7 +13,7 @@ app/main.py             FastAPI app factory + pywebview window (text_select=True
 ├── app/core/           the spine — no imports from services/ or web/
 │   ├── config.py       EVERY tunable knob: caps, thresholds, models, paths.
 │   │                   write_env_key() persists settings to .env.
-│   ├── models.py       schema (PRAGMA user_version = 4). One DB: data/compendium.db
+│   ├── models.py       schema (config.SCHEMA_VERSION = 6). One DB: data/compendium.db
 │   ├── db.py           engine, session_scope, migrations, staged backup restore,
 │   │                   get_state/set_state (the app_state key-value table)
 │   ├── estimator.py    Beta-belief knowledge model. get_or_create_ks keys on
@@ -67,7 +67,8 @@ app/main.py             FastAPI app factory + pywebview window (text_select=True
 │   │                   messages (fills FACTS_CONTEXT_FILL of the model
 │   │                   window with conversation). dossier() feeds it to
 │   │                   converse; gen_reader flavors originals with it.
-│   │                   A learning-profile sibling document is planned.
+│   │                   A learning-profile sibling doc (learning_profile:
+│   │                   {user}:{lang}) tracks struggles/focus from chat.
 │   ├── media.py        generated images (per-language dirs!) + SFX palette +
 │   │                   purge_language_media
 │   ├── wing_pool.py    beginner word pool per language (generate-once)
@@ -207,7 +208,12 @@ with the app CLOSED (delete `-wal`/`-shm` siblings).
 **Schema changes.**
 Bump `SCHEMA_VERSION` in config, write `_migrate_vN` in db.py
 (rename → create_all → copy → drop; renamed tables DRAG their indexes —
-drop them explicitly), auto-backup happens first.
+drop them explicitly), auto-backup happens first. Current version: **6**.
+History: v4 put `language` in the `knowledge_state` key (ko garden collided
+with ja kana); v5 added the kanji reading/story/`story_stale` columns; v6
+added `content.story_id` (reader chapter-chaining — the Reader now unifies
+graded/intensive/karaoke into one activity, so `routes/karaoke.py` is gone
+and karaoke prep lives in `services/karaoke_audio.py`).
 
 ## The test suite is the contract
 

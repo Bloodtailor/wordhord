@@ -116,6 +116,7 @@ def init_db():
         _migrate_v4()
         _migrate_v5()
         _migrate_v6()
+        _migrate_v7()
     with engine.connect() as conn:
         conn.execute(text(f"PRAGMA user_version={config.SCHEMA_VERSION}"))
         conn.commit()
@@ -180,6 +181,23 @@ def _migrate_v6():
                 "ALTER TABLE content ADD COLUMN story_id TEXT DEFAULT ''"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_content_story "
                           "ON content(language, story_id)"))
+        conn.commit()
+
+
+def _migrate_v7():
+    """v6→v7: hierarchical kanji components. component.parts holds a
+    component's own immediate split (null = unknown, [] = atomic);
+    kanji.split_version marks rows whose component list is top-level-only
+    (0 = legacy flat lists, which regenerate on next touch).
+    Purely additive — create_all doesn't ALTER existing tables."""
+    with engine.connect() as conn:
+        cols = {r[1] for r in conn.execute(text("PRAGMA table_info(component)"))}
+        if "parts" not in cols:
+            conn.execute(text("ALTER TABLE component ADD COLUMN parts TEXT"))
+        cols = {r[1] for r in conn.execute(text("PRAGMA table_info(kanji)"))}
+        if "split_version" not in cols:
+            conn.execute(text(
+                "ALTER TABLE kanji ADD COLUMN split_version INTEGER DEFAULT 0"))
         conn.commit()
 
 
