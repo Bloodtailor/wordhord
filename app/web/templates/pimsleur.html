@@ -11,6 +11,7 @@
   <div class="ws-acts">
     <button class="btn primary" id="ep-start">▶ start</button>
     <button class="btn" id="ep-stop" hidden>⏸ stop</button>
+    <button class="btn" id="ep-fullaudio">🎧 save as one clip</button>
   </div>
 </div>
 {% endblock %}
@@ -54,6 +55,7 @@
     document.getElementById('ep-player').hidden = false;
     document.getElementById('ept').textContent = d.title;
     const segs = d.segments || [];
+    const narratorLang = d.narrator_lang || 'en';
     const startBtn = document.getElementById('ep-start');
     const stopBtn = document.getElementById('ep-stop');
     startBtn.onclick = async () => {
@@ -66,7 +68,7 @@
           await new Promise(r => setTimeout(r, (sg.seconds || 3) * 1000));
         } else {
           document.getElementById('epline').textContent = sg.text;
-          const lang = sg.type === 'target' ? LANG : 'en';
+          const lang = sg.type === 'target' ? LANG : narratorLang;
           const a = new Audio(`/api/words/audio?text=${encodeURIComponent(sg.text)}&lang=${lang}`);
           a.play().catch(()=>{});
           await new Promise(r => { a.onended = r; a.onerror = r; });
@@ -79,6 +81,33 @@
       }
     };
     stopBtn.onclick = () => { stopFlag = true; };
+
+    const fa = document.getElementById('ep-fullaudio');
+    fa.disabled = false;
+    fa.textContent = '🎧 save as one clip';
+    fa.onclick = () => prepareFullAudio(cid, fa);
+  }
+
+  async function prepareFullAudio(cid, btn) {
+    btn.disabled = true; btn.textContent = 'stitching audio… (~1 min)';
+    const job = await WS.api('/api/pimsleur/audio/build', {content_id: cid});
+    for (let i = 0; i < 80; i++) {
+      await new Promise(r => setTimeout(r, 3000));
+      const st = await WS.api(`/api/pimsleur/job?key=${encodeURIComponent(job.job)}`);
+      if (st.status === 'done') {
+        btn.textContent = '⬇ download full lesson';
+        btn.disabled = false;
+        btn.onclick = () => window.open(`/api/pimsleur/audio/${cid}`, '_blank');
+        return;
+      }
+      if (st.status === 'failed') {
+        btn.textContent = 'audio unavailable — try again';
+        btn.disabled = false;
+        return;
+      }
+    }
+    btn.textContent = 'still working — click to check later';
+    btn.disabled = false;
   }
   list();
 })();

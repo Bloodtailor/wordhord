@@ -7,7 +7,7 @@ import json
 import threading
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import select
 
 from app.core import evidence
@@ -72,7 +72,8 @@ def _generate_episode(lang: str, user: int) -> int | None:
     with session_scope() as s:
         due = frontier.frontier(s, 15, "due", lang, user)
         u = s.get(User, user)
-        native = NATIVE_NAMES.get(u.native_language if u else "en", "English")
+        narrator_lang = u.native_language if u else "en"
+        native = NATIVE_NAMES.get(narrator_lang, "English")
         due_ids = [w.id for w in due]
     due_words = "・".join(w.lemma for w in due) or "基本のあいさつ"
     raw = providers.deepseek_chat(
@@ -97,6 +98,7 @@ def _generate_episode(lang: str, user: int) -> int | None:
     env = {"text": " ".join(uniq)[:2000], "tokens": [],
            "meta": {"episode_title": script.get("title", "Episode"),
                     "segments": segments, "language": lang,
+                    "narrator_lang": narrator_lang,
                     "due_lexeme_ids": due_ids}}
     with session_scope() as s:
         row = Content(language=lang, kind="episode", text=env["text"],
@@ -121,7 +123,8 @@ def script(content_id: int):
             return {"error": "not found"}
         meta = c.envelope.get("meta") or {}
         return {"title": meta.get("episode_title", ""),
-                "segments": meta.get("segments", [])}
+                "segments": meta.get("segments", []),
+                "narrator_lang": meta.get("narrator_lang", "en")}
 
 
 @router.post("/api/pimsleur/finished")
@@ -140,3 +143,38 @@ async def finished(req: Request):
                           activity="pimsleur",
                           context_ref=f"content:{c.id}")
     return {"ok": True}
+
+
+@router.post("/api/pimsleur/audio/build")
+async def build_audio(req: Request):
+    """Stitches one episode's segments into a single downloadable clip —
+    a background job like /generate, polled via the generic /job endpoint."""
+    b = await req.json()
+    content_id = int(b["content_id"])
+    key = f"audio_job:{content_id}"
+    with session_scope() as s:
+        set_state(s, key, {"status": "working"})
+
+    def worker():
+        from app.services import lesson_audio
+        try:
+            path = lesson_audio.build(content_id)
+            with session_scope() as s:
+                set_state(s, key, {"status": "done"} if path
+                          else {"status": "failed"})
+        except Exception as e:
+            with session_scope() as s:
+                set_state(s, key, {"status": "failed", "detail": str(e)[:120]})
+
+    threading.Thread(target=worker, daemon=True).start()
+    return {"ok": True, "job": key}
+
+
+@router.get("/api/pimsleur/audio/{content_id}")
+def audio_file(content_id: int):
+    with session_scope() as s:
+        info = get_state(s, f"pimsleur_audio:{content_id}")
+    if not info or not info.get("path"):
+        return HTMLResponse(status_code=404, content="not built yet")
+    return FileResponse(info["path"], media_type="audio/wav",
+                        filename=f"episode-{content_id}.wav")
