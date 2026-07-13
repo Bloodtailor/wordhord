@@ -29,6 +29,10 @@ def _wizard_key(user, lang):
     return f"dojo_wizard:{user}:{lang}"
 
 
+def _voice_key(user):
+    return f"dojo_voice:{user}"
+
+
 @router.get("/dojo", response_class=HTMLResponse)
 def page(request: Request):
     with session_scope() as s:
@@ -39,12 +43,26 @@ def page(request: Request):
 def state(user: int = 1, lang: str = "ja"):
     with session_scope() as s:
         wiz = get_state(s, _wizard_key(user, lang)) or {}
+        voice_id = get_state(s, _voice_key(user)) or ""
     return {"setup_done": bool(wiz.get("done")),
             "feedback_mode": wiz.get("feedback_mode"),
             "v3_accuracy": wiz.get("v3_accuracy"),
-            "voice": wiz.get("voice", "stock"),
+            "voice_id": voice_id,
             "wizard_lines": WIZARD_LINES,
             "elevenlabs": bool(config.ELEVENLABS_API_KEY)}
+
+
+@router.post("/api/dojo/voice")
+async def set_voice(req: Request):
+    """The student's own trained ElevenLabs voice ID — the model clips they
+    shadow are generated in their own voice instead of the stock teacher
+    voice. Empty string clears it back to the stock voice."""
+    b = await req.json()
+    user = b.get("user", 1)
+    voice_id = str(b.get("voice_id", "")).strip()
+    with session_scope() as s:
+        set_state(s, _voice_key(user), voice_id)
+    return {"ok": True, "voice_id": voice_id}
 
 
 @router.post("/api/dojo/wizard")
@@ -95,22 +113,30 @@ async def wizard(user: int = Form(1), lang: str = Form("ja"),
             "feedback_mode": mode}
 
 
-@router.get("/api/dojo/lines")
-def lines(user: int = 1, lang: str = "ja"):
-    """Suggested lines: pool sentences containing due/queue words."""
+SET_SIZE = 10
+
+
+@router.get("/api/dojo/set")
+def practice_set(user: int = 1, lang: str = "ja"):
+    """A fresh set of SET_SIZE sentences: pool sentences containing
+    due/queue words, freshest sentence-mining deliveries first. Worked
+    through one at a time, in order, at the student's own pace."""
     with session_scope() as s:
-        rows = content_pool.query(s, "drill_item", lang, limit=10)
-        extra = content_pool.query(s, "tutor_turn", lang, limit=5)
-        out = []
+        rows = content_pool.query(s, "drill_item", lang, limit=12)
+        extra = content_pool.query(s, "tutor_turn", lang, limit=6)
+        out, seen = [], set()
         for r in rows + extra:
             text = r.text
-            if 6 <= len(text) <= 60:
+            if 6 <= len(text) <= 60 and text not in seen:
+                seen.add(text)
                 out.append({"content_id": r.id, "text": text})
-        # sentence-mining deliveries
+        # sentence-mining deliveries lead the set — freshest first
         mined = get_state(s, f"dojo_mined:{user}:{lang}") or []
-        for m in mined[-5:]:
-            out.insert(0, {"content_id": None, "text": m})
-    return {"lines": out[:12]}
+        for m in reversed(mined[-5:]):
+            if m not in seen:
+                seen.add(m)
+                out.insert(0, {"content_id": None, "text": m})
+    return {"lines": out[:SET_SIZE]}
 
 
 @router.post("/api/dojo/attempt")
