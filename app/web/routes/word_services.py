@@ -153,12 +153,9 @@ async def annotate_text(req: Request):
     text = (b.get("text") or "").strip()[:500]
     if not text:
         return {"error": "empty"}
-    from sqlalchemy import select
-    from app.core.models import Content
+    from app.services import content_pool
     with session_scope() as s:
-        row = s.execute(select(Content).where(
-            Content.language == lang, Content.kind == "ui_text",
-            Content.text == text)).scalars().first()
+        row = content_pool.by_text(s, lang, text, kind="ui_text")
         if row is not None:
             return {"envelope": words.decorate_envelope(
                 s, user, dict(row.envelope), lang)}

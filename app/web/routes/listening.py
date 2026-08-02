@@ -8,13 +8,12 @@ import json
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
-from sqlalchemy import select
 
 from app.core import evidence
 from app.core.db import session_scope
-from app.core.models import Content
 from app.engine import rulebook
-from app.services import jobs, languages, providers, tts_cache
+from app.services import (content_pool, jobs, languages, providers,
+                          tts_cache)
 from app.web import render
 
 router = APIRouter()
@@ -54,10 +53,7 @@ def page(request: Request):
 @router.get("/api/listening/queue")
 def queue(lang: str = Depends(render.lang_param)):
     with session_scope() as s:
-        rows = s.execute(select(Content).where(
-            Content.language == lang, Content.kind == "extensive_listening",
-            Content.flagged == False)  # noqa: E712
-            .order_by(Content.id.desc()).limit(50)).scalars().all()
+        rows = content_pool.recent(s, "extensive_listening", lang, limit=50)
         episodes = []
         for c in rows:
             meta = (c.envelope.get("meta") or {}).get("extensive_listening") or {}
@@ -95,7 +91,7 @@ def job(key: str):
 @router.get("/api/listening/episode/{content_id}")
 def episode(content_id: int, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
-        c = s.get(Content, content_id)
+        c = content_pool.get(s, content_id)
         if c is None:
             return {"error": "not found"}
         meta = (c.envelope.get("meta") or {}).get("extensive_listening") or {}
@@ -114,7 +110,7 @@ def questions(content_id: int, lang: str = Depends(render.lang_param)):
     """Four comprehension questions — generated fresh on every listen, never
     cached in the envelope (unlike Eavesdropper's single stashed check)."""
     with session_scope() as s:
-        c = s.get(Content, content_id)
+        c = content_pool.get(s, content_id)
         if c is None:
             return {"error": "not found"}
         meta = (c.envelope.get("meta") or {}).get("extensive_listening") or {}
@@ -153,7 +149,7 @@ async def finished(req: Request):
     else:
         sig, strength = "exposure", 0.5
     with session_scope() as s:
-        c = s.get(Content, b["content_id"])
+        c = content_pool.get(s, b["content_id"])
         if c is None:
             return {"error": "not found"}
         for tok in c.envelope.get("tokens", [])[:80]:

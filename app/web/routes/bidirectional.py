@@ -72,10 +72,7 @@ async def judge(req: Request):
         verdict = {"pass": True, "note": "judge unavailable — benefit of the doubt"}
     ok = bool(verdict.get("pass", True))
     with session_scope() as s:
-        c = None
-        if b.get("content_id"):
-            from app.core.models import Content
-            c = s.get(Content, b["content_id"])
+        c = content_pool.get(s, b.get("content_id"))
         if c:
             from app.engine import rulebook
             for tok in c.envelope.get("tokens", [])[:20]:

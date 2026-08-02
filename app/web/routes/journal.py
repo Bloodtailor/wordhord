@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app.core.db import session_scope
 from app.core.models import JournalEntry, Memory
-from app.services import languages, memories, providers
+from app.services import content_pool, languages, memories, providers
 from app.web import render
 
 router = APIRouter()
@@ -42,11 +42,7 @@ def list_entries(user: int = 1, lang: str = Depends(render.lang_param)):
             .order_by(JournalEntry.id.desc()).limit(30)).scalars().all()
         out = []
         for e in rows:
-            reply = None
-            if e.reply_content_id:
-                from app.core.models import Content
-                c = s.get(Content, e.reply_content_id)
-                reply = c.text if c else None
+            reply = content_pool.text_of(s, e.reply_content_id) or None
             out.append({"id": e.id, "text": e.text, "reply": reply,
                         "private": e.private,
                         "ts": e.ts.strftime("%Y-%m-%d")})
@@ -80,7 +76,6 @@ async def write(req: Request):
 
     def worker():
         from app.engine import twopass
-        from app.services import content_pool
         # retro-annotate for produce credit (the writing IS production)
         envs = twopass.annotate_batch([text], lang)
         with session_scope() as s2:
@@ -143,9 +138,5 @@ def entry(entry_id: int):
         e = s.get(JournalEntry, entry_id)
         if not e:
             return {"error": "not found"}
-        reply = None
-        if e.reply_content_id:
-            from app.core.models import Content
-            c = s.get(Content, e.reply_content_id)
-            reply = c.text if c else None
+        reply = content_pool.text_of(s, e.reply_content_id) or None
         return {"id": e.id, "text": e.text, "reply": reply}

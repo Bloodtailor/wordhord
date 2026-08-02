@@ -1,6 +1,14 @@
-"""Content pool — store/query generated content. Storage is cheap; prompt
-context flows one way: out of Chat (the injection policy lives in the engine,
-not here). Corpus counters increment at store time (verified pool entry).
+"""Content pool — **every room's way in to `Content`**.
+
+Store/query generated content. Storage is cheap; prompt context flows one
+way: out of Chat (the injection policy lives in the engine, not here).
+Corpus counters increment at store time (verified pool entry).
+
+Nine rooms used to `s.get(Content, ...)` and hand-write the shelf queries
+themselves. `Content` is spine — the reader's shelf, the listening queue,
+the episode list, the drill items, the annotation cache and the journal's
+replies are all the same table sliced differently — so it is reached
+through here and never through the ORM.
 """
 from __future__ import annotations
 
@@ -50,6 +58,63 @@ def query(s: OrmSession, kind: str, language: str, *, unconsumed_only: bool = Fa
     return rows[:limit]
 
 
+def get(s: OrmSession, content_id: int | None) -> Content | None:
+    """One item by id — what every room reaches for after the client hands
+    back a `content_id`. A missing or zero id is a miss, not a crash."""
+    return s.get(Content, content_id or 0)
+
+
+def text_of(s: OrmSession, content_id: int | None) -> str:
+    """Just the text (the Journal's reply line), empty if it's gone."""
+    row = get(s, content_id)
+    return row.text if row else ""
+
+
+def flag(s: OrmSession, content_id: int | None) -> bool:
+    """Pull an item off the shelf — the Reader's drop and report. Flagged
+    rows never appear in any listing again."""
+    row = get(s, content_id)
+    if row is None:
+        return False
+    row.flagged = True
+    return True
+
+
+def all_of_kind(s: OrmSession, kind: str, language: str) -> list[Content]:
+    """Everything of a kind, oldest first — the Reader's whole shelf, which
+    is grouped into stories by the caller and so cannot be truncated."""
+    return list(s.execute(select(Content).where(
+        Content.language == language, Content.kind == kind,
+        Content.flagged == False)  # noqa: E712
+        .order_by(Content.id)).scalars())
+
+
+def recent(s: OrmSession, kind: str, language: str,
+           limit: int = 50) -> list[Content]:
+    """Newest first — the listening queue and the episode list.
+
+    Both wrote this query by hand and only one of them excluded flagged
+    rows. Nothing flags an episode today, so excluding them everywhere
+    changes nothing now and is what both rooms mean.
+    """
+    return list(s.execute(select(Content).where(
+        Content.language == language, Content.kind == kind,
+        Content.flagged == False)  # noqa: E712
+        .order_by(Content.id.desc()).limit(limit)).scalars())
+
+
+def by_text(s: OrmSession, language: str, text: str,
+            kind: str = "") -> Content | None:
+    """Find an item by its exact text — the `ui_text` annotation cache
+    (each unique string annotates once, ever) and the Dojo, which only gets
+    the line back from the client and needs its envelope again."""
+    q = select(Content).where(Content.language == language,
+                              Content.text == text)
+    if kind:
+        q = q.where(Content.kind == kind)
+    return s.execute(q).scalars().first()
+
+
 def chapters_for_story(s: OrmSession, language: str, story_id: str) -> list[Content]:
     """All chapters of one story, oldest first (by chapter number, then id)."""
     if not story_id:
@@ -63,7 +128,7 @@ def chapters_for_story(s: OrmSession, language: str, story_id: str) -> list[Cont
 
 
 def consume(s: OrmSession, content_id: int):
-    row = s.get(Content, content_id)
+    row = get(s, content_id)
     if row:
         row.consumed = True
 

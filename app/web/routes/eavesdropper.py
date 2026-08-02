@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app.core import evidence
 from app.core.db import get_state, session_scope, set_state
-from app.core.models import Content, GrammarPoint
+from app.core.models import GrammarPoint
 from app.services import content_pool, languages, tts_cache
 from app.web import render
 
@@ -69,7 +69,7 @@ async def make(req: Request):
 @router.get("/api/eavesdrop/{content_id}")
 def get_drop(content_id: int, lang: str = Depends(render.lang_param), user: int = 1):
     with session_scope() as s:
-        c = s.get(Content, content_id)
+        c = content_pool.get(s, content_id)
         if c is None:
             return {"error": "not found"}
         meta = (c.envelope.get("meta") or {}).get("eavesdrop") or {}
@@ -117,7 +117,7 @@ async def finished(req: Request):
     rung = b.get("rung", "cold")  # cold|anchors|transcript
     strength = {"cold": 1.0, "anchors": 0.7, "transcript": 0.4}.get(rung, 0.4)
     with session_scope() as s:
-        c = s.get(Content, b["content_id"])
+        c = content_pool.get(s, b["content_id"])
         if c:
             from app.engine import rulebook
             for tok in c.envelope.get("tokens", [])[:60]:

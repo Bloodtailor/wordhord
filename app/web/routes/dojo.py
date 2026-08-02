@@ -9,11 +9,10 @@ import json
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse
-from sqlalchemy import select
 
 from app.core import config, evidence
 from app.core.db import get_state, session_scope, set_state
-from app.core.models import Content, PronArchive
+from app.core.models import PronArchive
 from app.engine import rulebook
 from app.services import content_pool, providers
 from app.web import render
@@ -198,10 +197,9 @@ async def attempt(user: int = Form(1), lang: str = Form("ja"),
                           meta={"mode": mode, "hit_rate": round(hit_rate, 2)}))
         # produce evidence on the line's known words when the take landed
         if hit_rate >= 0.7:
-            rows = s.execute(select(Content).where(
-                Content.text == line, Content.language == lang)).scalars().first()
-            if rows:
-                for tok in rows.envelope.get("tokens", [])[:20]:
+            row = content_pool.by_text(s, lang, line)
+            if row:
+                for tok in row.envelope.get("tokens", [])[:20]:
                     if tok.get("lexeme_id") and rulebook.is_content_word(tok):
                         evidence.post(s, user=user, language=lang,
                                       item_type="lexeme", item_id=tok["lexeme_id"],

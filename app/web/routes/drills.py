@@ -11,7 +11,6 @@ from fastapi.responses import HTMLResponse
 
 from app.core import evidence
 from app.core.db import get_state, session_scope, set_state
-from app.core.models import Content
 from app.engine import rulebook
 from app.services import content_pool, languages
 from app.web import render
@@ -207,7 +206,7 @@ async def advice_answer(req: Request):
     user, lang = b.get("user", 1), languages.req_lang(b)
     correct = bool(b.get("correct"))
     with session_scope() as s:
-        row = s.get(Content, b.get("content_id") or 0)
+        row = content_pool.get(s, b.get("content_id") or 0)
         if row is not None:
             posted = 0
             for tok in (row.envelope.get("tokens") or []):

@@ -7,14 +7,13 @@ import json
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse
-from sqlalchemy import select
 
 from app.core import evidence
 from app.core.db import get_state, session_scope
-from app.core.models import Content, User
+from app.core.models import User
 from app.engine import envelope as eng_envelope
 from app.engine import prompts
-from app.services import frontier, jobs, languages, providers
+from app.services import content_pool, frontier, jobs, languages, providers
 from app.web import render
 
 router = APIRouter()
@@ -40,9 +39,7 @@ def page(request: Request):
 @router.get("/api/pimsleur/episodes")
 def episodes(lang: str = Depends(render.lang_param), user: int = 1):
     with session_scope() as s:
-        rows = s.execute(select(Content).where(
-            Content.language == lang, Content.kind == "episode")
-            .order_by(Content.id.desc()).limit(10)).scalars().all()
+        rows = content_pool.recent(s, "episode", lang, limit=10)
         due = frontier.frontier(s, 20, "due", lang, user)
         return {"episodes": [{
             "content_id": c.id,
@@ -129,12 +126,8 @@ def _generate_episode(lang: str, user: int) -> int | None:
                     "narrator_lang": narrator_lang,
                     "due_lexeme_ids": due_ids}}
     with session_scope() as s:
-        row = Content(language=lang, kind="episode", text=env["text"],
-                      envelope=env, verified=True,
-                      provenance={"generator": "pimsleur"})
-        s.add(row)
-        s.flush()
-        return row.id
+        return content_pool.store(s, env, "episode", lang, verified=True,
+                                  provenance={"generator": "pimsleur"}).id
 
 
 @router.get("/api/pimsleur/job")
@@ -145,7 +138,7 @@ def job(key: str):
 @router.get("/api/pimsleur/script/{content_id}")
 def script(content_id: int):
     with session_scope() as s:
-        c = s.get(Content, content_id)
+        c = content_pool.get(s, content_id)
         if c is None:
             return {"error": "not found"}
         meta = c.envelope.get("meta") or {}
@@ -160,7 +153,7 @@ async def finished(req: Request):
     b = await req.json()
     user, lang = b.get("user", 1), languages.req_lang(b)
     with session_scope() as s:
-        c = s.get(Content, b["content_id"])
+        c = content_pool.get(s, b["content_id"])
         if c is None:
             return {"error": "not found"}
         for lex_id in (c.envelope.get("meta") or {}).get("due_lexeme_ids", []):

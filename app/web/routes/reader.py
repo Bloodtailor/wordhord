@@ -13,11 +13,9 @@ import json
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
-from sqlalchemy import select
 
 from app.core import config, evidence
 from app.core.db import get_state, session_scope, set_state
-from app.core.models import Content
 from app.engine import envelope as eng_envelope
 from app.engine import prompts
 from app.services import content_pool, jobs, karaoke_audio, languages, providers
@@ -194,12 +192,9 @@ def reader_page(request: Request):
 def shelf(lang: str = Depends(render.lang_param), user: int = 1):
     canon = _canon(lang)
     with session_scope() as s:
-        mine = s.execute(select(Content).where(
-            Content.language == lang, Content.kind == "reader",
-            Content.flagged == False)  # noqa: E712
-            .order_by(Content.id)).scalars().all()
+        mine = content_pool.all_of_kind(s, "reader", lang)
         weaver = content_pool.query(s, "weaver_story", lang, limit=10)
-        stories: dict[str, list[Content]] = {}
+        stories: dict[str, list] = {}
         for c in mine:
             # pre-v6 rows have no story_id: each is its own one-chapter story
             stories.setdefault(c.story_id or f"legacy:{c.id}", []).append(c)
@@ -274,7 +269,7 @@ async def continue_story(req: Request):
     b = await req.json()
     lang, user = languages.req_lang(b), b.get("user", 1)
     with session_scope() as s:
-        prev = s.get(Content, b["content_id"])
+        prev = content_pool.get(s, b["content_id"])
         if prev is None or not prev.story_id:
             return {"error": "this story cannot continue"}
         story_id = prev.story_id
@@ -314,7 +309,7 @@ def job(key: str):
 @router.get("/api/reader/read/{content_id}")
 def read(content_id: int, user: int = 1, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
-        c = s.get(Content, content_id)
+        c = content_pool.get(s, content_id)
         if c is None:
             return {"error": "not found"}
         from app.services import words as words_svc
@@ -359,9 +354,7 @@ async def drop(req: Request):
     """First-class, guilt-free. The generator learns the topic signal."""
     b = await req.json()
     with session_scope() as s:
-        c = s.get(Content, b["content_id"])
-        if c:
-            c.flagged = True
+        content_pool.flag(s, b["content_id"])
     return {"ok": True,
             "message": "Dropped. Good call — life's too short for boring books."}
 
@@ -370,9 +363,7 @@ async def drop(req: Request):
 async def report(req: Request):
     b = await req.json()
     with session_scope() as s:
-        c = s.get(Content, b["content_id"])
-        if c:
-            c.flagged = True
+        content_pool.flag(s, b["content_id"])
     return {"ok": True, "message": "Pulled from the shelf. Thanks for the eyes."}
 
 
