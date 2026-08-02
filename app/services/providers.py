@@ -4,7 +4,12 @@ reports usage to the spend meter. Per-language model_overrides supported.
 """
 from __future__ import annotations
 
+import copy
+import functools
+import hashlib
 import json
+import threading
+import time
 from typing import Iterator
 
 import httpx
@@ -23,6 +28,125 @@ class SpendHalted(Exception):
     pass
 
 
+# ------------------------------------------------ pay once, never twice
+# A double-click used to buy the same generation twice: two requests, two
+# identical provider calls, two charges. Guarding each room separately is
+# how that bug spreads, so the guard lives HERE, at the one boundary every
+# paid call already crosses.
+#
+# Two things have to be caught, because duplicates arrive two ways:
+#
+#   OVERLAPPING — background jobs, TTS batches, anything threaded. The
+#   second call starts while the first is still running, and waits for it.
+#
+#   BACK-TO-BACK — most paid handlers are `async def` running a blocking
+#   provider call, which pins uvicorn's event loop (rail invariant 8). A
+#   second click is not even read off the socket until the first finishes,
+#   so the duplicates never overlap — they land nose-to-tail. Only a brief
+#   memory of the just-finished call can catch those.
+#
+# Hence SETTLED_GRACE_S: a successful result answers identical callers for
+# a moment afterwards. Deliberately short. Asking again for the same thing
+# IS a real feature ("another episode", "suggest more works"), and it keeps
+# working — a person needs longer than this to read a result and decide
+# they want a different one. Errors are never held: a retry must retry.
+
+_inflight_lock = threading.Lock()
+_inflight: dict[str, "_InFlight"] = {}
+
+# Longer than any provider timeout below. A follower that waits this long
+# is not waiting on a healthy call; it fails rather than risk a second
+# charge for work that may still be running.
+COALESCE_TIMEOUT_S = 300.0
+
+# How long a finished result keeps answering identical callers. Tunable:
+# raise it to be stingier, lower it to make rapid retries fresher.
+SETTLED_GRACE_S = 2.0
+
+
+class _InFlight:
+    __slots__ = ("done", "result", "error", "settled_at")
+
+    def __init__(self):
+        self.done = threading.Event()
+        self.result = None
+        self.error: BaseException | None = None
+        self.settled_at = 0.0
+
+    def spent(self, now: float) -> bool:
+        """Finished, and past the moment it still speaks for."""
+        return bool(self.done.is_set()) and \
+            (self.error is not None or now - self.settled_at > SETTLED_GRACE_S)
+
+
+def _stable(value) -> str:
+    """Cheap, stable identity for a call argument. Audio arrives as
+    megabytes of bytes — hash those instead of repr-ing them."""
+    if isinstance(value, (bytes, bytearray)):
+        return hashlib.sha256(value).hexdigest()
+    return repr(value)
+
+
+def _fingerprint(name: str, args: tuple, kwargs: dict) -> str:
+    h = hashlib.sha256(name.encode())
+    for a in args:
+        h.update(_stable(a).encode("utf-8", "replace"))
+    for k in sorted(kwargs):
+        h.update(k.encode())
+        h.update(_stable(kwargs[k]).encode("utf-8", "replace"))
+    return h.hexdigest()
+
+
+def pay_once(fn):
+    """Collapse concurrent identical calls to `fn` into a single one.
+
+    Wrap every provider call that costs money. Callers see no difference
+    except that the second one doesn't get billed.
+    """
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        fp = _fingerprint(fn.__name__, args, kwargs)
+        now = time.monotonic()
+        with _inflight_lock:
+            _prune(now)
+            call = _inflight.get(fp)
+            leader = call is None or call.spent(now)
+            if leader:
+                call = _InFlight()
+                _inflight[fp] = call
+        if not leader:
+            if not call.done.wait(COALESCE_TIMEOUT_S):
+                raise ProviderError(
+                    "coalesce", "an identical request is still running "
+                                "— not paying for a second one")
+            if call.error is not None:
+                raise call.error
+            # the leader owns its result; hand followers their own copy
+            return copy.deepcopy(call.result)
+        try:
+            call.result = fn(*args, **kwargs)
+            return call.result
+        except BaseException as e:
+            call.error = e
+            with _inflight_lock:          # a failure is never held onto
+                if _inflight.get(fp) is call:
+                    del _inflight[fp]
+            raise
+        finally:
+            call.settled_at = time.monotonic()
+            call.done.set()
+    return wrapper
+
+
+def _prune(now: float):
+    """Drop results that have stopped speaking for themselves. Called under
+    the lock; the table only ever holds a few seconds of traffic."""
+    if len(_inflight) < 32:
+        return
+    for fp in [k for k, c in _inflight.items() if c.spent(now)]:
+        del _inflight[fp]
+
+
 def _model_for(capability: str, lang_settings: dict | None) -> str:
     """capability: converse|annotate|verify|generate — languages have quirks."""
     overrides = (lang_settings or {}).get("model_overrides", {})
@@ -31,6 +155,7 @@ def _model_for(capability: str, lang_settings: dict | None) -> str:
 
 # ------------------------------------------------------------------ DeepSeek
 
+@pay_once
 def deepseek_chat(messages: list[dict], *, json_mode: bool = False,
                   temperature: float = 1.0, max_tokens: int = 4096,
                   model: str | None = None, timeout: float = 120.0) -> dict:
@@ -103,6 +228,7 @@ def deepseek_stream(messages: list[dict], *, temperature: float = 1.0,
 
 # -------------------------------------------------------------------- Gemini
 
+@pay_once
 def gemini_generate(prompt: str, *, json_mode: bool = False,
                     image_b64: str | None = None, image_mime: str = "image/png",
                     model: str | None = None, timeout: float = 60.0,
@@ -142,6 +268,7 @@ def gemini_generate(prompt: str, *, json_mode: bool = False,
     raise last_err
 
 
+@pay_once
 def gemini_image(prompt: str, *, model: str | None = None,
                  timeout: float = 90.0, retries: int = 1) -> bytes:
     """Image generation (game illustrations). Returns PNG bytes."""
@@ -178,6 +305,7 @@ def gemini_image(prompt: str, *, model: str | None = None,
 
 # ---------------------------------------------------------------- ElevenLabs
 
+@pay_once
 def elevenlabs_tts(text: str, voice_id: str, *, model: str | None = None,
                    language_code: str | None = None,
                    output_format: str | None = None,
@@ -211,6 +339,7 @@ def elevenlabs_tts(text: str, voice_id: str, *, model: str | None = None,
     return r.content
 
 
+@pay_once
 def elevenlabs_tts_timestamps(text: str, voice_id: str, *,
                               model: str | None = None,
                               language_code: str | None = None,
@@ -287,6 +416,7 @@ def elevenlabs_add_shared_voice(public_owner_id: str, voice_id: str,
     return r.json().get("voice_id", voice_id)
 
 
+@pay_once
 def elevenlabs_sfx(prompt: str, *, duration_seconds: float | None = None,
                    looping: bool = False, timeout: float = 120.0) -> bytes:
     """Sound-effect generation (game feedback chimes, ambience). MP3 bytes."""
@@ -310,6 +440,7 @@ def elevenlabs_sfx(prompt: str, *, duration_seconds: float | None = None,
     return r.content
 
 
+@pay_once
 def elevenlabs_stt(audio: bytes, mime: str = "audio/webm",
                    timeout: float = 120.0) -> dict:
     """Scribe ASR — the Dojo's V-3 instrument."""

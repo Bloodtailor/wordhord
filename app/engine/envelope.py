@@ -164,10 +164,17 @@ def generate_validated(call: Callable[[str | None], str], *, language: str,
         except (json.JSONDecodeError, ValueError) as e:
             problems = [f"invalid JSON: {e}"]
             feedback = "Your previous reply was not valid JSON. Return ONLY the JSON object."
-            continue
-        problems = validate(env, language)
-        if not problems:
-            return canonicalize(env, language), attempt
-        feedback = ("Your previous envelope had these problems — fix them and "
-                    "return the corrected JSON only: " + "; ".join(problems[:8]))
+        else:
+            problems = validate(env, language)
+            if not problems:
+                return canonicalize(env, language), attempt
+            feedback = ("Your previous envelope had these problems — fix them "
+                        "and return the corrected JSON only: "
+                        + "; ".join(problems[:8]))
+        # Number the attempt. Two identical corrections in a row would build
+        # a byte-identical prompt, and `providers.pay_once` answers identical
+        # calls from the one it just made — which would spend a retry without
+        # actually retrying. Saying which attempt this is keeps every retry a
+        # real one, and tells the model it has already been corrected once.
+        feedback += f" (correction attempt {attempt + 1} of {max_retries})"
     raise EnvelopeError(problems)

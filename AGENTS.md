@@ -68,8 +68,14 @@ data/               ALL runtime state, gitignored, portable
 6. **Sessions are never held across LLM calls.** SQLite WAL + a long write transaction + a network
    call = deadlock. Pattern: read in one session → close it → call the model bare → write in a new
    one. `wing_pool.ensure_pool` is the reference implementation.
-7. **Money is metered and visible.** Every provider call records spend; audio degrades at the soft
-   cap **with a banner**. Silent degradation is a bug — it has shipped twice.
+7. **Money is metered, visible, and never charged twice.** Every provider call records spend;
+   audio degrades at the soft cap **with a banner**. Silent degradation is a bug — it has shipped
+   twice. Every paid call in `services/providers.py` carries `@pay_once`, which collapses
+   duplicate identical calls — overlapping ones wait for the first, and one that lands within
+   `SETTLED_GRACE_S` of an identical result is answered from it. That is what makes a
+   double-click cost one generation instead of two. A new paid provider call without the
+   decorator fails `tests/test_pay_once.py`. **A retry must therefore change its prompt** —
+   see `envelope.generate_validated`, which numbers each correction attempt for this reason.
 8. **Slow generation never runs inside `async def`.** A synchronous LLM chain in an async handler
    freezes the whole uvicorn event loop and the entire app goes unresponsive. Hand the work to
    `services/jobs.py` — `jobs.start(jobs.key(kind, user, lang, extra), work)` — and let the client

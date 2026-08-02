@@ -11,7 +11,7 @@ rooms need the same behavior it lands here; when they need the same *constant*, 
 **Money and providers**
 - `providers.py` — DeepSeek (text/JSON/SSE), Gemini (referee/vision/images), ElevenLabs
   (TTS/timestamps/STT/SFX/voices). Every call reports to the spend meter. Raises `ProviderError`
-  and `SpendHalted`.
+  and `SpendHalted`. **Every paid entry point carries `@pay_once`** — see below.
 - `spend.py` — self-metering. `guard()` returns Allowed / Degraded / Halted; `summary()` feeds the
   Atlas and the health banner.
 
@@ -77,6 +77,18 @@ rooms need the same behavior it lands here; when they need the same *constant*, 
   `languages.resolve(...)` / `languages.req_lang(body)` where a caller may legitimately omit it,
   and `Depends(render.lang_param)` on a route. `tests/test_hygiene.py` enforces this over `app/`
   and `tests/`; only `services/languages.py` is exempt.
+- **Never pay twice for the same thing.** `providers.pay_once` wraps every paid call: identical
+  calls that overlap share one real call, and one that arrives within `SETTLED_GRACE_S` (2s) of
+  an identical result is answered from it. Both halves are needed — most paid handlers are
+  `async def` running a blocking provider call, so uvicorn serialises them and a double-click's
+  two requests land nose-to-tail rather than overlapping. Consequences worth knowing:
+  - **A retry must change its prompt**, or it will be answered by the reply it is retrying.
+    `envelope.generate_validated` numbers each correction attempt for exactly this reason.
+  - It is not a cache — regenerating (another episode, more works, refresh the story) still
+    costs, because a person takes longer than the grace window to read a result and ask again.
+  - Errors are never held; a retry after a failure really retries.
+  - New paid call ⇒ add `@pay_once` and list it in `tests/test_pay_once.py`, which fails
+    otherwise.
 - **Never hold a database session across an LLM call.** `wing_pool.ensure_pool` is the reference:
   read session → close → call the model bare → new write session. This is a measured SQLite WAL
   deadlock, not a style preference.

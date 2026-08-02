@@ -190,6 +190,17 @@ never import each other (enforced). The distance to the vision is concentrated i
   - **Done when:** v8 migrates a real-DB copy cleanly; suite green; e2e green (it boots the
     schema); DOX pass updates `app/core/AGENTS.md` (schema history) and the rail.
 
+- [x] **Step 2a — Never pay twice, app-wide** *(size S — inserted by Aaron, see Decision Log)*
+  `providers.pay_once` on every paid entry point; duplicate identical calls cost one generation
+  whether they overlap or arrive back-to-back. `tests/test_pay_once.py` fails if a new paid call
+  is added without it.
+  - **Still open (deliberately):** most paid handlers are `async def` running a blocking provider
+    call, which pins uvicorn's event loop — rail invariant 8, violated widely. It makes the app
+    freeze during any generation, and it is *why* duplicates arrive back-to-back instead of
+    overlapping. `pay_once` covers the money either way; the freeze is untouched. Fixing it means
+    moving the paid work off the loop (`asyncio.to_thread` in each handler, or `jobs.start`).
+    Worth its own step.
+
 ### Phase B — one room declaration, one access law (Steps 4–5)
 
 - [ ] **Step 4 — Room manifests + registry** *(size M — the module contract is born here)*
@@ -328,6 +339,14 @@ never import each other (enforced). The distance to the vision is concentrated i
 
 ## Decision Log
 
+- **2026-08-01 (Aaron, mid-Step-2):** **Step 2a inserted — "never pay twice", app-wide.** Aaron
+  read Step 2's single-flight note and made the scope explicit: *"please make sure the fix you
+  make for it will ensure that this never happens again app wide. Double paying is a huge
+  issue."* Step 2's guard only covered the five poll-based jobs; every synchronous paid handler
+  was still unprotected. The guard moved to `providers.pay_once` at the provider boundary — the
+  one place every paid call already crosses — so no room can forget it. Shipped before Step 3.
+  Aaron also noted Pimsleur episodes should eventually **repair** a partial script rather than
+  discard the episode; logged as a wanted follow-up, explicitly not now.
 - **2026-08-01 (Aaron):** All six assumptions answered — see Settled decisions. **A2 came back
   different from the proposal and changed Step 4:** thresholds live in module manifests and
   `config.UNLOCK_THRESHOLDS` is deleted outright (not kept as an override table), because a
@@ -431,3 +450,32 @@ never import each other (enforced). The distance to the vision is concentrated i
   `word_services`) were deliberately left alone — they have no poll surface and nothing waits on
   them. `generators/eavesdrop.py` still generates synchronously (rail invariant 8 notes it);
   moving it to `jobs.start` is a small, obvious follow-up whenever it bites.
+
+- **2026-08-01 · Step 2a · Never pay twice, app-wide — SHIPPED.**
+  **Why.** Step 2's single-flight only covered the five poll-based jobs. Aaron made the scope
+  explicit, so the guard moved to the provider boundary: `@pay_once` on `deepseek_chat`,
+  `gemini_generate`, `gemini_image`, `elevenlabs_tts`, `elevenlabs_tts_timestamps`,
+  `elevenlabs_sfx`, `elevenlabs_stt`.
+  **The thing that made this harder than it looks.** In-flight coalescing alone *did not work*.
+  Measured live: four identical `/api/chat/ask_teacher` posts still produced four distinct
+  answers and four charges. The reason is rail invariant 8 — those handlers are `async def`
+  running a blocking provider call, so uvicorn serialises them; the duplicates never overlap,
+  they queue nose-to-tail. So `pay_once` catches both shapes: overlapping calls wait for the
+  leader, and a call landing within `SETTLED_GRACE_S` (2s) of an identical result is answered
+  from it. Re-measured after: **four requests, one answer, one charge.** A deliberate retry 4s
+  later still pays and still regenerates. Three concurrent uncached TTS requests → one
+  ElevenLabs charge, all three got audio.
+  **The trap this introduces, and its fix.** A retry that reuses its prompt would be answered by
+  the very reply it is retrying. `envelope.generate_validated`'s invalid-JSON branch used a
+  *constant* feedback string, so two bad attempts in a row built byte-identical prompts. Each
+  correction attempt is now numbered, and `test_retry_loop_converges` asserts no retry reuses a
+  prompt. **Any future retry loop must vary its prompt** — it is written into the rail.
+  **Left standing, deliberately.** `deepseek_stream` is not wrapped: it is a generator, so
+  coalescing would mean two consumers sharing one stream. `chat.js` already guards it
+  client-side (`if (streaming) return`), so the SSE path can't be double-fired from the UI.
+  **Verification.** Suite 119 green · pyflakes clean · e2e 20/20 · live before/after spend-meter
+  measurements on a copy of the real DB, quoted above.
+  **The bigger fish this exposed.** Every paid `async def` handler freezes the whole app while it
+  generates. That is invariant 8 broken across most of the rooms, it is a real responsiveness
+  bug, and it is the reason double-clicks queue instead of overlapping. Recorded as an open item
+  under Step 2a; it deserves its own step rather than being smuggled into Step 3.

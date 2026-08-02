@@ -139,6 +139,11 @@ def test_retry_loop_converges():
 
     env, retries = envelope.generate_validated(flaky, language="ja")
     assert retries == 2 and env["meta"]["rulebook_version"] == "ja-0.1"
+    # Every retry must build a DIFFERENT prompt. `providers.pay_once`
+    # answers an identical call from the one it just made, so a repeated
+    # correction would spend a retry without actually retrying.
+    sent = [f for f in calls if f is not None]
+    assert len(set(sent)) == len(sent), f"a retry reused its prompt: {sent}"
 
 
 # ---------------------------------------------------------------- rulebook

@@ -29,7 +29,8 @@ Every generation task returns one envelope. **There is no "just write text" path
 system.** Hard requirements enforced by `envelope.py`:
 
 - tokens concatenate **byte-exactly** to `text` (machine-checked, hard-fail with a bounded
-  feedback-retry loop in `generate_validated`)
+  feedback-retry loop in `generate_validated` — whose feedback is **numbered per attempt**, so a
+  repeated correction can't be answered by `providers.pay_once` with the reply it is retrying)
 - readings in hiragana, except katakana loanwords which keep katakana
 - every non-punct token carries `lemma`, `lemma_reading`, and a gloss
 - grammar points reference a named registry
