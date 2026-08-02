@@ -59,13 +59,13 @@ def build_nav(s: OrmSession, user: int, language: str, active: str = "") -> list
 
 def page(req: Request, s: OrmSession, template: str, active: str = "",
          user: int = 1, language: str | None = None, **ctx):
+    from app.platform import language_registry
+    from app.services import languages
     if not language:
-        from app.services import languages
         language = languages.active_language(s, user)
     ctx.setdefault("nav", build_nav(s, user, language, active))
     ctx.setdefault("lang", language)
-    from app.services import languages as _l
-    ctx.setdefault("lang_features", _l.features(language))
-    ctx.setdefault("started_langs", _l.started_languages(s, user))
-    ctx.setdefault("teacher_name", _l.teacher_name(s, language))
+    ctx.setdefault("lang_features", language_registry.features(language))
+    ctx.setdefault("started_langs", languages.started_languages(s, user))
+    ctx.setdefault("teacher_name", languages.teacher_name(s, language))
     return templates.TemplateResponse(req, template, ctx)

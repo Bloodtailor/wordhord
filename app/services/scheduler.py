@@ -79,8 +79,8 @@ def top_up(lang: str):
             # word gets decomposed without waiting to be tapped (Aaron,
             # 2026-07-13 — retroactive backfill + this keeps it continuous)
             try:
-                from app.services import kanji_service
-                kanji_service.ensure_missing_kanji_data(lang, limit=24)
+                from app.services.kanji import characters as kanji_characters
+                kanji_characters.ensure_missing_kanji_data(lang, limit=24)
             except Exception:
                 pass
     finally:

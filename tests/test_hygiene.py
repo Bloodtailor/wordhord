@@ -80,3 +80,27 @@ def test_no_hardcoded_ja_language_defaults():
         "hardcoded Japanese language defaults — resolve the active language "
         "instead (render.lang_param / languages.req_lang / a required arg):\n"
         + "\n".join(offenders))
+
+
+# --------------------------------------------------------- the size ceiling
+# 500 lines, and no grandfather list: the two files that were over the line
+# when the rule landed (`static/games.js` at 837 and `services/kanji_service.py`
+# at 630) were split the same day, so nothing can point at them as precedent.
+# Split before you reach the ceiling — a file you have to split under
+# pressure gets split along the wrong seam.
+LINE_CEILING = 500
+SIZED_SUFFIXES = (".py", ".js", ".html", ".css")
+
+
+def test_no_source_file_is_over_the_ceiling():
+    oversized = []
+    for folder in ("app", "tests"):
+        for p in sorted((REPO / folder).rglob("*")):
+            if p.suffix not in SIZED_SUFFIXES or "__pycache__" in p.as_posix():
+                continue
+            n = len(p.read_text(encoding="utf-8").splitlines())
+            if n > LINE_CEILING:
+                oversized.append(f"{p.relative_to(REPO).as_posix()}: {n} lines")
+    assert not oversized, (
+        f"over the {LINE_CEILING}-line ceiling — split by concept, and there "
+        "is no grandfather list to join:\n  " + "\n  ".join(oversized))

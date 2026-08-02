@@ -10,7 +10,9 @@ from sqlalchemy import select
 
 from app.core.models import (Card, Component, Evidence, Kanji, Lexeme,
                              LexemeKanji, Sense)
-from app.services import kanji_service as ks
+from app.services.kanji import characters, components, study
+
+KANJI_MODULES = (characters, components, study)
 
 
 @pytest.fixture()
@@ -18,7 +20,8 @@ def wired(db_session, monkeypatch):
     @contextmanager
     def scope():
         yield db_session
-    monkeypatch.setattr(ks, "session_scope", scope)
+    for mod in KANJI_MODULES:   # each file opens its own session
+        monkeypatch.setattr(mod, "session_scope", scope)
     return db_session
 
 
@@ -43,7 +46,7 @@ def test_ensure_kanji_data_generates_once(wired):
         calls["n"] += 1
         return base(messages)
 
-    data = ks.ensure_kanji_data(["毎"], "ja", llm=counting)
+    data = characters.ensure_kanji_data(["毎"], "ja", llm=counting)
     k = data["毎"]
     assert k["kun"] == ["ごと"] and k["on"] == ["マイ"]
     assert k["meanings"] == ["every", "each"]
@@ -59,15 +62,15 @@ def test_ensure_kanji_data_generates_once(wired):
     assert card is not None and card.front == "毋"
     assert "unnamed" in card.back
     # complete data → the second ask never touches the LLM
-    ks.ensure_kanji_data(["毎"], "ja", llm=counting)
+    characters.ensure_kanji_data(["毎"], "ja", llm=counting)
     assert calls["n"] == 1
 
 
 def test_rename_flags_stories_and_updates_card(wired):
-    ks.ensure_kanji_data(["毎"], "ja", llm=_llm_for())
+    characters.ensure_kanji_data(["毎"], "ja", llm=_llm_for())
     comp = wired.execute(select(Component).where(
         Component.glyph == "毋")).scalars().first()
-    assert ks.set_component_name(wired, comp.id, "the sealed jar")
+    assert components.set_component_name(wired, comp.id, "the sealed jar")
     k = wired.execute(select(Kanji).where(Kanji.char == "毎")).scalars().first()
     assert k.story_stale is True                 # story used the old world
     card = wired.execute(select(Card).where(
@@ -78,8 +81,8 @@ def test_rename_flags_stories_and_updates_card(wired):
 
 def test_learn_kanji_cards_once_and_posts_evidence(wired):
     llm = _llm_for()
-    assert ks.learn_kanji(1, "ja", "毎", llm=llm)["ok"]
-    assert ks.learn_kanji(1, "ja", "毎", llm=llm)["ok"]   # idempotent card
+    assert study.learn_kanji(1, "ja", "毎", llm=llm)["ok"]
+    assert study.learn_kanji(1, "ja", "毎", llm=llm)["ok"]   # idempotent card
     cards = wired.execute(select(Card).where(
         Card.item_type == "kanji")).scalars().all()
     assert len(cards) == 1
@@ -105,27 +108,27 @@ def test_combo_card_lists_each_kanji(wired):
     wired.flush()
     wired.add(Sense(lexeme=lx.id, gloss_native="every day"))
     wired.flush()
-    res = ks.combo_card(1, "ja", lx.id, llm=llm)
+    res = study.combo_card(1, "ja", lx.id, llm=llm)
     assert res["ok"]
     card = wired.execute(select(Card).where(
         Card.card_type == "kanji-combo")).scalars().first()
     assert card.front == "毎日"
     assert "まいにち — every day" in card.back
     assert "毎（" in card.back and "日（" in card.back
-    assert ks.combo_card(1, "ja", lx.id, llm=llm).get("duplicate")
+    assert study.combo_card(1, "ja", lx.id, llm=llm).get("duplicate")
 
 
 def test_refresh_story_uses_new_names(wired):
-    ks.ensure_kanji_data(["毎"], "ja", llm=_llm_for())
+    characters.ensure_kanji_data(["毎"], "ja", llm=_llm_for())
     comp = wired.execute(select(Component).where(
         Component.glyph == "毋")).scalars().first()
-    ks.set_component_name(wired, comp.id, "the sealed jar")
+    components.set_component_name(wired, comp.id, "the sealed jar")
 
     def llm(messages):
         assert "the sealed jar" in messages[0]["content"]   # names fed in
         return '{"story": "The sealed jar opens every morning."}'
 
-    res = ks.refresh_story("毎", "ja", llm=llm)
+    res = characters.refresh_story("毎", "ja", llm=llm)
     assert res["ok"]
     k = wired.execute(select(Kanji).where(Kanji.char == "毎")).scalars().first()
     assert k.story == "The sealed jar opens every morning."
@@ -141,16 +144,16 @@ def test_words_with_kanji_lists_hoard_words(wired):
     wired.add(LexemeKanji(lexeme=lx.id, char="毎", position=0))
     wired.add(LexemeKanji(lexeme=lx.id, char="日", position=1))
     wired.flush()
-    words = ks.words_with_kanji("毎", "ja")
+    words = study.words_with_kanji("毎", "ja")
     assert [w["lemma"] for w in words] == ["毎日"]
     assert words[0]["reading"] == "まいにち"
     assert words[0]["gloss"] == "every day"
     assert words[0]["status"] == "unseen"
-    assert ks.words_with_kanji("水", "ja") == []
+    assert study.words_with_kanji("水", "ja") == []
 
 
 def test_component_notes_generate_once_and_reach_the_wing(wired):
-    ks.ensure_kanji_data(["毎"], "ja", llm=_llm_for())
+    characters.ensure_kanji_data(["毎"], "ja", llm=_llm_for())
     calls = {"n": 0}
 
     def llm(messages):
@@ -162,21 +165,21 @@ def test_component_notes_generate_once_and_reach_the_wing(wired):
             "note": "A sealed jar shape; inside kanji it whispers 'do not'."}]},
             ensure_ascii=False)
 
-    notes = ks.ensure_component_notes(["毋"], llm=llm)
+    notes = components.ensure_component_notes(["毋"], llm=llm)
     assert "sealed jar" in notes["毋"]
     comp = wired.execute(select(Component).where(
         Component.glyph == "毋")).scalars().first()
     assert comp.canon_notes.startswith("A sealed jar")
     # stored → the second ask never touches the LLM
-    ks.ensure_component_notes(["毋"], llm=llm)
+    components.ensure_component_notes(["毋"], llm=llm)
     assert calls["n"] == 1
-    comps = {c["glyph"]: c for c in ks.wing("ja", 1)["components"]}
+    comps = {c["glyph"]: c for c in study.wing("ja", 1)["components"]}
     assert "sealed jar" in comps["毋"]["note"]
 
 
 def test_wing_counts_and_components(wired):
-    ks.learn_kanji(1, "ja", "毎", llm=_llm_for())
-    w = ks.wing("ja", 1)
+    study.learn_kanji(1, "ja", "毎", llm=_llm_for())
+    w = study.wing("ja", 1)
     chars = {k["char"]: k for k in w["kanji"]}
     assert "毎" in chars and chars["毎"]["has_card"]
     comps = {c["glyph"]: c for c in w["components"]}

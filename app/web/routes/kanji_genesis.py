@@ -14,7 +14,10 @@ from sqlalchemy import select
 
 from app.core.db import session_scope
 from app.core.models import Component, Kanji
-from app.services import cards, kanji_service, languages, lexicon
+from app.services import cards, languages, lexicon
+from app.services.kanji import characters as kanji_characters
+from app.services.kanji import components as kanji_components
+from app.services.kanji import study as kanji_study
 from app.web import render
 
 router = APIRouter()
@@ -46,7 +49,7 @@ def page(request: Request):
 
 @router.get("/api/kanji/wing")
 def wing(lang: str = Depends(render.lang_param), user: int = 1):
-    return _ja_only(lang) or kanji_service.wing(lang, user)
+    return _ja_only(lang) or kanji_study.wing(lang, user)
 
 
 @router.post("/api/kanji/breakdown")
@@ -64,10 +67,10 @@ async def breakdown(req: Request):
         with session_scope() as s:
             lx = lexicon.get(s, int(b["lexeme_id"]))
             word = lx.lemma if lx else ""
-    chars = kanji_service.kanji_chars(word)
+    chars = kanji_characters.kanji_chars(word)
     if not chars:
         return {"error": "no kanji here"}
-    data = kanji_service.ensure_kanji_data(chars, lang, user)
+    data = kanji_characters.ensure_kanji_data(chars, lang, user)
     return {"word": word, "kanji": [data[c] for c in chars if c in data]}
 
 
@@ -75,7 +78,7 @@ async def breakdown(req: Request):
 async def learn(req: Request):
     b = await req.json()
     lang = languages.req_lang(b)
-    return _ja_only(lang) or kanji_service.learn_kanji(
+    return _ja_only(lang) or kanji_study.learn_kanji(
         b.get("user", 1), lang, (b.get("char") or "").strip()[:1])
 
 
@@ -83,7 +86,7 @@ async def learn(req: Request):
 async def combo(req: Request):
     b = await req.json()
     lang = languages.req_lang(b)
-    return _ja_only(lang) or kanji_service.combo_card(
+    return _ja_only(lang) or kanji_study.combo_card(
         b.get("user", 1), lang, int(b.get("lexeme_id") or 0))
 
 
@@ -91,7 +94,7 @@ async def combo(req: Request):
 async def refresh_story(req: Request):
     b = await req.json()
     lang = languages.req_lang(b)
-    return _ja_only(lang) or kanji_service.refresh_story(
+    return _ja_only(lang) or kanji_characters.refresh_story(
         (b.get("char") or "").strip()[:1], lang, b.get("user", 1))
 
 
@@ -101,7 +104,7 @@ async def ratify(req: Request):
     law; dependent stories go stale, the component's flashcard updates."""
     b = await req.json()
     with session_scope() as s:
-        ok = kanji_service.set_component_name(
+        ok = kanji_components.set_component_name(
             s, int(b.get("component_id") or 0), b.get("name") or "",
             user=b.get("user", 1))
     return {"ok": ok}
@@ -118,7 +121,7 @@ def kanji_words(char: str = "", lang: str = Depends(render.lang_param), user: in
     if not char:
         return {"error": "which kanji?"}
     return {"char": char,
-            "words": kanji_service.words_with_kanji(char, lang, user)}
+            "words": kanji_study.words_with_kanji(char, lang, user)}
 
 
 @router.post("/api/kanji/decompose")
@@ -130,7 +133,7 @@ async def decompose(req: Request):
     guard = _ja_only(lang)
     if guard:
         return guard
-    return kanji_service.decompose_component(b.get("glyph") or "", lang,
+    return kanji_components.decompose_component(b.get("glyph") or "", lang,
                                              user=b.get("user", 1))
 
 
@@ -143,7 +146,7 @@ async def component_info(req: Request):
     if guard:
         return guard
     glyphs = [str(g).strip()[:2] for g in (b.get("glyphs") or []) if g]
-    return {"notes": kanji_service.ensure_component_notes(glyphs)}
+    return {"notes": kanji_components.ensure_component_notes(glyphs)}
 
 
 @router.get("/api/kanji/component_cards")

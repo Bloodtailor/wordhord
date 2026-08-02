@@ -12,4 +12,11 @@
 <div class="lookup-hint">press-and-hold anything to look it up ·
   or turn on 🔍 look-up mode above and just tap · ? for how to play</div>
 {% endblock %}
-{% block scripts %}<script src="/static/games.js?v={{ static_v }}"></script>{% endblock %}
+{# load order is the contract: the kit defines GameKit, the game files
+   register into it, games.js starts the one this page asked for #}
+{% block scripts %}
+<script src="/static/game-kit.js?v={{ static_v }}"></script>
+<script src="/static/games-match.js?v={{ static_v }}"></script>
+<script src="/static/games-turns.js?v={{ static_v }}"></script>
+<script src="/static/games.js?v={{ static_v }}"></script>
+{% endblock %}

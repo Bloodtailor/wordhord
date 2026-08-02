@@ -78,9 +78,11 @@ This is a portfolio project. The architecture is part of the work product, not s
    every LLM / TTS / image call through `platform/providers.py`, every background job through
    `services/jobs.py`, every spine table through its owning service. Never open a second door —
    the whole point of a door is that you can put a guard on it (`@pay_once` lives on that one).
-3. **500 lines, no exceptions.** Split before you reach it, not after. There is no grandfather
-   list: the two files that were over the line when the rule landed were split the same day, so
-   nothing can point at them as precedent.
+3. **500 lines, no exceptions.** Split before you reach it, not after — a file split under
+   pressure gets split along the wrong seam. There is no grandfather list: the two files that were
+   over the line when the rule landed (the wing games at 837 lines, the kanji service at 630) were
+   split the same day, so nothing can point at them as precedent.
+   `tests/test_hygiene.py` measures it.
 4. **One concept per file.** When you add something, ask whether it is here because this is the
    concept's home, or because the file was already open. If describing a file needs the word "and",
    it is two files. Established pattern is not a reason on its own — say why the pattern is right

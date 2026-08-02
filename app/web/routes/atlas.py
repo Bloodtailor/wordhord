@@ -64,10 +64,10 @@ def words(status: str = "", q: str = "", lang: str = Depends(render.lang_param),
         learn_ids = queued | carded | booked
         ids: set[int] | None = learn_ids if status == "learn" else None
         if kanji_q:
-            from app.services import kanji_service
+            from app.services.kanji import study as kanji_study
             match: set[int] | None = None
             for ch in kanji_q:
-                found = kanji_service.lexeme_ids_with(s, ch)
+                found = kanji_study.lexeme_ids_with(s, ch)
                 match = found if match is None else (match & found)
             ids = match if ids is None else (ids & (match or set()))
         # a text query filters in Python — scan wide, cap the output instead

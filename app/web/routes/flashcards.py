@@ -67,8 +67,8 @@ async def make(req: Request):
             #   collocation see the phrase you met it in → recall the word
             kanji_line = ""
             if q.intent == "kanji":
-                from app.services import kanji_service
-                kanji_line = kanji_service.kanji_gloss_line(s, lx.id)
+                from app.services.kanji import study as kanji_study
+                kanji_line = kanji_study.kanji_gloss_line(s, lx.id)
             fronts = {
                 "whole-word": (lx.lemma, f"{lx.lemma_reading} — {gloss}"),
                 "kanji": (lx.lemma,

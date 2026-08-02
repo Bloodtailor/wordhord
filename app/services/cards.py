@@ -11,7 +11,7 @@ Flashcards, Home, the Daily Set, the Atlas, Chat's ✎ patterns and Kanji
 Genesis's component deck, and each of them wants a different slice of it.
 
 The component deck is deliberately excluded from the main due list — it is
-the Kanji wing's own deck (`kanji_service` builds it), and mixing it into
+the Kanji wing's own deck (the kanji module builds it), and mixing it into
 review was a real defect.
 """
 from __future__ import annotations

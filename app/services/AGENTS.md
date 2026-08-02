@@ -97,7 +97,7 @@ outside world, not a capability the rooms share, and the engine has to be able t
   `purge_generated_caches` is **restart-only**; restores keep caches.
 - `scheduler.py` — pre-generation. `top_up` fills each unlocked activity's buffer within
   `spend.guard`, cheapest-per-minute-of-use first.
-- `kanji_service.py` — the JA kanji module (see below).
+- `kanji/` — the JA kanji module, three concepts in three files (see below).
 
 ## Local Contracts
 
@@ -140,17 +140,18 @@ outside world, not a capability the rooms share, and the engine has to be able t
 Every entry point takes `lang` explicitly (no ja default — see Local Contracts), so the language
 travels with the call rather than being assumed by the file that happens to be Japanese-only.
 
-`kanji_service.py` owns `ensure_kanji_data` (batched generate-once per char: readings, meanings,
-components with *original* name candidates, and a story built only from ratified names),
-`decompose_component` (one cached call per component — recursive, so components dig into
-components), `breakdown`, `learn_kanji`, `combo_card`, `refresh_story`, `set_component_name`
-(ratify → dependent stories go stale), `ensure_component_card`,
-`missing_breakdowns` / `ensure_missing_kanji_data` (spend-guarded batches the scheduler calls).
+`kanji/` is a package of three concepts, shaped like the module it becomes in Step 8. There is
+**no re-export in its `__init__.py`** — a caller imports the concept it needs, so the import line
+says which part it depends on.
 
-It also answers the kanji questions core rooms have — `lexeme_ids_with` (the Atlas's kanji search
-over `lexeme_kanji`) and `kanji_gloss_line` (the back of a kanji-intent flashcard). They live here,
-not in a core service, because they travel to the ja module in Step 8: without that module a
-kanji card back simply has no kanji line and searching by kanji is not a thing the language does.
+| File | Owns |
+|---|---|
+| `characters.py` | `ensure_kanji_data` (batched generate-once per char: readings, meanings, components with *original* name candidates, and a story built only from ratified names), `breakdown`, `refresh_story`, `missing_breakdowns` / `ensure_missing_kanji_data` (spend-guarded batches the scheduler calls). |
+| `components.py` | The Congress: `decompose_component` (one cached call per component — recursive, so components dig into components), `set_component_name` (ratify → dependent stories go stale), `ensure_component_notes`, `ensure_component_card`. |
+| `study.py` | What the learner does — `wing`, `learn_kanji`, `combo_card`, `words_with_kanji` — plus the two questions core rooms have: `lexeme_ids_with` (the Atlas's kanji search over `lexeme_kanji`) and `kanji_gloss_line` (the back of a kanji-intent flashcard). Those live here, not in a core service, because they travel with the module: without it a kanji card back simply has no kanji line, and searching by kanji is not a thing the language does. |
+| `_llm.py` | One temperature and one token ceiling for the whole module. Splitting the file made it visible — it had been a private helper two concepts happened to share. |
+
+Dependencies run one way inside the package: `study → characters → components → _llm`.
 
 Splits are LLM judgment; the *mechanism* is what's guaranteed. `kanji.split_version = 0` marks
 legacy flat rows, which regenerate once on next touch. **Kanji statuses track kanji-level study
@@ -174,4 +175,6 @@ spend and cannot reproduce cap degradation.
 
 ## Child DOX Index
 
-No children. `app/services/` is flat and owns all 27 modules directly.
+No children. `app/services/` owns its 25 modules and the `kanji/` package directly — that
+package is four small files of one module and does not need a rail of its own; it gets one when it
+becomes a real module folder in Step 8.
