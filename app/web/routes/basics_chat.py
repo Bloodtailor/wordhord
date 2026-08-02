@@ -14,9 +14,8 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from sqlalchemy import select
 
 from app.core.db import session_scope
-from app.core.models import ChatMessage
 from app.engine import prompts, twopass
-from app.services import languages, memories, providers
+from app.services import languages, memories, providers, transcript
 from app.web import render
 
 router = APIRouter()
@@ -115,10 +114,7 @@ def stream(lang: str = Depends(render.lang_param), user: int = 1):
                                   NATIVE_NAME=languages.native_name(s, user),
                                   DOSSIER=memories.dossier(s, user, lang),
                                   KNOWN_WORDS="・".join(list(known)[:60]) or "（none yet）")
-            history = s.execute(select(ChatMessage).where(
-                ChatMessage.user == user, ChatMessage.language == lang,
-                ChatMessage.chat == "basics").order_by(ChatMessage.id.desc())
-                .limit(20)).scalars().all()[::-1]
+            history = transcript.recent(s, user, lang, "basics", 20)
         msgs = [{"role": "system", "content": system}]
         for m in history:
             msgs.append({"role": "assistant" if m.role == "teacher" else "user",
@@ -147,11 +143,7 @@ def stream(lang: str = Depends(render.lang_param), user: int = 1):
             yield "data: " + json.dumps({"error": "empty"}) + "\n\n"
             return
         with session_scope() as s:
-            msg = ChatMessage(user=user, language=lang, chat="basics",
-                              role="teacher", text=text)
-            s.add(msg)
-            s.flush()
-            mid = msg.id
+            mid = transcript.add(s, user, lang, "basics", "teacher", text).id
             _update_signals(s, user, lang)
         yield "data: " + json.dumps({"saved": mid}) + "\n\n"
     return StreamingResponse(gen(), media_type="text/event-stream",
@@ -168,7 +160,7 @@ def annotate(msg_id: int, lang: str = Depends(render.lang_param), user: int = 1)
         with session_scope() as s:
             known = _known_set(s, user, lang)
             filtered = filter_chips(result["chips"], known, lang)
-            msg = s.get(ChatMessage, msg_id)
+            msg = transcript.get(s, msg_id)
             if msg:
                 msg.chips = filtered
         result["chips"] = filtered
@@ -184,15 +176,9 @@ async def send(req: Request):
         return {"error": "empty"}
     from_chip = bool(b.get("from_chip"))
     with session_scope() as s:
-        prev = s.execute(select(ChatMessage).where(
-            ChatMessage.user == user, ChatMessage.language == lang,
-            ChatMessage.chat == "basics", ChatMessage.role == "teacher")
-            .order_by(ChatMessage.id.desc())).scalars().first()
-        msg = ChatMessage(user=user, language=lang, chat="basics",
-                          role="student", text=text,
-                          meta={"source": "chip" if from_chip else "typed"})
-        s.add(msg)
-        s.flush()
+        prev = transcript.last_teacher(s, user, lang, "basics")
+        msg = transcript.add(s, user, lang, "basics", "student", text,
+                             meta={"source": "chip" if from_chip else "typed"})
         msg_id, prev_text = msg.id, prev.text if prev else ""
 
     def retro():
@@ -219,7 +205,7 @@ async def explain(req: Request):
     """The ？ button: answering is allowed; volunteering never."""
     b = await req.json()
     with session_scope() as s:
-        msg = s.get(ChatMessage, b["msg_id"])
+        msg = transcript.get(s, b["msg_id"])
         native = languages.native_name(s, b.get("user", 1))
         text = msg.text if msg else ""
     if not text:
@@ -258,10 +244,7 @@ def _advance_stage(s, user, lang, coherent, typed_ja: bool):
 def _update_signals(s, user, lang):
     """Graduation signals: teacher's TL share + student's typed share."""
     from app.services import languages
-    rows = s.execute(select(ChatMessage).where(
-        ChatMessage.user == user, ChatMessage.language == lang,
-        ChatMessage.chat == "basics").order_by(ChatMessage.id.desc())
-        .limit(24)).scalars().all()
+    rows = transcript.recent(s, user, lang, "basics", 24)
     teacher = [m.text for m in rows if m.role == "teacher"]
     students = [m for m in rows if m.role == "student"]
     tl_share = min(1.0, languages.tl_share("".join(teacher), lang)) \

@@ -127,9 +127,9 @@ async def learn_phrase(req: Request):
     context_text = b.get("context") or ""
     if not context_text and context_ref.startswith("chatmsg:"):
         # the server's copy of the message is clean (no furigana glyphs)
-        from app.core.models import ChatMessage
+        from app.services import transcript
         with session_scope() as s:
-            msg = s.get(ChatMessage, int(context_ref.split(":", 1)[1] or 0))
+            msg = transcript.get(s, int(context_ref.split(":", 1)[1] or 0))
             context_text = msg.text if msg else ""
 
     def worker():
@@ -190,9 +190,9 @@ async def custom_card(req: Request):
     context_ref = b.get("context_ref", "")
     context_text = ""
     if context_ref.startswith("chatmsg:"):
-        from app.core.models import ChatMessage
+        from app.services import transcript
         with session_scope() as s:
-            msg = s.get(ChatMessage, int(context_ref.split(":", 1)[1] or 0))
+            msg = transcript.get(s, int(context_ref.split(":", 1)[1] or 0))
             context_text = msg.text if msg else ""
     return words.custom_card(user, lang, fragment, request_text,
                              context_text=context_text,

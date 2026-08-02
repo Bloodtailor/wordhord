@@ -10,9 +10,9 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
 from app.core.db import session_scope
-from app.core.models import ChatMessage, Island
+from app.core.models import Island
 from app.engine import rulebook
-from app.services import languages, memories, providers
+from app.services import languages, memories, providers, transcript
 from app.web import render
 
 router = APIRouter()
@@ -53,10 +53,7 @@ def list_islands(user: int = 1, lang: str = Depends(render.lang_param)):
 def _live_use(s, user, lang, isl) -> int:
     """Lemma-level match of island sentences in the student's own replies —
     cheap magic (ledger)."""
-    msgs = s.execute(select(ChatMessage).where(
-        ChatMessage.user == user, ChatMessage.language == lang,
-        ChatMessage.role == "student").order_by(ChatMessage.id.desc())
-        .limit(60)).scalars().all()
+    msgs = transcript.student_turns(s, user, lang, 60)
     student_text = rulebook.normalize_kana("".join(m.text for m in msgs))
     hits = 0
     for sent in isl.sentences or []:

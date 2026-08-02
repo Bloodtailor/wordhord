@@ -67,20 +67,18 @@ OWN_TABLES = {
 # Step 5a baseline, measured 2026-08-02. Shrink it; never extend it.
 SPINE_DEBT = {
     "atlas": {"BlackBook", "Evidence", "KnowledgeState"},
-    "basics_chat": {"ChatMessage", "KnowledgeState"},
+    "basics_chat": {"KnowledgeState"},
     "black_book": {"BlackBook", "Evidence"},
-    "chat": {"ChatMessage", "Profile"},
-    "dev": {"Celebration", "ChatMessage", "KnowledgeState"},
+    "chat": {"Profile"},
+    "dev": {"Celebration", "KnowledgeState"},
     "eavesdropper": {"GrammarPoint"},
     "home": {"BlackBook", "Evidence", "KnowledgeState", "PlacementRecord",
              "Profile", "User"},
-    "islands": {"ChatMessage"},
     "journal": {"Memory"},
     "onboarding": {"Language", "Profile", "User"},
     "pimsleur": {"User"},
     "placement": {"Profile"},
     "settings": {"Evidence", "Language", "Profile", "User"},
-    "word_services": {"ChatMessage"},
 }
 
 

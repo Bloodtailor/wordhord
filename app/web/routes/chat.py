@@ -12,9 +12,9 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
 from app.core.db import session_scope
-from app.core.models import ChatMessage
 from app.engine import prompts, twopass
-from app.services import cards, languages, memories, providers
+from app.services import (cards, languages, memories, providers,
+                          transcript)
 from app.web import render
 
 router = APIRouter()
@@ -41,10 +41,7 @@ def chat_page(request: Request):
 @router.get("/api/chat/history")
 def history(chat: str = "main", lang: str = Depends(render.lang_param), user: int = 1, limit: int = 60):
     with session_scope() as s:
-        rows = s.execute(select(ChatMessage).where(
-            ChatMessage.user == user, ChatMessage.language == lang,
-            ChatMessage.chat == chat).order_by(ChatMessage.id.desc())
-            .limit(limit)).scalars().all()[::-1]
+        rows = transcript.recent(s, user, lang, chat, limit)
         from app.services import words
         out = []
         for m in rows:
@@ -65,14 +62,8 @@ async def send(req: Request):
     if not text:
         return {"error": "empty"}
     with session_scope() as s:
-        prev_teacher = s.execute(select(ChatMessage).where(
-            ChatMessage.user == user, ChatMessage.language == lang,
-            ChatMessage.chat == chat, ChatMessage.role == "teacher")
-            .order_by(ChatMessage.id.desc())).scalars().first()
-        msg = ChatMessage(user=user, language=lang, chat=chat, role="student",
-                          text=text)
-        s.add(msg)
-        s.flush()
+        prev_teacher = transcript.last_teacher(s, user, lang, chat)
+        msg = transcript.add(s, user, lang, chat, "student", text)
         msg_id, prev_text = msg.id, prev_teacher.text if prev_teacher else ""
 
     def retro():
@@ -116,11 +107,7 @@ def stream(chat: str = "main", lang: str = Depends(render.lang_param), user: int
             yield "data: " + json.dumps({"error": "empty"}) + "\n\n"
             return
         with session_scope() as s:
-            msg = ChatMessage(user=user, language=lang, chat=chat,
-                              role="teacher", text=text)
-            s.add(msg)
-            s.flush()
-            mid = msg.id
+            mid = transcript.add(s, user, lang, chat, "teacher", text).id
         yield "data: " + json.dumps({"saved": mid}) + "\n\n"
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache",
@@ -139,7 +126,7 @@ def annotate(msg_id: int, lang: str = Depends(render.lang_param), user: int = 1)
 @router.get("/api/chat/message/{msg_id}")
 def get_message(msg_id: int, user: int = 1, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
-        m = s.get(ChatMessage, msg_id)
+        m = transcript.get(s, msg_id)
         if not m:
             return {"error": "not found"}
         return {"id": m.id, "role": m.role, "text": m.text, "pencil": m.pencil,
@@ -172,17 +159,14 @@ async def close(req: Request):
 @router.get("/api/chat/cefr")
 def cefr(lang: str = Depends(render.lang_param), user: int = 1, chat: str = "main"):
     with session_scope() as s:
-        rows = s.execute(select(ChatMessage).where(
-            ChatMessage.user == user, ChatMessage.language == lang,
-            ChatMessage.chat == chat).order_by(ChatMessage.id.desc())
-            .limit(40)).scalars().all()[::-1]
-        transcript = "\n".join(
+        rows = transcript.recent(s, user, lang, chat, 40)
+        script = "\n".join(
             f"{'T' if m.role == 'teacher' else 'S'}: {m.text}" for m in rows)
-    if len(transcript) < 40:
+    if len(script) < 40:
         return {"skills": [], "note": "not enough conversation yet"}
     raw = providers.deepseek_chat([
         {"role": "user", "content": prompts.load(lang, "cefr_review",
-                                                 TRANSCRIPT=transcript[:8000])},
+                                                 TRANSCRIPT=script[:8000])},
     ], json_mode=True, temperature=0.2, max_tokens=1500)["text"]
     try:
         return json.loads(raw)
@@ -214,7 +198,7 @@ async def translate(req: Request):
     b = await req.json()
     user = b.get("user", 1)
     with session_scope() as s:
-        msg = s.get(ChatMessage, b["msg_id"])
+        msg = transcript.get(s, b["msg_id"])
         if msg is None:
             return {"error": "not found"}
         cached = (msg.meta or {}).get("translation")
@@ -231,7 +215,7 @@ async def translate(req: Request):
     ], temperature=0.2, max_tokens=500)
     translation = res["text"].strip()
     with session_scope() as s:
-        msg = s.get(ChatMessage, b["msg_id"])
+        msg = transcript.get(s, b["msg_id"])
         if msg is not None:
             msg.meta = {**(msg.meta or {}), "translation": translation}
             # needing the whole turn translated = out of the +1 zone; the
@@ -260,14 +244,11 @@ async def ask_teacher(req: Request):
     if not fragment or not question:
         return {"error": "empty"}
     with session_scope() as s:
-        msg = s.get(ChatMessage, b.get("msg_id") or 0)
+        msg = transcript.get(s, b.get("msg_id"))
         native = languages.native_name(s, user)
         if msg is not None:
             full_text = msg.text
-            recent = s.execute(select(ChatMessage).where(
-                ChatMessage.user == user, ChatMessage.language == lang,
-                ChatMessage.chat == msg.chat, ChatMessage.id <= msg.id)
-                .order_by(ChatMessage.id.desc()).limit(6)).scalars().all()[::-1]
+            recent = transcript.around(s, user, lang, msg.chat, msg.id, 6)
             context = "\n".join(
                 f"{'Teacher' if m.role == 'teacher' else 'Student'}: {m.text[:200]}"
                 for m in recent)

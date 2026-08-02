@@ -13,9 +13,9 @@ from sqlalchemy import delete, select
 
 from app.core import estimator, evidence
 from app.core.db import session_scope, set_state
-from app.core.models import ChatMessage, Celebration, KnowledgeState
+from app.core.models import Celebration, KnowledgeState
 from app.services import (cards, celebrations, languages, lexicon, media,
-                          unlocks, wing_pool)
+                          transcript, unlocks, wing_pool)
 from app.web import registry, render
 
 router = APIRouter()
@@ -182,9 +182,7 @@ async def clear_chat(req: Request):
     user, lang = b.get("user", 1), languages.req_lang(b)
     chat = b.get("chat", "basics")
     with session_scope() as s:
-        s.execute(delete(ChatMessage).where(
-            ChatMessage.user == user, ChatMessage.language == lang,
-            ChatMessage.chat == chat))
+        transcript.clear(s, user, lang, chat)
     return {"ok": True}
 
 
