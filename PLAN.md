@@ -339,6 +339,23 @@ never import each other (enforced). The distance to the vision is concentrated i
 
 ## Decision Log
 
+- **2026-08-02 (Aaron, after Step 4):** Three corrections to what Step 4 recorded.
+  1. **Sentence mining is a CORE feature**, not a footnote: mine any sentence in any room into a
+     flashcard on the learn list. It is a verb of `word_services` (always on, `unlock: {}`), and
+     the vestigial `sentence_mining` key dropped from the threshold table was a dead unlock entry
+     nothing read — the feature itself is untouched. `docs/04` reworded so it never reads as
+     dismissible again.
+  2. **The mic is a core capability any room may use — never an unlock gate.** This confirms the
+     Step 4 finding from the other direction: there is no server-side mic gate and there should
+     not be one. **But it is not yet core in practice** — `getUserMedia`/`MediaRecorder` are
+     hand-rolled separately in `dojo.html` and `settings.html`, and `providers.elevenlabs_stt` is
+     only reachable from `routes/dojo.py`. Making it genuinely shared means a mic helper in
+     `ui.js` beside `UI`/`WS` and an STT endpoint any room can call. **Wanted feature (Aaron):
+     speak into the chat box and have it transcribed.** The plumbing exists; the seam does not.
+     Logged for Step 10's perfect-core pass, or its own step if it comes sooner.
+  3. **The pitch V-4 gate is unexamined, not settled** — Aaron has never tested the room. Leave
+     it alone; it gets decided when its rooms are ironed out.
+
 - **2026-08-01 (Aaron, mid-Step-2):** **Step 2a inserted — "never pay twice", app-wide.** Aaron
   read Step 2's single-flight note and made the scope explicit: *"please make sure the fix you
   make for it will ensure that this never happens again app wide. Double paying is a huge

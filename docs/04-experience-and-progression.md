@@ -102,7 +102,7 @@ The values, which are the design values:
 
 | Feature | Unlocks at |
 |---|---|
-| Atlas / Compendium · sentence mining | always (the motivation engine; mining is a verb, not a room) |
+| Atlas / Compendium · **sentence mining** · **the mic** | always — core capabilities, never gated |
 | Chat | placement or Garden graduation |
 | Flashcards (FSRS) | 10 words queued |
 | Black Book | first auto-nominated leech (manual add: always) |
@@ -121,9 +121,16 @@ The values, which are the design values:
 > vocabulary, flip **open every room** on `/dev` (or launch with `WORDHORD_DEV_UNLOCK_ALL=1`).
 > The thresholds stay honest; the bypass is the thing that moves.
 
-The **Pitch** room declares a V-4 data gate in its manifest and, because V-4 failed, **hides
-itself** behind an honest banner. (The **Dojo**'s mic gate is a client-side fact of using the
-room — it has never been a server-side unlock condition.) Unlocks are one-time celebrations that
+**Sentence mining and the mic are core, not room features.** Mining works on any sentence in any
+room — highlight it and it becomes a flashcard on the learn list (`/api/words/mine`,
+`/api/words/learn_phrase`, reached through the `WS`/`UI` highlight tools). The mic is the same
+kind of thing: a capability any room may use, never an unlock condition. The Dojo happens to be
+its heaviest user today, and a config comment used to claim a "mic gate at runtime" — there has
+never been one, and there should not be.
+
+The **Pitch** room declares a V-4 data gate in its manifest and, because V-4 failed, hides itself
+behind an honest banner. That audit has never been reviewed in practice, so treat the gate as
+unexamined rather than settled. Unlocks are one-time celebrations that
 *introduce* the feature; suggestions are never gates — navigation stays free once a room is open.
 
 ## CEFR system
