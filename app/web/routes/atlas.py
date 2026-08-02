@@ -45,30 +45,52 @@ def _deliberate_sets(s, user: int, lang: str) -> tuple[set, set, set]:
 
 
 @router.get("/api/atlas/words")
-def words(status: str = "", lang: str = "ja", user: int = 1, limit: int = 200):
+def words(status: str = "", q: str = "", lang: str = "ja", user: int = 1,
+          limit: int = 200):
     """status filters: the ladder statuses, plus the virtual "learn" view —
     words the learner deliberately claimed (queue / flashcard / Black Book),
-    as opposed to words merely encountered along the way."""
+    as opposed to words merely encountered along the way. `q` searches the
+    hoard: kanji characters match every word containing ALL of them (via
+    the lexeme_kanji index); anything else matches lemma/reading/gloss."""
+    from app.core.models import LexemeKanji
+    from app.engine.rulebook import HAS_KANJI
+    q_text = (q or "").strip()[:40]
+    kanji_q = [ch for ch in q_text if HAS_KANJI.match(ch)]
     with session_scope() as s:
         queued, carded, booked = _deliberate_sets(s, user, lang)
         learn_ids = queued | carded | booked
-        q = select(KnowledgeState).where(
+        qy = select(KnowledgeState).where(
             KnowledgeState.user == user, KnowledgeState.language == lang,
             KnowledgeState.item_type == "lexeme",
             KnowledgeState.channel == estimator.OVERALL)
         if status == "learn":
-            q = q.where(KnowledgeState.item_id.in_(learn_ids or {-1}))
+            qy = qy.where(KnowledgeState.item_id.in_(learn_ids or {-1}))
         elif status:
-            q = q.where(KnowledgeState.status == status)
-        rows = s.execute(q.order_by(KnowledgeState.last_seen.desc())
-                         .limit(limit)).scalars().all()
+            qy = qy.where(KnowledgeState.status == status)
+        if kanji_q:
+            match_ids: set[int] | None = None
+            for ch in kanji_q:
+                ids = set(s.execute(select(LexemeKanji.lexeme).where(
+                    LexemeKanji.char == ch)).scalars())
+                match_ids = ids if match_ids is None else (match_ids & ids)
+            qy = qy.where(KnowledgeState.item_id.in_(match_ids or {-1}))
+        # a text query filters in Python — scan wide, cap the output instead
+        rows = s.execute(qy.order_by(KnowledgeState.last_seen.desc())
+                         .limit(2000 if q_text else limit)).scalars().all()
         out = []
         for ks in rows:
+            if len(out) >= limit:
+                break
             lx = s.get(Lexeme, ks.item_id)
             if lx is None or lx.is_function_word or lx.non_study:
                 continue
             sense = s.execute(select(Sense).where(Sense.lexeme == lx.id)
                               .order_by(Sense.id)).scalars().first()
+            if q_text and not kanji_q:
+                hay = f"{lx.lemma} {lx.lemma_reading} " + \
+                    (sense.gloss_native if sense else "")
+                if q_text.lower() not in hay.lower():
+                    continue
             out.append({"lexeme_id": lx.id, "lemma": lx.lemma,
                         "reading": lx.lemma_reading, "band": lx.band,
                         "status": ks.status,

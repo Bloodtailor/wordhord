@@ -125,6 +125,19 @@
 </div>
 
 <div class="card">
+  <h3>📓 The Black Book</h3>
+  {% if black_book %}
+  {% for b in black_book %}
+  <div style="margin:5px 0"><b>{{ b.lemma }}</b><span class="dim small">（{{ b.reading }}）{{ b.gloss }}</span>
+    {% if b.note %}<div class="dim small">{{ b.note }}</div>{% endif %}</div>
+  {% endfor %}
+  <div class="small dim" style="margin-top:6px"><a href="/black-book">{% if bb_count > black_book|length %}+{{ bb_count - black_book|length }} more — {% endif %}open the book</a></div>
+  {% else %}
+  <div class="dim small">Empty — the book holds the words that keep slipping, when you choose to write them in. <a href="/black-book">open the book</a></div>
+  {% endif %}
+</div>
+
+<div class="card">
   <h3 class="dim">The unlock tree</h3>
   <div class="grid">
     {% for t in tree %}
@@ -137,29 +150,15 @@
   </div>
 </div>
 
-<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:stretch">
-  <div class="card" style="flex:1;min-width:250px">
-    <h3 class="dim">Five weeks with 日本語</h3>
-    <div class="heatmap">
-      {% for week in heatmap.weeks %}{% for day in week %}
-      <span class="heatcell heat{{ day.lvl }}{% if day.future %} future{% endif %}"
-            {% if not day.future %}title="{{ day.d }} — {{ day.n }} moments"{% endif %}></span>
-      {% endfor %}{% endfor %}
-    </div>
-    <div class="small dim" style="margin-top:6px">each square is a day; deeper means more time in the language</div>
+<div class="card">
+  <h3 class="dim">Five weeks with 日本語</h3>
+  <div class="heatmap">
+    {% for week in heatmap.weeks %}{% for day in week %}
+    <span class="heatcell heat{{ day.lvl }}{% if day.future %} future{% endif %}"
+          {% if not day.future %}title="{{ day.d }} — {{ day.n }} moments"{% endif %}></span>
+    {% endfor %}{% endfor %}
   </div>
-  <div class="card" style="flex:1;min-width:250px">
-    <h3 class="dim">📓 The Black Book</h3>
-    {% if black_book %}
-    {% for b in black_book %}
-    <div style="margin:5px 0"><b>{{ b.lemma }}</b><span class="dim small">（{{ b.reading }}）{{ b.gloss }}</span>
-      {% if b.note %}<div class="dim small">{{ b.note }}</div>{% endif %}</div>
-    {% endfor %}
-    <div class="small dim" style="margin-top:6px"><a href="/black-book">{% if bb_count > black_book|length %}+{{ bb_count - black_book|length }} more — {% endif %}open the book</a></div>
-    {% else %}
-    <div class="dim small">Empty — the book holds the words that keep slipping, when you choose to write them in. <a href="/black-book">open the book</a></div>
-    {% endif %}
-  </div>
+  <div class="small dim" style="margin-top:6px">each square is a day; deeper means more time in the language</div>
 </div>
 
 <details class="card">

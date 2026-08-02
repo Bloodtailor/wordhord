@@ -36,9 +36,11 @@
     TABS[b.dataset.tab]();
   });
 
+  let wordsQuery = '';   // survives filter clicks and re-renders
   async function words(filterStatus) {
     const d = await WS.api(`/api/atlas/words?lang=${LANG}` +
-      (filterStatus ? `&status=${filterStatus}` : ''));
+      (filterStatus ? `&status=${filterStatus}` : '') +
+      (wordsQuery ? `&q=${encodeURIComponent(wordsQuery)}` : ''));
     panel.innerHTML = '';
     const counts = d.counts || {};
     const filters = h('div', 'ws-acts');
@@ -52,6 +54,23 @@
         b.onclick = () => words(st);
         filters.append(b);
       });
+    // search the hoard — kanji find every word built with them
+    const search = h('input');
+    search.placeholder = '🔎 kanji / word / meaning…';
+    search.value = wordsQuery;
+    search.style.cssText = 'margin-left:auto;min-width:170px';
+    let debounce;
+    search.oninput = () => {
+      clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        wordsQuery = search.value.trim();
+        words(filterStatus).then(() => {
+          const again = panel.querySelector('input');
+          if (again) { again.focus(); again.selectionStart = again.value.length; }
+        });
+      }, 300);
+    };
+    filters.append(search);
     panel.append(filters);
     const field = h('div', '', '');
     field.style.cssText = 'line-height:2.4;margin-top:10px';
@@ -69,7 +88,9 @@
       field.append(sp);
     });
     if (!(d.words || []).length)
-      field.append(h('div', 'dim', filterStatus === 'learn'
+      field.append(h('div', 'dim', wordsQuery
+        ? `no words in your hoard match “${wordsQuery}”`
+        : filterStatus === 'learn'
         ? 'Nothing claimed yet — “learn this” on any word, make a flashcard, or 黒本 it.'
         : 'The map fills as you meet words.'));
     panel.append(field);

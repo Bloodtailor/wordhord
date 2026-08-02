@@ -73,6 +73,15 @@ def top_up(lang: str = "ja"):
                 ensure(kind, lang, target)
             except Exception:
                 continue  # a failed buffer never takes the loop down
+        if lang == "ja":
+            # Kanji Genesis keeps pace with the hoard: every kanji met in a
+            # word gets decomposed without waiting to be tapped (Aaron,
+            # 2026-07-13 — retroactive backfill + this keeps it continuous)
+            try:
+                from app.services import kanji_service
+                kanji_service.ensure_missing_kanji_data(limit=24, lang=lang)
+            except Exception:
+                pass
     finally:
         _running = False
 

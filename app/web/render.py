@@ -53,7 +53,8 @@ def get_profile(s: OrmSession, user: int = 1, language: str = "ja") -> Profile |
 def build_nav(s: OrmSession, user: int, language: str, active: str = "") -> list[dict]:
     """Deliberately minimal (Aaron, 2026-07-13): every activity is reached
     THROUGH the Home dashboard so status is always seen on the way in. The
-    one activity that lives in the sidebar is Chat — it's the main thing.
+    exceptions that live in the sidebar: Chat (the main thing) and the
+    Atlas (the map — always viewable, moved out of the unlock tree).
     Wing students get Basics Chat under the same label."""
     prof = get_profile(s, user, language)
     in_wing = bool(prof and prof.wing_stage == "wing")
@@ -62,6 +63,7 @@ def build_nav(s: OrmSession, user: int, language: str, active: str = "") -> list
         {"label": "💬 Chat",
          "href": "/basics-chat" if in_wing else "/chat",
          "active": active in ("chat", "basics_chat")},
+        {"label": "🗺 Atlas", "href": "/atlas", "active": active == "atlas"},
         {"label": "⚙️ Settings", "href": "/settings",
          "active": active == "settings"},
     ]

@@ -305,6 +305,8 @@ def _register_mwe(s: OrmSession, language: str, noun_tok: dict, suru_tok: dict,
                     spellings=[lemma], verified_status="unverified")
         s.add(lx)
         s.flush()
+        if HAS_KANJI_CACHE.search(lemma):
+            _register_kanji(s, lx)  # MWEs join Kanji Genesis like any word
     if count:
         lx.occurrences += 1
     noun_tok["mwe_lexeme_id"] = suru_tok["mwe_lexeme_id"] = lx.id

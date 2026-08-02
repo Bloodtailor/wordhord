@@ -235,9 +235,7 @@ def _hoard_ctx(s, user, lang, prof) -> dict:
                      "open": state.get(feature, False),
                      "to_go": max(0, need - fam)})
     tree.sort(key=lambda t: (not t["open"], t["to_go"]))
-    # Atlas leads the tree — always open, never counted (nav lives on Home now)
-    tree.insert(0, {"feature": "atlas", "label": "🗺 Atlas", "href": "/atlas",
-                    "open": True, "to_go": 0})
+    # Atlas lives in the sidebar now (Aaron, 2026-07-13) — not in the tree
     portrait = hoard_portrait.get_cached(s, user, lang) or {}
     return {"mastered": mastered, "familiar_plus": fam, "weekly": weekly,
             "grades": _grade_badges(s, user, lang),

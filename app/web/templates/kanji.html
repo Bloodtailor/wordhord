@@ -35,8 +35,22 @@
   }
 
   /* ------------------------------------------------ 漢字 the kanji map */
-  const FLT = {status: '', comp: ''};   // the table's two filters
+  const FLT = {status: '', comp: '', q: ''};   // the table's filters
   let detail = null;                    // the card that mounts UNDER the table
+
+  // does kanji k match the free-text query? — by the character itself, or
+  // by any of its components (glyph, your ratified name, or a candidate)
+  function queryMatch(k, q) {
+    if (!q) return true;
+    if (q.includes(k.char)) return true;
+    const ql = q.toLowerCase();
+    return (W.components || []).some(c =>
+      (c.used_in || []).includes(k.char) &&
+      (q.includes(c.glyph) ||
+       (c.name && c.name.toLowerCase().includes(ql)) ||
+       (c.candidates || []).some(x =>
+         x.name && x.name.toLowerCase().includes(ql))));
+  }
 
   async function kanjiTab() {
     if (!W && !(await loadWing())) return;
@@ -59,6 +73,22 @@
       c.glyph, false, c.glyph === FLT.comp)));
     compSel.onchange = () => { FLT.comp = compSel.value; kanjiTab(); };
     filters.append(compSel);
+    // free-text search: a kanji, a component glyph, or a component's name
+    const search = h('input');
+    search.placeholder = '🔎 kanji · piece · piece-name…';
+    search.value = FLT.q;
+    search.style.cssText = 'min-width:180px';
+    let debounce;
+    search.oninput = () => {
+      clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        FLT.q = search.value.trim();
+        kanjiTab();
+        const again = panel.querySelector('input');
+        if (again) { again.focus(); again.selectionStart = again.value.length; }
+      }, 250);
+    };
+    filters.append(search);
     panel.append(filters);
     const inComp = FLT.comp ? new Set(
       ((W.components || []).find(c => c.glyph === FLT.comp) || {}).used_in || []
@@ -67,7 +97,8 @@
     field.style.cssText = 'line-height:2.6;margin-top:10px';
     const shown = (W.kanji || []).filter(k =>
       (!FLT.status || k.status === FLT.status) &&
-      (!inComp || inComp.has(k.char)));
+      (!inComp || inComp.has(k.char)) &&
+      queryMatch(k, FLT.q));
     shown.forEach(k => {
       const sp = h('span', 'badge',
         k.char + (k.story_stale ? '⚠' : k.has_card ? '🗂' : ''));

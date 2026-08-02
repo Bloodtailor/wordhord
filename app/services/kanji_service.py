@@ -505,6 +505,57 @@ def set_component_name(s: OrmSession, component_id: int, name: str,
     return True
 
 
+def backfill_links(lang: str = "ja") -> int:
+    """Every lexeme with kanji gets its LexemeKanji rows — repairs words
+    created before a registration path existed (MWEs skipped it pre-v8).
+    Returns how many lexemes were linked."""
+    from app.engine.identity import _register_kanji
+    fixed = 0
+    with session_scope() as s:
+        linked = {r for r in s.execute(
+            select(LexemeKanji.lexeme).distinct()).scalars()}
+        for lx in s.execute(select(Lexeme).where(
+                Lexeme.language == lang)).scalars().all():
+            if lx.id in linked or not HAS_KANJI.search(lx.lemma):
+                continue
+            _register_kanji(s, lx)
+            fixed += 1
+    return fixed
+
+
+def missing_breakdowns(lang: str = "ja") -> list[str]:
+    """Kanji seen in the student's words but not yet decomposed, most-used
+    first — the top-up queue for the scheduler and the backfill."""
+    with session_scope() as s:
+        counts = dict(s.execute(
+            select(LexemeKanji.char, func.count())
+            .join(Lexeme, Lexeme.id == LexemeKanji.lexeme)
+            .where(Lexeme.language == lang)
+            .group_by(LexemeKanji.char)).all())
+        done = {k.char for k in s.execute(select(Kanji)).scalars()
+                if _complete(k)}
+    todo = [c for c in counts if c not in done and HAS_KANJI.match(c)]
+    todo.sort(key=lambda c: -counts[c])
+    return todo
+
+
+def ensure_missing_kanji_data(limit: int = 24, lang: str = "ja",
+                              user: int = 1, llm: Llm | None = None) -> int:
+    """Decompose up to `limit` not-yet-broken-down kanji from the student's
+    words (batches of 12 per LLM call), budget-guarded. Called by the
+    scheduler so every word's kanji reach Genesis without being tapped."""
+    from app.services import spend
+    todo = missing_breakdowns(lang)[:max(0, limit)]
+    done = 0
+    for i in range(0, len(todo), 12):
+        if spend.guard(0.01) != spend.ALLOWED:
+            break
+        batch = todo[i:i + 12]
+        got = ensure_kanji_data(batch, user, llm=llm)
+        done += sum(1 for c in batch if (got.get(c) or {}).get("components"))
+    return done
+
+
 def wing(user: int = 1, lang: str = "ja") -> dict:
     """The Atlas-style tables: kanji by status + the component roster."""
     from app.core import estimator
