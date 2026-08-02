@@ -87,8 +87,10 @@ wordhord/
 
 ```
 modules/<id>/
-  manifest.py      MANIFEST = {id, title, emoji, nav path, kind: "room"|"language",
-                   unlock defaults, provides: [...]}   ← the only required file
+  manifest.py      MANIFEST = {id, title, emoji, href, kind: "room"|"language",
+                   wing: "beginner"|"main"|"both", unlock: {...}, provides: [...]}
+                   ← the only required file. The module owns its unlock
+                     precondition; core reads it and does the unlocking (A2).
   router.py        FastAPI router (room modules)
   templates/       module-owned Jinja (ChoiceLoader adds this dir)
   static/          module-owned JS/CSS (mounted at /modules/<id>/static,
@@ -120,6 +122,8 @@ never import each other (enforced). The distance to the vision is concentrated i
    they're lazy defaults that work only because the client always passes `lang`.
 2. **A room is declared in four places**: the name list in `app/main.py`, `FEATURE_LABELS` in
    `app/web/render.py`, `UNLOCK_THRESHOLDS` in `app/core/config.py`, and Home's unlock tree.
+   Worse, the thresholds there are *lowered testing values* with the real ones in `# was N`
+   comments — a trap for Step 4.
 3. **Rooms reach past services into the ORM**: 9 rooms import `Content`, 8 `Lexeme`, 7 `Card`,
    4 `KnowledgeState`.
 4. **Six sites of genuine ja logic outside the ja domain**: `services/unlocks.py`
@@ -188,17 +192,36 @@ never import each other (enforced). The distance to the vision is concentrated i
 
 ### Phase B — one room declaration, one access law (Steps 4–5)
 
-- [ ] **Step 4 — Room manifests + registry** *(size M)*
-  - Each route module gains a `MANIFEST` dict: id, title, emoji, href, unlock defaults, home
-    placement, `kind`. A new `app/web/registry.py` discovers manifests (scan
-    `app/web/routes/*`, later also `modules/*/manifest.py`) and becomes the single source.
-  - `app/main.py`'s hardcoded name list, `render.FEATURE_LABELS`, and Home's unlock tree all
-    derive from the registry. `config.UNLOCK_THRESHOLDS` becomes overrides layered on manifest
-    defaults (config stays the one tuning file Aaron edits — see Assumption A2).
-  - `services/unlocks.py` iterates the registry, and unknown/absent rooms simply don't appear.
+- [ ] **Step 4 — Room manifests + registry** *(size M — the module contract is born here)*
+  - Each route module gains a `MANIFEST` dict: `id`, `title`, `emoji`, `href`, `kind`
+    (`"room"`/`"language"`), **`wing`** (`"beginner"` | `"main"` | `"both"` — per A2), **`unlock`**
+    (the module's own precondition: `{"familiar_plus": N}`, `{"queued": N}`, `{}` for always-on,
+    plus any module-specific gate it declares), and home placement.
+  - New `app/web/registry.py` discovers manifests (scan `app/web/routes/*`, later also
+    `modules/*/manifest.py`) and becomes the single source. `app/main.py`'s hardcoded name list,
+    `render.FEATURE_LABELS`, and Home's unlock tree all derive from it. `services/unlocks.py`
+    iterates the registry; an absent module simply doesn't appear anywhere.
+  - **`config.UNLOCK_THRESHOLDS` is deleted, not converted to overrides** (A2: the module owns its
+    own requirement). Two things fall out of that, and both are required work in this step:
+    - **Restore the real numbers.** Today's table is *testing values* — `config.py` says so and
+      keeps the originals in `# was N` comments. Manifests must carry the real preconditions:
+      stranger 50, reader 150, kanji_genesis 75 (+25 kanji-bearing), dojo 50, pimsleur 100,
+      eavesdropper 300, islands 200, journal 200, roleplay 150, bidirectional 100, goldlist 50,
+      extensive_listening 100, pitch 50. The entries with no `# was` comment (flashcards queued
+      10, cloze 30, reorder 40, dictation 20, daily_set 30, always-on atlas/black_book) are
+      already real — carry them across unchanged.
+    - **Give Aaron back his testing bypass**, which is the only reason the numbers were lowered:
+      add `config.DEV_UNLOCK_ALL` (env-overridable, default `False`) honored by
+      `services.unlocks.unlocked()`, with a toggle on `/dev`. Manifests then never carry testing
+      values. Verify the toggle works before removing the lowered numbers.
+  - Data gates that aren't vocabulary counts stay expressible: `pitch` declares its V-4 data gate
+    and `dojo` its mic gate in the manifest rather than as `if feature == "pitch"` in
+    `unlocks.py`. `kanji_bearing` moves to the ja module's manifest in Step 8 — until then it may
+    stay in core, flagged.
   - **Done when:** deleting any non-core route file leaves Home rendering with that room absent
-    (no dead tile, no crash) — proven by a new test that builds the app minus one room; suite
-    green; play Home + two rooms.
+    (no dead tile, no crash) — proven by a new test that builds the app minus one room;
+    `DEV_UNLOCK_ALL` verified both ways in preview; `grep -r UNLOCK_THRESHOLDS app/` is empty;
+    suite green; play Home + two rooms.
 
 - [ ] **Step 5 — The spine access law** *(size L — pre-authorized split: 5a services+test-in-
   warn-mode, 5b migrate rooms)*
@@ -229,7 +252,10 @@ never import each other (enforced). The distance to the vision is concentrated i
 
 - [ ] **Step 7 — LanguageModule hook protocol** *(size M)*
   - Define the protocol (hooks listed in the target architecture) in `services/languages.py` or
-    a new `services/language_modules.py`, every hook defaulting to no-op.
+    a new `services/language_modules.py`, every hook defaulting to no-op. Per A3, **when a leak
+    site doesn't fit an existing hook, add the hook to core** — the core's job is to carry
+    whatever seam makes the language module integrate seamlessly. Never special-case ja to avoid
+    designing a seam.
   - Convert the six leak sites (baseline item 4) into hook calls. `engine/localtok.py`'s
     Sudachi path becomes the ja tokenizer plug; `rulebook.py` stays where it is for now but is
     reached through the hook.
@@ -276,23 +302,40 @@ never import each other (enforced). The distance to the vision is concentrated i
 
 ---
 
-## Assumptions awaiting Aaron (executing sessions: do not resolve silently)
+## Settled decisions (Aaron, 2026-08-01 — binding, do not revisit)
 
-- **A1** — `basics_chat` stays **core** (same teacher persona as Chat, per the docs' "the
-  relationship compounds"); the Beginner Wing *module* is garden + the 11 games + wing dashboard.
-- **A2** — unlock thresholds: manifests declare defaults, `config.py` keeps a small override
-  table so tuning stays in one file.
-- **A3** — with lang-ja deleted, Japanese still works as a plain language: no furigana, no kanji
-  popover rows, no Genesis. (The alternative — furigana stays core — means the module boundary
-  leaks. Recommend accepting the degradation.)
-- **A4** — module-owned tables are additive-only with their own version key; deleting a module
-  leaves its tables dormant in the DB (data preserved for reinstall) rather than dropped.
-- **A5** — `Session` and `Interest` tables are dropped in v8 (both have zero writers). `Memory`'s
-  fate decided in Step 3 after the last writer moves.
-- **A6** — distribution is a folder/zip drop-in, no package manager, no pip.
+- **A1 — SETTLED: yes.** `basics_chat` stays **core** (same teacher persona as Chat — the
+  relationship compounds through graduation). The Beginner Wing *module* is garden + the 11 games
+  + the wing dashboard.
+- **A2 — SETTLED, and it changed the design.** **Each module states its own unlock threshold in
+  its manifest; the core reads it and does the unlocking.** Aaron's reason, which is binding on
+  how you treat these numbers: *"each module knows its own requirements. The requirements aren't
+  vanity, they are a necessity for the program to work as intended."* A threshold is a
+  precondition for the activity to function, not a reward gate — so it belongs to the module, and
+  `config.UNLOCK_THRESHOLDS` goes away rather than becoming an override table. Manifests also
+  declare **which wing** they belong to. See Step 4 for the consequences, including the testing
+  bypass that has to replace today's lowered numbers.
+- **A3 — SETTLED: yes.** With lang-ja deleted, Japanese still works as a plain language: no
+  furigana, no kanji popover rows, no Genesis. Furigana in core would leak the boundary, so it
+  lives in the ja module — and **the core must carry whatever seams are needed to make that
+  integration seamless** (that is the point of the hook protocol in Step 7; if a hook is missing,
+  add it to core rather than special-casing ja).
+- **A4 — SETTLED: yes.** Module-owned tables are additive-only with their own version key.
+  Deleting a module leaves its tables dormant in the DB, data preserved for reinstall.
+- **A5 — SETTLED: yes, drop them.** `Session` and `Interest` go in v8. `Memory`'s fate is decided
+  in Step 3 once its last writer moves.
+- **A6 — SETTLED: yes.** Distribution is a folder drop-in. No package manager, no pip.
 
 ## Decision Log
 
+- **2026-08-01 (Aaron):** All six assumptions answered — see Settled decisions. **A2 came back
+  different from the proposal and changed Step 4:** thresholds live in module manifests and
+  `config.UNLOCK_THRESHOLDS` is deleted outright (not kept as an override table), because a
+  threshold is a functional precondition the module owns, not a tuning knob. Manifests also gained
+  a `wing` field. Two consequences folded into Step 4: the real thresholds must be restored from
+  the `# was N` comments (today's are testing values), and a `DEV_UNLOCK_ALL` bypass has to
+  replace the lowering so Aaron keeps his ability to test everything. A3's answer added a
+  standing rule for Step 7: extend core with a new hook rather than special-case ja.
 - **2026-08-01 (planning session, Fable):** Plan created from the measured baseline. Ordering
   rationale: debt first because every later step would otherwise copy the debt into module
   boundaries; hard pilots (Reader, lang-ja) before mass migration because the core API is only
