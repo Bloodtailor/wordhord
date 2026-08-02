@@ -1,0 +1,79 @@
+# app/web — delivery
+
+## Purpose
+
+Turn services into pages. Server-rendered Jinja plus vanilla JS — no build step, no framework, no
+bundler. Imports `app/services/`, `app/engine/`, `app/core/`.
+
+## Ownership
+
+- `render.py` — the Jinja environment, `build_nav`, `get_profile`, and `page()`, which **resolves
+  the active language for every page**. Also `STATIC_VERSION`, computed at import from the newest
+  mtime in `static/`.
+- `templates/` — 29 Jinja templates. `base.html` is the shell: sidebar, language switcher, toasts,
+  the `？` help overlay, and the health banner. `_hoard_guide.html` is a partial.
+- `static/` — `word_services.js`, `chat.js`, `games.js`, `ui.js`, `app.css`.
+- `routes/` — one file per room. Has its own rail.
+
+## Local Contracts
+
+### Cache-busting is not optional
+
+WebView2 caches static assets hard. Every asset tag must carry `?v={{ static_v }}`. Without it,
+shipped fixes never run and the app silently serves last week's JS — this consumed an entire
+session where every fix "didn't work" because none of them ever loaded. `STATIC_VERSION` is
+computed at import, so **the server must actually restart** for a JS change to be picked up.
+
+### `Element.append()` returns undefined
+
+```js
+parent.append(h("div")).style.color = "red";   // throws, kills the rest of the render
+```
+
+This broke nine rooms at once. Create the element, configure it, **then** append.
+`tests/test_hygiene.py` greps for the pattern across `static/` and `templates/`.
+
+### The JS surface
+
+- **`word_services.js` exports `WS`** — the renderer everything consumes:
+  `renderEnvelope(el, envelope, opts)` for annotated content, `renderAnnotated(el, text, opts)`
+  for plain strings (annotates once ever via the `ui_text` content-pool cache), `renderToken`,
+  `componentRow` for recursive kanji digs, `playAudio`, `closePopover`, `api`.
+  **Any surface that shows target-language text goes through `WS`** — that is how popover,
+  furigana, mining, and evidence come for free.
+- **`ui.js` exports `UI`** — toasts, the `？` overlays, `SFX`, `askAbout`, the health banner, the
+  shared highlight tools (`data-hl` gives any element the 🎓 ask and 📇 learn-phrase floats), and
+  the silent WebAudio keep-alive.
+- **Audio plays through WebAudio at normal speed**, scheduled slightly ahead on the keep-alive
+  context, because the Windows output pipeline wakes late and swallows the first ~0.5s. Slow
+  replays keep `<audio>` for pitch preservation and set a real `playbackRate` — do not fork the
+  server cache key by speed, which silently doubled ElevenLabs spend for clips that never actually
+  slowed.
+
+### Rendering rules
+
+- Move nothing between DOM parents that other tabs re-render; **clone** shared partials into place.
+  Sibling tabs run `innerHTML = ""` and will destroy a moved node.
+- Token clicks inside interactive surfaces need `stopPropagation` so the surface's own handler
+  (tap-to-speak, flip) still works.
+
+## Work Guidance
+
+Verify by driving the UI, not by checking that routes return 200. Every systemic breakage in this
+app's history passed its route checks. Click through the screens the change touches, and read the
+console — a half-rendered screen is almost always a JS exception mid-render.
+
+`requestAnimationFrame` is suspended in a hidden document and the preview pane runs hidden. Drive
+time-based logic from `timeupdate`; rAF is cosmetic only.
+
+## Verification
+
+`tests/test_hygiene.py` (the append footgun, plus pyflakes over `app/`). Browser preview for
+anything visual.
+
+## Child DOX Index
+
+- [`routes/AGENTS.md`](routes/AGENTS.md) — every room: what it is, what it reads and writes, and
+  the traps specific to it.
+
+`render.py`, `templates/`, and `static/` are owned here directly.

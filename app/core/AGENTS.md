@@ -1,0 +1,99 @@
+# app/core — the spine
+
+## Purpose
+
+The schema, the database, the append-only evidence log, the belief model, and every tunable knob.
+Everything else in the app is a view over what lives here.
+
+## Ownership
+
+| File | Owns |
+|---|---|
+| `config.py` | **Every** tunable: paths, provider models, price table, spend caps, `SIGNAL_WEIGHTS`, mastery gates, `UNLOCK_THRESHOLDS`, register knobs, `WING_GAMES`, `GRADUATION`, symbol id bases. Also `write_env_key`. |
+| `models.py` | The SQLAlchemy schema — 31 tables, one portable `data/compendium.db`. |
+| `db.py` | Engine, `session_scope`, `init_db`, the `_migrate_vN` chain, staged backup restore, and `get_state`/`set_state` over the `app_state` KV table. |
+| `estimator.py` | Beta-belief knowledge model: `p_known`, `apply_signal`, `derive_item_status`, `familiar_plus_count`, `mastered_count`, `cefr_estimate`. |
+| `evidence.py` | The evidence bus: `post`, `refresh_item_status`, `recompute`, `explain`. |
+
+**Imports nothing from `app/engine/`, `app/services/`, or `app/web/`.** Ever.
+
+## Local Contracts
+
+### Design test
+
+Every activity must be able to read what it needs and write its evidence using these tables alone.
+If an activity can't, the schema is wrong — not the activity.
+
+### Identity and knowledge
+
+- **Lexeme identity** = (language, lemma, pos_class, disambiguator), where the disambiguator is
+  `lemma_reading` for ja and a homograph index elsewhere. Unique constraint on
+  (`language`, `lemma`, `pos_class`, `lemma_reading`).
+- **`surface_map` is many-to-many by design** — unique on (language, surface, reading, lexeme_id).
+  Kana homophones legitimately map one (surface, reading) pair to several lexemes; the memo stores
+  the verified candidate set and each occurrence picks from it.
+- **`sense` is accretive.** New senses append when arbitration says "not the same meaning."
+- **`knowledge_state` is unique on (user, language, item_type, item_id, channel).** `language` is
+  load-bearing — symbol ids repeat across languages by design. Omitting it let Korean garden
+  practice overwrite the Japanese kana rows (fixed in v4).
+- **`evidence` is append-only and is the truth.** Every other belief is a view. Signals and their
+  Beta increments live in `config.SIGNAL_WEIGHTS`; `evidence.recompute(s, user, lang)` rebuilds
+  everything deterministically and is the universal healer for wrong-looking counts.
+
+### Mastery gates
+
+`familiar` = P(known) ≥ `FAMILIAR_P` with ≥ `FAMILIAR_MIN_OBS` observations. `mastered`
+additionally needs evidence across `MASTERY_DISTINCT_DAYS` distinct days and at least one
+production-leg positive (`MASTERY_NEEDS_PRODUCE`). Three rules keep it honest:
+
+- **`exposure` is excluded from the days gate** (`estimator.DAYS_GATE_SIGNALS`). Being shown a word
+  on three days is not knowing it.
+- **The D2 calibration fast-track expires** at `CALIBRATION_EVIDENCE_CAP` and self-heals
+  `Profile.calibrating`. Nothing else ever unset that flag.
+- **An unstruck Black Book word caps at `familiar`.** Striking it lifts the cap.
+
+### app_state keys
+
+A small `key → JSON` store. The `:{lang}` and `:{user}:{lang}` suffixes carry the isolation
+required by invariant 3.
+
+| Key pattern | Holds |
+|---|---|
+| `student_facts:{user}:{lang}` | the living student-facts document |
+| `learning_profile:{user}:{lang}` | the living learning-profile document, plus skill grades |
+| `ask_log:{user}:{lang}` | ask-teacher Q&A history (cap 100), feeds the profile |
+| `wing_pool:{lang}` · `placement_items:{lang}` · `script_config:{lang}` | generate-once pools and curricula |
+| `game_rounds:{kind}:{lang}` · `drill_active:{gen_kind}:{lang}:{user}` | round state · active-set persistence |
+| `reader_canon:{lang}` | the Canon Shelf blob |
+| `weather:{user}:{lang}` · `tl_def:{lang}:{lexeme_id}` | weather answers · cached target-language definitions |
+| `hoard_portrait:{user}:{lang}` | the generated hoard portrait |
+| `{activity}_job:{user}:{lang}` | poll state for background generators |
+| `audit_v4` · `unlocks_seen:{user}:{lang}` | pitch-accent audit result · unlock-celebration dedupe |
+
+### Gotchas that have already cost a session
+
+- **JSON columns need `flag_modified`.** SQLAlchemy skips the UPDATE when a mutated object compares
+  equal to its loaded value. Any in-place mutation of a JSON column must flag it.
+- **Renamed tables drag their indexes.** Drop them explicitly inside a migration or `create_all`
+  collides.
+- **Never hold a session across an LLM call** (rail invariant 6).
+
+## Work Guidance
+
+Schema change procedure: bump `config.SCHEMA_VERSION`, add `_migrate_vN`, run it against a **copy**
+of the real database first. Current version is **7** (v4 put `language` in the `knowledge_state`
+key; v5 added the kanji reading/story columns; v6 added `content.story_id` for reader chapter
+chaining; v7 added `component.parts` and `kanji.split_version` for hierarchical kanji components,
+where `split_version = 0` means legacy-flat and forces one regeneration on next touch).
+
+New tunables go in `config.py`, never inline in a room or service — that is also how two rooms
+share a fact without importing each other.
+
+## Verification
+
+`tests/test_stage1_spine.py` (envelope, evidence, recompute == incremental) and
+`tests/test_estimator_gates.py` (the mastery gates above). Run `pytest tests/`.
+
+## Child DOX Index
+
+No children. `app/core/` is flat and owns all five modules directly.

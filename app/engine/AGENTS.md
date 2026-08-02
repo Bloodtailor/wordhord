@@ -1,0 +1,137 @@
+# app/engine — the content machinery
+
+## Purpose
+
+Generate, self-annotate, verify, and identify all study material. This is what makes click-to-
+reveal, adaptive furigana, and evidence posting work everywhere for free: every word on screen
+already knows what it is.
+
+Imports `app/core/` only. Never `app/services/` or `app/web/`.
+
+## Ownership
+
+| File | Owns |
+|---|---|
+| `prompts.py` | `load(task, lang)` — reads `prompts/{lang}/{task}.md`, **falls back to `prompts/shared/`**, auto-fills `LANGUAGE_NAME` / `READING_HELP`. |
+| `envelope.py` | The envelope contract: `validate`, `canonicalize`, `known_rate`, `parse_llm_json`, `generate_validated`. |
+| `rulebook.py` | Japanese conventions enforced in code (`RULEBOOK_VERSION = "ja-0.1"`). Mirrors `prompts/ja/_rulebook.md`. |
+| `identity.py` | Token → lexeme resolution, steps 0–3, near-miss arbitration, MWE and kanji-link registration. |
+| `localtok.py` | Offline tokenization. |
+| `annotate.py` | Local-first annotation: local tokens matched read-only against the database, one small LLM call for the rest. |
+| `twopass.py` | Chat: `converse_stream` (pass 1) and `annotate_teacher_turn` / `annotate_student_reply` / `annotate_batch` (pass 2), plus `update_register` and `close_session`. |
+| `generators/` | Parent-owned, no child rail: `drill_sets.py` (the four drill set generators + buffer), `eavesdrop.py`, `extensive_listening.py`. |
+
+## Local Contracts
+
+### The envelope — the contract everything speaks
+
+Every generation task returns one envelope. **There is no "just write text" path anywhere in the
+system.** Hard requirements enforced by `envelope.py`:
+
+- tokens concatenate **byte-exactly** to `text` (machine-checked, hard-fail with a bounded
+  feedback-retry loop in `generate_validated`)
+- readings in hiragana, except katakana loanwords which keep katakana
+- every non-punct token carries `lemma`, `lemma_reading`, and a gloss
+- grammar points reference a named registry
+- `meta.annotator: "local"` marks envelopes that came through the fast path
+
+The UI renders entirely from `tokens`. A broken reveal or broken furigana means a malformed
+envelope — find who stored it.
+
+### The rulebook (ja-0.1)
+
+Versioned per language, embedded in the prompt **and** enforced in code. Convention gaps found in
+audits become new rules, never silent judgment calls.
+
+1. Readings hiragana; katakana loanwords keep katakana.
+2. いい lemmatizes as いい, variant-linked to 良い/よい.
+3. Conjunctions are function words.
+4. Suru-verbs: noun + する, **and** auto-registered as an MWE lexeme.
+5. Particles/aux/copula are closed-class function words and are **excluded from known-rate** —
+   they are ~44% of tokens, and counting them fakes comprehension.
+6. Proper nouns flagged `non_study`, excluded from stats and queues.
+7. Contractions map to canonical grammar while keeping surface + register tags. The Eavesdropper
+   decoder is this rule in reverse.
+8. Counters are their own lexemes.
+9. Orthographic variants (見る/観る) are distinct lexemes sharing a `variant_group`.
+10. **Particle readings are orthographic** — は reads は, を reads を. From the V-5 audit.
+11. **Digits may read katakana** (０→ゼロ). One fullwidth digit once killed a whole turn.
+
+### Identity — the 200-word-passage problem
+
+- **Step 0 — declare at generation.** Every token arrives annotated *in context* by the model that
+  wrote the sentence. Ambiguity is never parsed out of bare text; the author declares it.
+- **Step 1 — memo hit.** (language, surface, reading) → `surface_map` candidate set. Carries >95%
+  of tokens once warm, with no LLM.
+- **Step 2 — known lexeme, new form.** Append a `surface_map` row and link.
+- **Step 3 — creation, guarded.** Rulebook-normalize first (kills convention-drift duplicates),
+  then near-miss arbitration: merge or split. **Every adjudication is memoized** — judged once in
+  the life of the database, then a lookup.
+
+Lexeme match ≠ sense match: 電話をかける is a *new sense* of かける, and that new sense is the
+sentence's +1 item. Sense arbitrations memoize by collocation.
+
+**Two entry paths, one pipeline.** *Authored* content arrives annotated at source. *Retroactive*
+annotation handles text the model didn't write — imported text and **the learner's own replies**
+(crediting production evidence IS retroactive annotation). Underdetermined fragments are flagged,
+not guessed.
+
+**LLM proposes; the database disposes.** Difficulty is *computed* from the learner model, never
+estimated by the model. Violations bounce with named offenders and the loop converges or the draft
+is discarded. `config.NEW_ITEMS_PER_SENTENCE` is a per-sentence budget of new items with an
+inferability requirement, not a word count.
+
+### Local-first annotation (the default path)
+
+`localtok.py` tokenizes offline — Japanese via **SudachiPy Mode C** (surface, reading, lemma, POS;
+thread-local analyzers; rulebook canonicalization applied pre-match), spaced Latin scripts via
+regex, Korean reports unavailable. `annotate.py` mirrors identity steps 1–2 read-only, then makes
+**one `annotate_gaps` call for only the unmatched tokens**. Zero LLM calls when every token is
+already in the hoard.
+
+- **`GAP_CHUNK = 32` groups per call is load-bearing.** Output is a MEASURED ~90 tokens per group;
+  an unchunked call truncated on fresh-DB reader chapters, the partial parse salvaged garbage,
+  every gloss came back empty, and the symptom was "content None."
+- Everything falls back to the full-LLM `annotate_bundle` path if localtok is unavailable or the
+  gap call fails.
+- **Student replies stay full-LLM by design** — `annotate_student_reply` grades coherence and
+  writes the ✎ card, not just tokens.
+- `grammar_points` are only detected when a gap call runs; a fully-matched turn gets none. Sense
+  selection on the fast path is most-frequent-sense, with no per-occurrence disambiguation.
+
+### Two-pass chat and the call-boundary principle
+
+Pass 1 converses at full attention with no annotation duty; pass 2 annotates retroactively. A
+single call doing both measured mechanical. **Split calls only where the *context* differs** —
+conversation (persona + dossier) and annotation (rulebook + schema) are different contexts, so two
+calls; but the ✎ correction card and 💡 chips share the annotation context and ride along in that
+call. Chips are a separate `chips_only` micro-call, fired only when the turn asks a question.
+
+Proper nouns are copied **verbatim** from the dossier through annotation — アーロン never becomes
+アロン.
+
+The conduct rules that bind the `converse` prompt (depth over breadth, one real question per turn,
+director mode subordinate, corrections aside) and the register ladder are the pedagogy contract in
+[`docs/01-assessment-design.md`](../../docs/01-assessment-design.md). Changing `twopass.py`'s
+behavior against that document requires changing the document first.
+
+## Work Guidance
+
+- **Any new DeepSeek `json_mode=True` prompt must literally contain the word "json"** or the API
+  returns HTTP 400. This codebase swallows generation errors as graceful degradation, so the
+  failure presents as silently empty output. Grep the prompt string before shipping.
+- Difficulty, known-rate, and item selection are computed here or in `services/frontier.py` — never
+  asked of the model.
+- New conventions become numbered rulebook rules in both `rulebook.py` and
+  `prompts/ja/_rulebook.md`, not judgment calls at a call site.
+
+## Verification
+
+`tests/test_stage1_spine.py` (envelope + concat-exact), `tests/test_local_annotate.py` (the fast
+path and its fallback), `tests/test_drill_sets.py` (set generation, fully network-patched).
+`tests/e2e_synthetic.py` after any engine or prompt change — the unit suite did not catch the
+gap-call truncation; the e2e did.
+
+## Child DOX Index
+
+No children. `generators/` is parent-owned and deliberately has no rail of its own.

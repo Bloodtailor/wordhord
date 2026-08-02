@@ -64,9 +64,10 @@ room says so honestly instead of shipping unverified data.
 
 ## If something breaks
 
-Read **[ARCHITECTURE.md](ARCHITECTURE.md)** — it maps the whole system,
-says where every kind of state lives on disk, lists the invariants, and
-has a troubleshooting playbook built from every real incident so far.
+Read **[AGENTS.md](AGENTS.md)** — it maps the whole system, says where
+every kind of state lives on disk, and lists the invariants. Each layer
+has its own `AGENTS.md` with the traps specific to it; `docs/` holds the
+design intent behind all of it.
 
 ## Development
 

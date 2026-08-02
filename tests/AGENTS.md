@@ -1,0 +1,52 @@
+# tests — the contract, executable
+
+## Purpose
+
+The suite is where this project's rules actually live. Prose can drift; a red test cannot. Every
+gate here exists because the defect it catches already shipped once.
+
+## Ownership
+
+| File | Protects |
+|---|---|
+| `test_architecture_law.py` | Rooms never import rooms. Also runs `voice_check` over every English string — banned copy is a failing test, not a review note. |
+| `test_stage1_spine.py` | The envelope (concat-exact), the evidence bus, and `recompute == incremental`. |
+| `test_estimator_gates.py` | The mastery gates: exposure excluded from the days gate, fast-track expiry, the Black Book cap. |
+| `test_hygiene.py` | pyflakes-clean over `app/` and `tests/`, and the `append(...).style` JS footgun that killed nine rooms at once. |
+| `test_dox.py` | The `AGENTS.md` hierarchy: index integrity, coverage, and — the important one — that paths, symbols, and the schema version named in any doc still exist. |
+| `test_local_annotate.py` | The local-first annotation path and its fallback. |
+| `test_drill_sets.py` | The four set generators, fully network-patched. |
+| `test_kanji_genesis.py` · `test_tts_respell.py` · `test_mine_phrase.py` · `test_learnlist_facts.py` · `test_lesson_audio.py` | Their named features. |
+| `e2e_synthetic.py` | Two scripted students driven through the whole ladder on a fresh database. **Run manually** — `pytest tests/` does not collect it. |
+| `conftest.py` | Shared fixtures. |
+
+## Local Contracts
+
+- **No test touches the real database or the network.** A fixture that claims "no network" must
+  patch *every* module that could open a session — one that missed `wing_pool` would have hit the
+  real DB and then a real LLM.
+- **Every fix adds the gate that would have caught it.** That is the whole reason this folder is
+  the contract rather than documentation of it.
+- **New test files must be pyflakes-clean** — `test_hygiene.py` runs pyflakes over `tests/` too, so
+  a sloppy test fails the suite globally.
+
+## Work Guidance
+
+```bash
+pytest tests/
+```
+
+Run it before every commit, and always after a multi-branch merge — conflict-free is not the same
+as correct. Run `python tests/e2e_synthetic.py` after engine or prompt changes; the unit suite has
+missed real breakage there twice.
+
+When a gate is hard to write, ask whether the design is wrong. The room-imports-room law is easy to
+test because the layering is real.
+
+## Verification
+
+The suite verifies itself. A green run plus pyflakes-clean is the gate.
+
+## Child DOX Index
+
+No children.

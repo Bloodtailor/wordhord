@@ -1,0 +1,167 @@
+# Wordhord — project rail
+
+## Purpose
+
+A local-first, open-source AI language-learning app. It keeps a per-word, per-skill, evidence-based
+model of what the learner actually knows, and generates the classic study techniques fresh against
+it. Japanese is fully built; Korean, German, and Spanish generate their own materials on first
+start. BYO API keys, MIT, single user, everything on disk.
+
+Product intent — the thesis, the pedagogy, the voice, the map — lives in [`docs/`](docs/). This
+rail and its children own how the thing is built.
+
+## Ownership
+
+**Stack.** Python · FastAPI mounted in a **pywebview** window (`text_select=True`) · SQLite (WAL) ·
+Jinja server-rendered pages + vanilla JS · DeepSeek / Gemini / ElevenLabs behind a thin adapter.
+`run.bat` bootstraps a private venv and runs `python -m app.main`.
+
+**Keys.** `.env` in this repo wins; the project-root `.env` one directory up is the fallback
+(`config.ENV_SEARCH_PATHS`). `config.write_env_key` persists Settings edits back to the repo-local
+file. A worktree checkout resolves `PROJECT_ROOT` to the worktrees dir, not the real project root —
+copy `.env` in for live-key work and delete it after.
+
+**Root-owned files.** `run.bat` · `requirements.txt` · `.env.example` · `.gitattributes` ·
+`.gitignore` · `LICENSE` · `README.md` (the public quickstart, written for humans on GitHub) ·
+`TOUR.md` (Aaron's taste-decision list) · `DECISIONS-BUILD.md` (append-only judgment log — a
+deliberate exception to "no diary entries"; scars explain the invariants).
+
+**Layers, and the law between them.**
+
+```
+app/main.py         FastAPI app factory + pywebview window
+app/audits.py       the V-* capability audits (V-4 gates the pitch room)
+app/core/           the spine   — imports nothing from services/ or web/
+app/engine/         content     — imports core only
+app/services/       capabilities— imports core + engine, never web
+app/web/            delivery    — imports services/engine/core; rooms never import rooms
+prompts/            versioned prompt artifacts, {lang}/ over shared/
+content/{lang}/     seed content (only `content/ja/canon.json` is curated)
+data/               ALL runtime state, gitignored, portable
+```
+
+`app/activities/` is a vestigial empty package still watched by
+`tests/test_architecture_law.py`. Do not put anything in it.
+
+## Local Contracts
+
+### Invariants — if one of these is false, that is the bug
+
+1. **The evidence log is the source of truth.** `knowledge_state` is a recomputable cache of it.
+   `evidence.recompute(s, user, lang)` rebuilds all knowledge deterministically; a fixture asserts
+   recompute == incremental.
+2. **No raw target-language text.** Every generated string passes the envelope — tokens concatenate
+   byte-exactly to the text. Broken lookup or furigana means a malformed envelope; find who stored
+   it.
+3. **Language is part of every learner key** — `knowledge_state`'s unique constraint, media paths,
+   `app_state` suffixes, prompt resolution. Symbol ids repeat across languages by design
+   (`config.SYMBOL_HIRA_BASE` / `SYMBOL_KATA_BASE`), so any language-less symbol query is a bug.
+4. **Rooms never import rooms.** Shared logic goes to `app/services/`. When a room needs another
+   room's constant, the constant was in the wrong place.
+5. **Reveal is evidence, never a wall.** Suggestions never gate; navigation stays free; placement
+   writes routing verdicts, never word-level evidence.
+6. **Sessions are never held across LLM calls.** SQLite WAL + a long write transaction + a network
+   call = deadlock. Pattern: read in one session → close it → call the model bare → write in a new
+   one. `wing_pool.ensure_pool` is the reference implementation.
+7. **Money is metered and visible.** Every provider call records spend; audio degrades at the soft
+   cap **with a banner**. Silent degradation is a bug — it has shipped twice.
+8. **Slow generation never runs inside `async def`.** A synchronous LLM chain in an async handler
+   freezes the whole uvicorn event loop and the entire app goes unresponsive. Use a thread plus an
+   `{activity}_job:{user}:{lang}` poll state; `routes/listening.py` is the reference.
+   `generators/eavesdrop.py`'s caller still has the old shape — fix it if it ever bites.
+
+### Where state lives (all under `data/`, all gitignored, all portable)
+
+| What | Where | Wiped by restart? | In archives? |
+|---|---|---|---|
+| Everything relational | `compendium.db` (SQLite WAL) | per-language rows only | learner tables yes |
+| Generated pools/caches | `app_state` keys `wing_pool:{lang}`, `placement_items:{lang}`, `script_config:{lang}`, `game_rounds:*` | yes | no (regenerate) |
+| Per-user-language state | `app_state` keys ending `:{user}:{lang}` | yes | yes |
+| TTS audio | `content-cache/{lang}/*.mp3` | yes | no |
+| Images | `content-cache/images/{lang}/*.png` | yes | no |
+| Game SFX (shared chrome) | `content-cache/sfx/*.mp3` | no | no |
+| Run archives | `archives/{lang}-{stamp}.json` | never | — |
+| Whole-DB backups | `backups/compendium-*.db` | never | — |
+| Dojo recordings | `recordings/` | no | no |
+
+Client-side `localStorage` holds mic device, SFX mute, auto-read toggles, and toast dedupe.
+Nothing important.
+
+### Spend
+
+`services/spend.py` meters every provider call. `guard()` returns Allowed / Degraded / Halted:
+soft cap degrades **audio to cache-only**, hard cap halts all paid calls. Caps live in
+`config.SPEND_SOFT_CAP_USD` / `SPEND_HARD_CAP_USD`, are editable in Settings, and persist to
+`.env` — **the running app must be restarted to pick up a new cap**. The meter resets monthly.
+`spend_row` is insert-only on purpose (a read-modify-write meter raced across processes).
+
+### Schema changes
+
+Bump `config.SCHEMA_VERSION`, write `_migrate_vN` in `app/core/db.py`, auto-backup runs first.
+Pattern: rename → `create_all` → copy → drop, and **drop the old indexes explicitly** (renamed
+tables drag their indexes). Migrate against a *copy* of the real DB before touching the real one.
+
+## Work Guidance
+
+**Aaron's preferences, binding:**
+
+- He curates; the app suggests. Suggestions are never gates, and nothing is hidden behind a grind.
+- Honesty over flattery in all copy — no guilt, no streak pressure, no fake precision.
+  `services/localization.py:voice_check` enforces the banned-word list and
+  `tests/test_architecture_law.py` runs it over every English string.
+- He publishes the repo. Agents never push and never commit unless asked.
+- Confirm before rewriting durable docs; never hand over a first draft.
+
+**Verify by playing it.** Route-200 checks and unit tests have repeatedly passed while rooms were
+dead on screen. Drive the actual UI in the browser preview — click through the screens the change
+touches.
+
+**Verify against a real-DB copy for anything touching spend, TTS, images, or LLM calls.** A scratch
+DB has $0 spend and therefore never reproduces cap degradation — this has burned two sessions.
+Copy `data/compendium.db` to a scratch dir and launch with `WORDHORD_DATA`,
+`WORDHORD_SOFT_CAP`/`WORDHORD_HARD_CAP` raised, and `WORDHORD_PORT` set if another session holds
+8765. Never point a test run at the live database.
+
+**Known verification traps.**
+- `requestAnimationFrame` is fully suspended in a hidden document, and the preview pane runs
+  hidden. Time-based logic must be driven by `timeupdate` (~4 Hz even when hidden); treat rAF as
+  cosmetic only.
+- Generation caches (`game_rounds:*`, pools) will serve pre-change data and make a broken pipeline
+  look like it worked. Clear or bypass the key when testing a generator change.
+- Generation errors are swallowed as graceful degradation across this codebase. Empty output is
+  the normal symptom of a hard failure — check the actual exception before believing "it just
+  returned nothing."
+
+**Concurrent sessions** use git worktrees (`git worktree list` before assuming master is free).
+Close them out with commit → merge → **run the full suite** → remove. Conflict-free merges are not
+correct merges; both bugs found in the last consolidation were invisible in the diffs.
+
+## Verification
+
+```bash
+pytest tests/
+```
+
+Green suite plus pyflakes-clean is the gate for every change. `tests/e2e_synthetic.py` runs two
+scripted students against a fresh DB and is run manually after engine or prompt changes. When you
+fix a bug, ask which gate would have caught it and add that gate — that is why
+`tests/test_hygiene.py` and `tests/test_dox.py` exist.
+
+## Child DOX Index
+
+- [`app/core/AGENTS.md`](app/core/AGENTS.md) — schema, migrations, the evidence log, the belief
+  estimator, every tunable knob.
+- [`app/engine/AGENTS.md`](app/engine/AGENTS.md) — the envelope contract, the rulebook, identity
+  resolution, local-first annotation, chat two-pass, the set generators.
+- [`app/services/AGENTS.md`](app/services/AGENTS.md) — providers, spend, TTS, word selection,
+  the living documents, media, kanji, archive/restore, scheduler.
+- [`app/web/AGENTS.md`](app/web/AGENTS.md) — page rendering, templates, the JS contracts. Owns
+  `routes/` as a child.
+- [`prompts/AGENTS.md`](prompts/AGENTS.md) — the prompt artifacts and the shared-fallback layer
+  that *is* multi-language support.
+- [`tests/AGENTS.md`](tests/AGENTS.md) — what each gate protects and how to add one.
+- [`docs/AGENTS.md`](docs/AGENTS.md) — the narrative docs: intent, pedagogy, voice, measurements,
+  history. Explicitly not contracts.
+
+Root-owned and deliberately without a child rail: `app/main.py`, `app/audits.py`, `content/`,
+`data/`, and the root files listed under Ownership.

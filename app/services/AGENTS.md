@@ -1,0 +1,109 @@
+# app/services — shared capabilities
+
+## Purpose
+
+Everything the rooms reuse. Imports `app/core/` and `app/engine/`, **never** `app/web/`. When two
+rooms need the same behavior it lands here; when they need the same *constant*, it lands in
+`core/config.py`.
+
+## Ownership
+
+**Money and providers**
+- `providers.py` — DeepSeek (text/JSON/SSE), Gemini (referee/vision/images), ElevenLabs
+  (TTS/timestamps/STT/SFX/voices). Every call reports to the spend meter. Raises `ProviderError`
+  and `SpendHalted`.
+- `spend.py` — self-metering. `guard()` returns Allowed / Degraded / Halted; `summary()` feeds the
+  Atlas and the health banner.
+
+**Audio and media**
+- `tts_cache.py` — content-hash audio cache, native-voice resolution, `respell_for_tts`,
+  `speak` / `speak_pcm` / `cached_only`.
+- `media.py` — generated images under **per-language** dirs, the SFX palette, `register_scene`
+  (lives here so no room imports another), `purge_language_media`.
+- `lesson_audio.py` — Pimsleur episode stitching (speech + scripted silence → one WAV).
+- `karaoke_audio.py` — reader listen-along prep. **Intentionally bypasses `respell_for_tts`** so
+  timestamps align to the original text.
+
+**Word selection and knowledge surfacing**
+- `frontier.py` — THE word selector. `learn_list()` ranks deliberate claims (Black Book 3 >
+  active flashcard 2 > unconsumed queue 1) ahead of words merely encountered; every generating mode
+  leads with it.
+- `words.py` — the Word Services back end: `popover`, `reveal`, `learn_this`, `mine_card`,
+  `phrase_card`, `custom_card`, `revise_card`, `tl_definition`, `black_book_entries`.
+- `fsrs_adapter.py` · `content_pool.py` · `unlocks.py` (thresholds from config; suggestions never
+  gate) · `celebrations.py` (one queue — rooms enqueue, Home fires).
+
+**The living documents**
+- `memories.py` — two LLM-maintained documents in `app_state`, both editable in the Atlas:
+  `student_facts` (who the learner is) and `learning_profile` (struggles, focus, habits, per-skill
+  CEFR grades). Periodic single-flight passes; `dossier()` renders them for prompts; `log_ask`
+  persists ask-teacher Q&A as profile evidence.
+- `hoard_portrait.py` — the generated portrait of what the hoard supports, repainted on growth or
+  age.
+
+**Language plumbing**
+- `languages.py` — the registry (ja/ko/de/es), `active_language`, per-script `tl_share`, feature
+  flags including `tts_respell`.
+- `script_service.py` — garden curricula. Japanese is hand-built with stable ids; other languages
+  generate a grouped inventory once into `script_config:{lang}`.
+- `wing_pool.py` · `placement_items.py` — generate-once pools per language.
+- `localization.py` — `t()`, and `voice_check` (the banned-word gate on English copy).
+
+**Lifecycle**
+- `profile_archive.py` — restart/restore. Exports every learner row (found by *inspection* — any
+  model with user + language columns) to `data/archives/`, wipes, reimports.
+  `purge_generated_caches` is **restart-only**; restores keep caches.
+- `scheduler.py` — pre-generation. `top_up` fills each unlocked activity's buffer within
+  `spend.guard`, cheapest-per-minute-of-use first.
+- `kanji_service.py` — the JA kanji module (see below).
+
+## Local Contracts
+
+- **Never hold a database session across an LLM call.** `wing_pool.ensure_pool` is the reference:
+  read session → close → call the model bare → new write session. This is a measured SQLite WAL
+  deadlock, not a style preference.
+- **Degradation is never silent.** Anything that stops working because of `spend.guard` must
+  surface through `/api/notifications` and the health banner.
+- **Media and pools are per-language.** Image dirs, scene keys, audio paths, and every generated
+  `app_state` key carry the language. A language-less path is invariant 3 broken.
+- **`respell_for_tts` is gated per language** via `languages.features(lang)["tts_respell"]` — ja
+  only. ElevenLabs has no Japanese reading dictionary and hallucinates kanji readings (鶏肉 → いごみち,
+  proven by STT round-trip); Korean "readings" are romanization and must never be spoken. Sudachi
+  sometimes picks a formal-but-valid reading (鶏肉 → けいにく) — correct, just not colloquial.
+- **`ELEVENLABS_MODEL` is `eleven_turbo_v2_5` on purpose** — it honors `language_code`, while
+  `multilingual_v2` guesses per clip and reads kanji as Mandarin on short text.
+- **Nothing here generates content on a request thread.** Slow chains belong in a thread with a
+  poll key (rail invariant 8).
+
+### Kanji (ja only, guarded at every call site)
+
+`kanji_service.py` owns `ensure_kanji_data` (batched generate-once per char: readings, meanings,
+components with *original* name candidates, and a story built only from ratified names),
+`decompose_component` (one cached call per component — recursive, so components dig into
+components), `breakdown`, `learn_kanji`, `combo_card`, `refresh_story`, `set_component_name`
+(ratify → dependent stories go stale), `ensure_component_card`, `backfill_links`,
+`missing_breakdowns` / `ensure_missing_kanji_data` (spend-guarded batches the scheduler calls).
+
+Splits are LLM judgment; the *mechanism* is what's guaranteed. `kanji.split_version = 0` marks
+legacy flat rows, which regenerate once on next touch. **Kanji statuses track kanji-level study
+only** — meeting a word does not mark its kanji encountered. Changing that is an evidence-model
+design change, not a bug fix.
+
+## Work Guidance
+
+- Verifying audio content without ears: TTS it, then run it back through
+  `providers.elevenlabs_stt`. That round-trip found lone-kana clips rendering as noise and proved
+  the kanji-respelling bug.
+- New service, new question: does a room need this, or does one room need it? One room means it
+  belongs in that room.
+
+## Verification
+
+`tests/test_tts_respell.py` · `tests/test_lesson_audio.py` · `tests/test_learnlist_facts.py` ·
+`tests/test_mine_phrase.py` · `tests/test_kanji_genesis.py`. Anything touching spend, TTS, images,
+or LLM calls must also be exercised against a **copy** of the real database — a scratch DB has $0
+spend and cannot reproduce cap degradation.
+
+## Child DOX Index
+
+No children. `app/services/` is flat and owns all 22 modules directly.
