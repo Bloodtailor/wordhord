@@ -24,7 +24,10 @@ copy `.env` in for live-key work and delete it after.
 **Root-owned files.** `run.bat` · `requirements.txt` · `.env.example` · `.gitattributes` ·
 `.gitignore` · `LICENSE` · `README.md` (the public quickstart, written for humans on GitHub) ·
 `TOUR.md` (Aaron's taste-decision list) · `DECISIONS-BUILD.md` (append-only judgment log — a
-deliberate exception to "no diary entries"; scars explain the invariants).
+deliberate exception to "no diary entries"; scars explain the invariants) · `PLAN.md` (**the
+active module-refactor plan** — a session asked to "do the next step" starts there; it is
+forward-tense and exempt from the DOX gate's current-state checks until its final step retires
+it).
 
 **Layers, and the law between them.**
 

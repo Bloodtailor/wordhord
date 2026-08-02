@@ -31,17 +31,22 @@ SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", "data", ".claude"}
 COVERAGE_MIN_FILES = 5
 SOURCE_SUFFIXES = {".py", ".js", ".css", ".html", ".md"}
 
-# Declared archives: append-only records of what was true at the time. Their
-# stale paths and old schema versions are the content, not rot. Everything
-# else in the repo is held to the current state.
-ARCHIVE_DOCS = {"DECISIONS-BUILD.md"}
-ARCHIVE_DIRS = {"docs/history"}
+# Exempt from current-state checks:
+#  - archives (DECISIONS-BUILD.md, docs/history/): append-only records of
+#    what WAS true — their stale paths and old schema versions are the
+#    content, not rot.
+#  - PLAN.md: the module-refactor plan — forward-tense by nature, it names
+#    files and schema versions that do not exist YET. Its exemption is
+#    removed in the plan's own final step.
+# Everything else in the repo is held to the current state.
+EXEMPT_DOCS = {"DECISIONS-BUILD.md", "PLAN.md"}
+EXEMPT_DIRS = {"docs/history"}
 
 
-def _is_archive(doc: Path) -> bool:
+def _is_exempt(doc: Path) -> bool:
     posix = doc.as_posix()
-    return posix in ARCHIVE_DOCS or \
-        any(posix.startswith(d + "/") for d in ARCHIVE_DIRS)
+    return posix in EXEMPT_DOCS or \
+        any(posix.startswith(d + "/") for d in EXEMPT_DIRS)
 
 FILE_EXTENSIONS = {
     "py", "js", "md", "css", "html", "json", "bat", "db", "mp3", "png",
@@ -71,7 +76,7 @@ def _markdown_files() -> list[Path]:
     return sorted(
         p.relative_to(REPO) for p in REPO.rglob("*.md")
         if not any(part in SKIP_DIRS for part in p.relative_to(REPO).parts)
-        and not _is_archive(p.relative_to(REPO)))
+        and not _is_exempt(p.relative_to(REPO)))
 
 
 def _repo_paths() -> set[str]:

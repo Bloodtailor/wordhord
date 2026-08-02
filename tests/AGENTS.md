@@ -13,7 +13,7 @@ gate here exists because the defect it catches already shipped once.
 | `test_stage1_spine.py` | The envelope (concat-exact), the evidence bus, and `recompute == incremental`. |
 | `test_estimator_gates.py` | The mastery gates: exposure excluded from the days gate, fast-track expiry, the Black Book cap. |
 | `test_hygiene.py` | pyflakes-clean over `app/` and `tests/`, and the `append(...).style` JS footgun that killed nine rooms at once. |
-| `test_dox.py` | The `AGENTS.md` hierarchy: index integrity, coverage, and — the important one — that paths, symbols, and the schema version named in any doc still exist. |
+| `test_dox.py` | The `AGENTS.md` hierarchy: index integrity, coverage, and — the important one — that paths, symbols, and the schema version named in any doc still exist. Declared archives and the forward-tense `PLAN.md` are exempt. |
 | `test_local_annotate.py` | The local-first annotation path and its fallback. |
 | `test_drill_sets.py` | The four set generators, fully network-patched. |
 | `test_kanji_genesis.py` · `test_tts_respell.py` · `test_mine_phrase.py` · `test_learnlist_facts.py` · `test_lesson_audio.py` | Their named features. |
