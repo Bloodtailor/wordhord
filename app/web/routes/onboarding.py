@@ -72,7 +72,11 @@ async def set_key(req: Request):
 async def complete(req: Request):
     """Native + target picked, keys tested → profile; placement is next."""
     b = await req.json()
-    native, target = b.get("native", "en"), b.get("target", "ja")
+    native, target = b.get("native", "en"), (b.get("target") or "").strip()
+    if not target:
+        # the whole screen exists to ask this — defaulting it to "ja" made
+        # a dropped field silently enrol the learner in Japanese
+        return {"ok": False, "error": "no target language picked"}
     name = (b.get("name") or "").strip()[:80]
     with session_scope() as s:
         u = s.get(User, 1)

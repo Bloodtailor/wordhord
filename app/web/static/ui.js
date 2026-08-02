@@ -126,7 +126,7 @@ const UI = (() => {
       return;
     }
     hlSel = {fragment: text, ctx: host.dataset.hl || "",
-             ref: host.dataset.hlRef || "", lang: host.dataset.hlLang || "ja"};
+             ref: host.dataset.hlRef || "", lang: host.dataset.hlLang || document.documentElement.dataset.tl || ""};
     const r = sel.getRangeAt(0).getBoundingClientRect();
     hlAsk.style.left = Math.max(8, r.left) + "px";
     hlAsk.style.top = (r.bottom + window.scrollY + 6) + "px";
@@ -155,7 +155,7 @@ const UI = (() => {
   /* public: open the ask-the-teacher panel about any fragment+context —
      rooms call this directly (kanji wing) or via highlight (drills) */
   function askAbout(fragment, ctx, lang) {
-    const sel = {fragment, ctx: ctx || "", lang: lang || "ja"};
+    const sel = {fragment, ctx: ctx || "", lang: lang || document.documentElement.dataset.tl || ""};
     if (!hlPanel) {
       hlPanel = h("aside", "ask-panel");
       const head = h("div", "ask-head");

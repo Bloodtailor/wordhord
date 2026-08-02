@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import threading
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
@@ -42,7 +42,7 @@ def page(request: Request):
 
 
 @router.get("/api/listening/queue")
-def queue(lang: str = "ja"):
+def queue(lang: str = Depends(render.lang_param)):
     with session_scope() as s:
         rows = s.execute(select(Content).where(
             Content.language == lang, Content.kind == "extensive_listening",
@@ -67,7 +67,7 @@ async def generate(req: Request):
     pattern) — running the ~1min LLM chain inline in an async handler
     freezes uvicorn's event loop and with it the whole app."""
     b = await req.json()
-    lang, user = b.get("lang", "ja"), b.get("user", 1)
+    lang, user = languages.req_lang(b), b.get("user", 1)
     key = f"listening_job:{user}:{lang}"
     with session_scope() as s:
         set_state(s, key, {"status": "working"})
@@ -94,7 +94,7 @@ def job(key: str):
 
 
 @router.get("/api/listening/episode/{content_id}")
-def episode(content_id: int, lang: str = "ja"):
+def episode(content_id: int, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
         c = s.get(Content, content_id)
         if c is None:
@@ -111,7 +111,7 @@ def episode(content_id: int, lang: str = "ja"):
 
 
 @router.get("/api/listening/questions/{content_id}")
-def questions(content_id: int, lang: str = "ja"):
+def questions(content_id: int, lang: str = Depends(render.lang_param)):
     """Four comprehension questions — generated fresh on every listen, never
     cached in the envelope (unlike Eavesdropper's single stashed check)."""
     with session_scope() as s:
@@ -144,7 +144,7 @@ async def finished(req: Request):
     """Listened through + answered: hear-channel evidence for the episode's
     words, scaled by how many of the four questions landed."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     correct, total = b.get("correct", 0), b.get("total", 4)
     frac = correct / total if total else 0
     if frac >= 0.75:

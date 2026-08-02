@@ -6,14 +6,14 @@ documents as context; buffers refill in the background so the next set is
 always preloaded."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
 from app.core import evidence
 from app.core.db import get_state, session_scope, set_state
 from app.core.models import Content
 from app.engine import rulebook
-from app.services import content_pool
+from app.services import content_pool, languages
 from app.web import render
 
 router = APIRouter()
@@ -61,7 +61,7 @@ def _active_key(gen_kind: str, lang: str, user: int) -> str:
 
 
 @router.get("/api/drills/set")
-def drill_set(kind: str = "cloze", lang: str = "ja", user: int = 1,
+def drill_set(kind: str = "cloze", lang: str = Depends(render.lang_param), user: int = 1,
               fresh: int = 0):
     """The ACTIVE set persists: leaving mid-set (or restarting the app)
     returns the same set with a resume offer; an unstarted set is simply
@@ -124,7 +124,7 @@ async def progress(req: Request):
     """The client reports after every answered item; done=True clears the
     active set so the next visit serves a fresh one."""
     b = await req.json()
-    save_progress(b.get("kind", ""), b.get("lang", "ja"), b.get("user", 1),
+    save_progress(b.get("kind", ""), languages.req_lang(b), b.get("user", 1),
                   b.get("index", 0), b.get("right", 0),
                   done=bool(b.get("done")))
     return {"ok": True}
@@ -133,7 +133,7 @@ async def progress(req: Request):
 @router.post("/api/drills/answer")
 async def answer(req: Request):
     b = await req.json()
-    kind, user, lang = b.get("kind"), b.get("user", 1), b.get("lang", "ja")
+    kind, user, lang = b.get("kind"), b.get("user", 1), languages.req_lang(b)
     lex_id = b.get("target_lexeme_id")
     correct = bool(b.get("correct"))
     if lex_id:
@@ -160,7 +160,7 @@ async def advice_answer(req: Request):
     """Advice Line: hearing credit for the friend's words — comprehension
     was proven (or not) by the advice the student chose."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     correct = bool(b.get("correct"))
     with session_scope() as s:
         row = s.get(Content, b.get("content_id") or 0)

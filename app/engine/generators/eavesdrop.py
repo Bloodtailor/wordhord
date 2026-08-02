@@ -10,7 +10,7 @@ from app.engine import envelope as eng_envelope
 from app.engine import prompts
 
 
-def generate(lang: str = "ja", n: int = 1, user: int = 1) -> int:
+def generate(lang: str, n: int = 1, user: int = 1) -> int:
     from app.core.models import Interest
     from app.services import content_pool, providers
     from sqlalchemy import select

@@ -11,7 +11,7 @@ from app.engine import envelope as eng_envelope
 from app.engine import prompts
 
 
-def generate(lang: str = "ja", user: int = 1) -> int | None:
+def generate(lang: str, user: int = 1) -> int | None:
     from sqlalchemy import select
 
     from app.core.models import Interest

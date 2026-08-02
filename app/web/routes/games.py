@@ -7,7 +7,7 @@ from __future__ import annotations
 import datetime as dt
 import random
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.core import config, evidence
@@ -15,7 +15,7 @@ from app.core.db import get_state, session_scope, set_state
 from app.core.models import Memory
 from app.engine import envelope as eng_envelope
 from app.engine import identity, prompts
-from app.services import celebrations, content_pool, providers, wing_pool
+from app.services import celebrations, content_pool, languages, providers, wing_pool
 from app.web import render
 
 router = APIRouter()
@@ -51,7 +51,7 @@ WEEKDAY_JA = ["月", "火", "水", "木", "金", "土", "日"]  # date.weekday()
 
 
 @router.get("/games", response_class=HTMLResponse)
-def hub(request: Request, user: int = 1, lang: str = "ja"):
+def hub(request: Request, user: int = 1, lang: str = Depends(render.lang_param)):
     from app.core import estimator
     with session_scope() as s:
         fam = estimator.familiar_plus_count(s, user, lang)
@@ -76,7 +76,7 @@ def game_page(gid: str, request: Request):
 
 
 @router.get("/api/games/words")
-def words(n: int = 9, known_only: bool = False, lang: str = "ja", user: int = 1):
+def words(n: int = 9, known_only: bool = False, lang: str = Depends(render.lang_param), user: int = 1):
     with session_scope() as s:
         return {"words": wing_pool.game_words(s, lang, n, user,
                                               known_only=known_only)}
@@ -86,7 +86,7 @@ def words(n: int = 9, known_only: bool = False, lang: str = "ja", user: int = 1)
 async def post_evidence(req: Request):
     b = await req.json()
     with session_scope() as s:
-        evidence.post(s, user=b.get("user", 1), language=b.get("lang", "ja"),
+        evidence.post(s, user=b.get("user", 1), language=languages.req_lang(b),
                       item_type="lexeme", item_id=b["lexeme_id"],
                       channel=b.get("channel", "hear"),
                       signal="game_correct" if b.get("correct") else "game_wrong",
@@ -100,7 +100,7 @@ async def complete(req: Request):
     """End screens show what grew; first completions may celebrate
     (small per-game; big banner only for the first game ever — ledger)."""
     b = await req.json()
-    user, lang, game = b.get("user", 1), b.get("lang", "ja"), b.get("game", "")
+    user, lang, game = b.get("user", 1), languages.req_lang(b), b.get("game", "")
     with session_scope() as s:
         done = get_state(s, f"games_done:{user}:{lang}") or {}
         first_ever = not done
@@ -121,7 +121,7 @@ async def complete(req: Request):
 # ------------------------------------------------------------ simon verbs
 
 @router.get("/api/games/simon")
-def simon(lang: str = "ja", user: int = 1):
+def simon(lang: str = Depends(render.lang_param), user: int = 1):
     with session_scope() as s:
         out = []
         for v in SIMON_VERBS:
@@ -152,7 +152,7 @@ def _weather_week(state: dict, today: dt.date) -> list[dict]:
 
 
 @router.get("/api/games/weather")
-def weather(lang: str = "ja", user: int = 1):
+def weather(lang: str = Depends(render.lang_param), user: int = 1):
     today = dt.date.today()
     with session_scope() as s:
         state = get_state(s, f"weather:{user}:{lang}") or {}
@@ -169,7 +169,7 @@ def weather(lang: str = "ja", user: int = 1):
 @router.post("/api/games/weather")
 async def weather_answer(req: Request):
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     qi = int(b.get("qi", -1))
     if not 0 <= qi < len(WEATHER_QS):
         return {"ok": False}
@@ -264,7 +264,7 @@ def _envelope_rounds(game: str, lang: str, data: dict):
         threading.Thread(target=worker, daemon=True).start()
 
 
-def _attach_scene_images(game: str, data: dict, lang: str = "ja"):
+def _attach_scene_images(game: str, data: dict, lang: str):
     """Fork scenes get a generated-illustration key; the client shows the
     emoji tableau instantly and swaps in the art when the image endpoint has
     it (emoji is the permanent fallback). Off by default (config flag) — Fork
@@ -386,7 +386,7 @@ def _envelope_picture_scenes(lang: str, scenes: list[dict]):
 
 
 @router.get("/api/games/rounds/{game}")
-def rounds(game: str, lang: str = "ja", user: int = 1, hero: str = ""):
+def rounds(game: str, lang: str = Depends(render.lang_param), user: int = 1, hero: str = ""):
     if game == "picture":
         cache_key = f"game_rounds:picture:{lang}"
         with session_scope() as s:
@@ -426,7 +426,7 @@ def rounds(game: str, lang: str = "ja", user: int = 1, hero: str = ""):
 async def weaver(req: Request):
     """Live weave: story so far + picked word → next line + 3 new options."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     story = b.get("story", [])
     picked = b.get("picked", "")
     with session_scope() as s:
@@ -458,7 +458,7 @@ async def weaver_save(req: Request):
     """Finished stories enter the pool (envelope-validated) — re-readable in
     the wing, offered to the Reader after graduation (ledger)."""
     b = await req.json()
-    lang = b.get("lang", "ja")
+    lang = languages.req_lang(b)
     story = [ln for ln in b.get("story", []) if ln]
     if not story:
         return {"ok": False}

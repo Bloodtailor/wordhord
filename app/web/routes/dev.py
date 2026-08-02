@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import delete, select
 
@@ -15,14 +15,14 @@ from app.core import config, estimator, evidence
 from app.core.db import session_scope, set_state
 from app.core.models import (Card, ChatMessage, Celebration, KnowledgeState,
                              Lexeme, Queue)
-from app.services import celebrations, media, unlocks, wing_pool
+from app.services import celebrations, languages, media, unlocks, wing_pool
 from app.web import render
 
 router = APIRouter()
 
 
 @router.get("/dev", response_class=HTMLResponse)
-def dev_page(request: Request, user: int = 1, lang: str = "ja"):
+def dev_page(request: Request, user: int = 1, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
         prof = render.get_profile(s, user, lang)
         fam = estimator.familiar_plus_count(s, user, lang)
@@ -43,7 +43,7 @@ def dev_page(request: Request, user: int = 1, lang: str = "ja"):
 async def grant_words(req: Request):
     """Make N wing-pool words familiar with real evidence rows."""
     b = await req.json()
-    user, lang, n = b.get("user", 1), b.get("lang", "ja"), int(b.get("n", 10))
+    user, lang, n = b.get("user", 1), languages.req_lang(b), int(b.get("n", 10))
     pool = wing_pool.ensure_pool(lang)
     granted = 0
     with session_scope() as s:
@@ -71,7 +71,7 @@ async def grant_words(req: Request):
 async def grant_symbols(req: Request):
     """Mark the first N script symbols familiar (garden coverage)."""
     b = await req.json()
-    user, lang, n = b.get("user", 1), b.get("lang", "ja"), int(b.get("n", 60))
+    user, lang, n = b.get("user", 1), languages.req_lang(b), int(b.get("n", 60))
     from app.services import script_service
     syms = script_service.ensure_script(lang)["groups"][0]["symbols"]
     with session_scope() as s:
@@ -88,7 +88,7 @@ async def grant_symbols(req: Request):
 async def queue_words(req: Request):
     """Queue N pool words for study (drives the flashcards unlock)."""
     b = await req.json()
-    user, lang, n = b.get("user", 1), b.get("lang", "ja"), int(b.get("n", 10))
+    user, lang, n = b.get("user", 1), languages.req_lang(b), int(b.get("n", 10))
     from app.services import words as words_svc
     pool = wing_pool.ensure_pool(lang)
     added = 0
@@ -107,7 +107,7 @@ async def queue_words(req: Request):
 async def set_signals(req: Request):
     """Set the Basics-Chat graduation signals directly."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     with session_scope() as s:
         prof = render.get_profile(s, user, lang)
         if not prof:
@@ -124,7 +124,7 @@ async def set_signals(req: Request):
 async def celebrate(req: Request):
     """Enqueue any celebration to preview its ceremony on Home."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     kind = b.get("kind", "unlock")
     with session_scope() as s:
         if kind == "unlock":
@@ -143,7 +143,7 @@ async def celebrate(req: Request):
 async def set_stage(req: Request):
     """Flip between wing and graduated instantly."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     stage = b.get("stage", "wing")
     with session_scope() as s:
         prof = render.get_profile(s, user, lang)
@@ -159,7 +159,7 @@ async def set_stage(req: Request):
 async def reset_placement(req: Request):
     """Clear placement state so /placement runs fresh."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     with session_scope() as s:
         set_state(s, f"placement_state:{user}:{lang}", None)
     return {"ok": True, "next": "/placement"}
@@ -168,7 +168,7 @@ async def reset_placement(req: Request):
 @router.post("/api/dev/clear_chat")
 async def clear_chat(req: Request):
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     chat = b.get("chat", "basics")
     with session_scope() as s:
         s.execute(delete(ChatMessage).where(
@@ -180,7 +180,7 @@ async def clear_chat(req: Request):
 @router.post("/api/dev/clear_celebrations")
 async def clear_celebrations(req: Request):
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     with session_scope() as s:
         s.execute(delete(Celebration).where(
             Celebration.user == user, Celebration.language == lang,
@@ -192,7 +192,7 @@ async def clear_celebrations(req: Request):
 async def due_cards(req: Request):
     """Pull every card's due date to now (flashcards fill instantly)."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     now = dt.datetime.now(dt.timezone.utc)
     with session_scope() as s:
         cards = s.execute(select(Card).where(
@@ -206,7 +206,7 @@ async def due_cards(req: Request):
 @router.post("/api/dev/unlock_check")
 async def unlock_check(req: Request):
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     with session_scope() as s:
         unlocks.check_new_unlocks(s, user, lang)
         state = unlocks.unlocked(s, user, lang)
@@ -217,7 +217,7 @@ async def unlock_check(req: Request):
 async def warm_media(req: Request):
     """Kick off SFX generation + word images for the pool, in background."""
     b = await req.json()
-    lang = b.get("lang", "ja")
+    lang = languages.req_lang(b)
     media.warm_sfx_async()
     import threading
 

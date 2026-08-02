@@ -8,8 +8,9 @@ bundler. Imports `app/services/`, `app/engine/`, `app/core/`.
 ## Ownership
 
 - `render.py` — the Jinja environment, `build_nav`, `get_profile`, and `page()`, which **resolves
-  the active language for every page**. Also `STATIC_VERSION`, computed at import from the newest
-  mtime in `static/`.
+  the active language for every page** (and hands templates `lang`, `lang_features`,
+  `teacher_name`). Also `lang_param`, the FastAPI dependency every route uses for its `lang`
+  query parameter, and `STATIC_VERSION`, computed at import from the newest mtime in `static/`.
 - `templates/` — 29 Jinja templates. `base.html` is the shell: sidebar, language switcher, toasts,
   the `？` help overlay, and the health banner. `_hoard_guide.html` is a partial.
 - `static/` — `word_services.js`, `chat.js`, `games.js`, `ui.js`, `app.css`.
@@ -32,6 +33,13 @@ parent.append(h("div")).style.color = "red";   // throws, kills the rest of the 
 
 This broke nine rooms at once. Create the element, configure it, **then** append.
 `tests/test_hygiene.py` greps for the pattern across `static/` and `templates/`.
+
+### The page knows its language
+
+`base.html` stamps it on the root as `data-tl`, and the JS reads it — `WS`'s internal `L(opts)`,
+plus `chat.js` / `games.js` / `ui.js`. Nothing falls back to a literal `"ja"` any more (that is a
+failing test now); a surface that needs the language reads the page's, and a route that needs it
+declares `lang: str = Depends(render.lang_param)`.
 
 ### The JS surface
 

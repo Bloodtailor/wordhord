@@ -76,7 +76,6 @@ def _hoard_block(s, user: int, lang: str) -> str:
 
 
 def _context_vars(lang: str, user: int) -> dict:
-    from app.core.models import User
     from app.engine.generators import _known_sample
     from app.services import frontier, languages, memories
     with session_scope() as s:
@@ -85,8 +84,7 @@ def _context_vars(lang: str, user: int) -> dict:
         targets = [w.lemma for w in frontier.frontier(
             s, 12, "reinforce70/new30", lang, user)]
         hoard = _hoard_block(s, user, lang)
-        u = s.get(User, user)
-        native = languages.name_en(u.native_language if u else "en")
+        native = languages.native_name(s, user)
     return {
         "FACTS": facts or "(unknown yet)",
         "PROFILE": profile or "(unknown yet)",

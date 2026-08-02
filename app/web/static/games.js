@@ -8,7 +8,7 @@
 (() => {
   const panel = document.getElementById("game-panel");
   const GAME = panel.dataset.game;
-  const LANG = panel.dataset.lang || "ja";
+  const LANG = panel.dataset.lang || document.documentElement.dataset.tl || "";
   const GENERATE_IMAGES = panel.dataset.images === "true";
   const SFX = UI.SFX;
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import threading
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import select
 
@@ -15,14 +15,10 @@ from app.core.db import get_state, session_scope, set_state
 from app.core.models import Content, User
 from app.engine import envelope as eng_envelope
 from app.engine import prompts
-from app.services import frontier, providers
+from app.services import frontier, languages, providers
 from app.web import render
 
 router = APIRouter()
-
-NATIVE_NAMES = {"en": "English", "de": "German", "es": "Spanish", "ko": "Korean",
-                "ja": "Japanese"}
-
 
 @router.get("/pimsleur", response_class=HTMLResponse)
 def page(request: Request):
@@ -31,7 +27,7 @@ def page(request: Request):
 
 
 @router.get("/api/pimsleur/episodes")
-def episodes(lang: str = "ja", user: int = 1):
+def episodes(lang: str = Depends(render.lang_param), user: int = 1):
     with session_scope() as s:
         rows = s.execute(select(Content).where(
             Content.language == lang, Content.kind == "episode")
@@ -48,7 +44,7 @@ def episodes(lang: str = "ja", user: int = 1):
 @router.post("/api/pimsleur/generate")
 async def generate(req: Request):
     b = await req.json()
-    lang, user = b.get("lang", "ja"), b.get("user", 1)
+    lang, user = languages.req_lang(b), b.get("user", 1)
     key = f"episode_job:{user}"
     with session_scope() as s:
         set_state(s, key, {"status": "working"})
@@ -73,7 +69,7 @@ def _generate_episode(lang: str, user: int) -> int | None:
         due = frontier.frontier(s, 15, "due", lang, user)
         u = s.get(User, user)
         narrator_lang = u.native_language if u else "en"
-        native = NATIVE_NAMES.get(narrator_lang, "English")
+        native = languages.native_name(s, user)
         due_ids = [w.id for w in due]
     due_words = "・".join(w.lemma for w in due) or "基本のあいさつ"
     raw = providers.deepseek_chat(
@@ -131,7 +127,7 @@ def script(content_id: int):
 async def finished(req: Request):
     """Episode completed: hear + spoken-recall credit on its due words."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     with session_scope() as s:
         c = s.get(Content, b["content_id"])
         if c is None:

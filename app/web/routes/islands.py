@@ -5,14 +5,14 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
 from app.core.db import session_scope
 from app.core.models import ChatMessage, Island
 from app.engine import rulebook
-from app.services import memories, providers
+from app.services import languages, memories, providers
 from app.web import render
 
 router = APIRouter()
@@ -25,7 +25,7 @@ def page(request: Request):
 
 
 @router.get("/api/islands/list")
-def list_islands(user: int = 1, lang: str = "ja"):
+def list_islands(user: int = 1, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
         rows = s.execute(select(Island).where(
             Island.user == user, Island.language == lang)).scalars().all()
@@ -59,7 +59,7 @@ def _live_use(s, user, lang, isl) -> int:
 async def build(req: Request):
     """Generate an island from the dossier (self-intro or chosen topic)."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     topic = b.get("topic", "self-introduction")
     with session_scope() as s:
         dossier = memories.dossier(s, user, lang)

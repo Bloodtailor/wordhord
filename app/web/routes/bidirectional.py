@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import random
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
 from app.core import evidence
 from app.core.db import session_scope
 from app.engine import envelope as eng_envelope
-from app.services import content_pool, providers
+from app.services import content_pool, languages, providers
 from app.web import render
 
 router = APIRouter()
@@ -23,7 +23,7 @@ def page(request: Request):
 
 
 @router.get("/api/bidi/item")
-def item(direction: str = "l2l1", lang: str = "ja"):
+def item(direction: str = "l2l1", lang: str = Depends(render.lang_param)):
     with session_scope() as s:
         rows = content_pool.query(s, "drill_item", lang, limit=20)
     if not rows:
@@ -39,7 +39,7 @@ def item(direction: str = "l2l1", lang: str = "ja"):
 @router.post("/api/bidi/judge")
 async def judge(req: Request):
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     direction = b.get("direction", "l2l1")
     if direction == "l2l1":
         ask = (f"Japanese sentence: {b.get('sentence')}\nA learner translated "

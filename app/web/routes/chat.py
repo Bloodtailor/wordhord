@@ -7,14 +7,14 @@ from __future__ import annotations
 import json
 import threading
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
 from app.core.db import session_scope
 from app.core.models import ChatMessage, Card
 from app.engine import prompts, twopass
-from app.services import memories, providers
+from app.services import languages, memories, providers
 from app.web import render
 
 router = APIRouter()
@@ -28,7 +28,7 @@ def chat_page(request: Request):
 
 
 @router.get("/api/chat/history")
-def history(chat: str = "main", lang: str = "ja", user: int = 1, limit: int = 60):
+def history(chat: str = "main", lang: str = Depends(render.lang_param), user: int = 1, limit: int = 60):
     with session_scope() as s:
         rows = s.execute(select(ChatMessage).where(
             ChatMessage.user == user, ChatMessage.language == lang,
@@ -49,7 +49,7 @@ def history(chat: str = "main", lang: str = "ja", user: int = 1, limit: int = 60
 @router.post("/api/chat/send")
 async def send(req: Request):
     b = await req.json()
-    user, lang, chat = b.get("user", 1), b.get("lang", "ja"), b.get("chat", "main")
+    user, lang, chat = b.get("user", 1), languages.req_lang(b), b.get("chat", "main")
     text = (b.get("text") or "").strip()
     if not text:
         return {"error": "empty"}
@@ -83,7 +83,7 @@ async def send(req: Request):
 
 
 @router.get("/api/chat/stream")
-def stream(chat: str = "main", lang: str = "ja", user: int = 1):
+def stream(chat: str = "main", lang: str = Depends(render.lang_param), user: int = 1):
     """SSE: pass-1 teacher turn. Emits delta events, then 'saved' with id."""
     def gen():
         text_parts = []
@@ -117,7 +117,7 @@ def stream(chat: str = "main", lang: str = "ja", user: int = 1):
 
 
 @router.post("/api/chat/annotate/{msg_id}")
-def annotate(msg_id: int, lang: str = "ja", user: int = 1):
+def annotate(msg_id: int, lang: str = Depends(render.lang_param), user: int = 1):
     """Pass 2 on a teacher turn (also the history-repair path)."""
     try:
         return twopass.annotate_teacher_turn(user, lang, msg_id)
@@ -126,7 +126,7 @@ def annotate(msg_id: int, lang: str = "ja", user: int = 1):
 
 
 @router.get("/api/chat/message/{msg_id}")
-def get_message(msg_id: int, user: int = 1, lang: str = "ja"):
+def get_message(msg_id: int, user: int = 1, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
         m = s.get(ChatMessage, msg_id)
         if not m:
@@ -141,7 +141,7 @@ async def queue_pattern(req: Request):
     pair IS the card — DECISIONS-BUILD)."""
     b = await req.json()
     with session_scope() as s:
-        s.add(Card(user=b.get("user", 1), language=b.get("lang", "ja"),
+        s.add(Card(user=b.get("user", 1), language=languages.req_lang(b),
                    item_type="pattern", item_id=0, card_type="recall",
                    front=b.get("original", ""), back=b.get("rewrite", ""),
                    context_ref=f"chatmsg:{b.get('msg_id', 0)}"))
@@ -151,7 +151,7 @@ async def queue_pattern(req: Request):
 @router.post("/api/chat/close")
 async def close(req: Request):
     b = await req.json()
-    lang = b.get("lang", "ja")
+    lang = languages.req_lang(b)
     twopass.close_session(b.get("user", 1), lang, b.get("chat", "main"))
     from app.services import scheduler
     scheduler.kick_async(lang)  # session close = top-up moment (build bible)
@@ -159,7 +159,7 @@ async def close(req: Request):
 
 
 @router.get("/api/chat/cefr")
-def cefr(lang: str = "ja", user: int = 1, chat: str = "main"):
+def cefr(lang: str = Depends(render.lang_param), user: int = 1, chat: str = "main"):
     with session_scope() as s:
         rows = s.execute(select(ChatMessage).where(
             ChatMessage.user == user, ChatMessage.language == lang,
@@ -180,7 +180,7 @@ def cefr(lang: str = "ja", user: int = 1, chat: str = "main"):
 
 
 @router.get("/api/chat/memories")
-def get_memories(lang: str = "ja", user: int = 1):
+def get_memories(lang: str = Depends(render.lang_param), user: int = 1):
     """The facts document (single text) — edit it in Atlas → About you."""
     with session_scope() as s:
         f = memories.get_facts(s, user, lang)
@@ -194,16 +194,6 @@ async def edit_memory(req: Request):
         memories.edit(s, b["id"], text=b.get("text"),
                       delete=bool(b.get("delete")))
     return {"ok": True}
-
-
-NATIVE_NAMES = {"en": "English", "ja": "Japanese", "de": "German",
-                "es": "Spanish", "ko": "Korean"}
-
-
-def _native_name(s, user: int) -> str:
-    from app.core.models import User
-    u = s.get(User, user)
-    return NATIVE_NAMES.get(u.native_language if u else "en", "English")
 
 
 @router.post("/api/chat/translate")
@@ -220,7 +210,7 @@ async def translate(req: Request):
         if cached:
             return {"translation": cached, "cached": True}
         text = msg.text
-        native = _native_name(s, user)
+        native = languages.native_name(s, user)
     res = providers.deepseek_chat([
         {"role": "system", "content":
             f"Translate this language-teacher's message into natural "
@@ -253,14 +243,14 @@ async def ask_teacher(req: Request):
     in the student's native language — the conversation itself never sees
     it, so asking never interrupts the flow."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     fragment = (b.get("fragment") or "").strip()[:200]
     question = (b.get("question") or "").strip()[:300]
     if not fragment or not question:
         return {"error": "empty"}
     with session_scope() as s:
         msg = s.get(ChatMessage, b.get("msg_id") or 0)
-        native = _native_name(s, user)
+        native = languages.native_name(s, user)
         if msg is not None:
             full_text = msg.text
             recent = s.execute(select(ChatMessage).where(

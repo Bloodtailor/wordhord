@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import datetime as dt
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
 from app.core.db import session_scope
 from app.core.models import Card, Component, Kanji, Lexeme
-from app.services import kanji_service
+from app.services import kanji_service, languages
 from app.web import render
 
 router = APIRouter()
@@ -36,8 +36,8 @@ def page(request: Request):
 
 
 @router.get("/api/kanji/wing")
-def wing(lang: str = "ja", user: int = 1):
-    return _ja_only(lang) or kanji_service.wing(user, lang)
+def wing(lang: str = Depends(render.lang_param), user: int = 1):
+    return _ja_only(lang) or kanji_service.wing(lang, user)
 
 
 @router.post("/api/kanji/breakdown")
@@ -46,7 +46,7 @@ async def breakdown(req: Request):
     wing detail: readings, meanings, components with the student's names,
     the story. Generates once for unseen characters."""
     b = await req.json()
-    lang, user = b.get("lang", "ja"), b.get("user", 1)
+    lang, user = languages.req_lang(b), b.get("user", 1)
     guard = _ja_only(lang)
     if guard:
         return guard
@@ -58,14 +58,14 @@ async def breakdown(req: Request):
     chars = kanji_service.kanji_chars(word)
     if not chars:
         return {"error": "no kanji here"}
-    data = kanji_service.ensure_kanji_data(chars, user)
+    data = kanji_service.ensure_kanji_data(chars, lang, user)
     return {"word": word, "kanji": [data[c] for c in chars if c in data]}
 
 
 @router.post("/api/kanji/learn")
 async def learn(req: Request):
     b = await req.json()
-    lang = b.get("lang", "ja")
+    lang = languages.req_lang(b)
     return _ja_only(lang) or kanji_service.learn_kanji(
         b.get("user", 1), lang, (b.get("char") or "").strip()[:1])
 
@@ -73,7 +73,7 @@ async def learn(req: Request):
 @router.post("/api/kanji/combo_card")
 async def combo(req: Request):
     b = await req.json()
-    lang = b.get("lang", "ja")
+    lang = languages.req_lang(b)
     return _ja_only(lang) or kanji_service.combo_card(
         b.get("user", 1), lang, int(b.get("lexeme_id") or 0))
 
@@ -81,8 +81,9 @@ async def combo(req: Request):
 @router.post("/api/kanji/refresh_story")
 async def refresh_story(req: Request):
     b = await req.json()
-    return _ja_only(b.get("lang", "ja")) or kanji_service.refresh_story(
-        (b.get("char") or "").strip()[:1], b.get("user", 1))
+    lang = languages.req_lang(b)
+    return _ja_only(lang) or kanji_service.refresh_story(
+        (b.get("char") or "").strip()[:1], lang, b.get("user", 1))
 
 
 @router.post("/api/kanji/ratify")
@@ -98,7 +99,7 @@ async def ratify(req: Request):
 
 
 @router.get("/api/kanji/words")
-def kanji_words(char: str = "", lang: str = "ja", user: int = 1):
+def kanji_words(char: str = "", lang: str = Depends(render.lang_param), user: int = 1):
     """Words in the hoard that contain this kanji — the detail card's
     'seen in your words' section."""
     guard = _ja_only(lang)
@@ -108,7 +109,7 @@ def kanji_words(char: str = "", lang: str = "ja", user: int = 1):
     if not char:
         return {"error": "which kanji?"}
     return {"char": char,
-            "words": kanji_service.words_with_kanji(char, user, lang)}
+            "words": kanji_service.words_with_kanji(char, lang, user)}
 
 
 @router.post("/api/kanji/decompose")
@@ -116,10 +117,11 @@ async def decompose(req: Request):
     """Dig one level into a component (罙 → 穴 + 木) — generated once,
     cached, and every discovered part is itself diggable."""
     b = await req.json()
-    guard = _ja_only(b.get("lang", "ja"))
+    lang = languages.req_lang(b)
+    guard = _ja_only(lang)
     if guard:
         return guard
-    return kanji_service.decompose_component(b.get("glyph") or "",
+    return kanji_service.decompose_component(b.get("glyph") or "", lang,
                                              user=b.get("user", 1))
 
 
@@ -128,7 +130,7 @@ async def component_info(req: Request):
     """'About this piece' paragraphs for the Congress — generated once
     per component, then read from the stored note."""
     b = await req.json()
-    guard = _ja_only(b.get("lang", "ja"))
+    guard = _ja_only(languages.req_lang(b))
     if guard:
         return guard
     glyphs = [str(g).strip()[:2] for g in (b.get("glyphs") or []) if g]
@@ -136,7 +138,7 @@ async def component_info(req: Request):
 
 
 @router.get("/api/kanji/component_cards")
-def component_cards(lang: str = "ja", user: int = 1):
+def component_cards(lang: str = Depends(render.lang_param), user: int = 1):
     """The component deck — separate from the main flashcards."""
     guard = _ja_only(lang)
     if guard:

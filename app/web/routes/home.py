@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
 
@@ -13,7 +13,7 @@ from app.core import config, estimator
 from app.core.db import get_state, session_scope
 from app.core.models import (BlackBook, Card, Evidence, KnowledgeState,
                              Profile, Session, User)
-from app.services import celebrations, spend, unlocks
+from app.services import celebrations, languages, spend, unlocks
 from app.web import render
 
 router = APIRouter()
@@ -250,7 +250,7 @@ def _hoard_ctx(s, user, lang, prof) -> dict:
 
 
 @router.get("/api/notifications")
-def notifications(user: int = 1, lang: str = "ja"):
+def notifications(user: int = 1, lang: str = Depends(render.lang_param)):
     """Pending celebrations for the toast layer (read-only — Home's ceremony
     is still what fires them) + system health the student must SEE (a silent
     audio blackout looked like the app breaking — session 5)."""
@@ -296,7 +296,7 @@ def results_page(request: Request, user: int = 1, lang: str = ""):
 async def graduate(req: Request):
     """The ceremony (or the self-serve door's miniature version)."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     with session_scope() as s:
         prof = render.get_profile(s, user, lang)
         if prof and prof.wing_stage == "wing":

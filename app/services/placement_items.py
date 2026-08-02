@@ -10,7 +10,7 @@ from app.core.db import get_state, session_scope, set_state
 from app.engine import envelope as eng_envelope
 from app.engine import prompts
 
-def p1_items(n: int = 8, lang: str = "ja") -> list[dict]:
+def p1_items(lang: str, n: int = 8) -> list[dict]:
     """P1 script×sound probes from the language's script config (early,
     common symbols — a true zero fails these fast)."""
     from app.services import script_service

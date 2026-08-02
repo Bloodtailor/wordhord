@@ -1,19 +1,20 @@
 """Word Services routes — the popover API every screen consumes."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse
 
 from app.core.db import session_scope
 from app.core import evidence
-from app.services import tts_cache, words
+from app.services import languages, tts_cache, words
+from app.web import render
 
 router = APIRouter(prefix="/api/words")
 
 
 @router.get("/popover")
 def get_popover(lexeme_id: int, sense_id: int | None = None,
-                lang: str = "ja", user: int = 1):
+                lang: str = Depends(render.lang_param), user: int = 1):
     with session_scope() as s:
         return words.popover(s, user, lang, lexeme_id, sense_id)
 
@@ -22,7 +23,7 @@ def get_popover(lexeme_id: int, sense_id: int | None = None,
 async def post_reveal(req: Request):
     b = await req.json()
     with session_scope() as s:
-        words.reveal(s, b.get("user", 1), b.get("lang", "ja"), b["lexeme_id"],
+        words.reveal(s, b.get("user", 1), languages.req_lang(b), b["lexeme_id"],
                      channel=b.get("channel", "read_kanji_ctx"),
                      activity=b.get("activity", "chat"),
                      context_ref=b.get("context_ref", ""))
@@ -33,7 +34,7 @@ async def post_reveal(req: Request):
 async def post_peek(req: Request):
     b = await req.json()
     with session_scope() as s:
-        evidence.post(s, user=b.get("user", 1), language=b.get("lang", "ja"),
+        evidence.post(s, user=b.get("user", 1), language=languages.req_lang(b),
                       item_type="lexeme", item_id=b["lexeme_id"],
                       channel="read_kanji_ctx", signal="furigana_peek",
                       activity=b.get("activity", "chat"),
@@ -45,7 +46,7 @@ async def post_peek(req: Request):
 async def post_learn(req: Request):
     b = await req.json()
     with session_scope() as s:
-        added = words.learn_this(s, b.get("user", 1), b.get("lang", "ja"),
+        added = words.learn_this(s, b.get("user", 1), languages.req_lang(b),
                                  b["lexeme_id"], intent=b.get("intent", "whole-word"),
                                  intent_context=b.get("intent_context", ""),
                                  source=b.get("source", "click"))
@@ -56,7 +57,7 @@ async def post_learn(req: Request):
 async def post_blackbook(req: Request):
     b = await req.json()
     with session_scope() as s:
-        added = words.add_black_book(s, b.get("user", 1), b.get("lang", "ja"),
+        added = words.add_black_book(s, b.get("user", 1), languages.req_lang(b),
                                      b["lexeme_id"], note=b.get("note", ""))
     return {"ok": True, "added": added}
 
@@ -76,7 +77,7 @@ async def mine(req: Request):
     Optional: a Dojo line."""
     import threading
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     sentence = (b.get("sentence") or "").strip()
     word = (b.get("word") or "").strip()
     if not sentence:
@@ -107,7 +108,7 @@ async def learn_phrase(req: Request):
     This replaces the popover's per-word 'this phrase' intent."""
     import threading
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     phrase = (b.get("phrase") or "").strip()[:120]
     if not phrase:
         return {"error": "empty"}
@@ -137,7 +138,7 @@ async def annotate_text(req: Request):
     renders through the same Word Services machinery. Cached in the content
     pool (kind=ui_text) so each unique text annotates once, ever."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     text = (b.get("text") or "").strip()[:500]
     if not text:
         return {"error": "empty"}
@@ -163,7 +164,7 @@ async def annotate_text(req: Request):
 async def define(req: Request):
     """📖 target-language definition built from the learner's known words."""
     b = await req.json()
-    return words.tl_definition(b.get("user", 1), b.get("lang", "ja"),
+    return words.tl_definition(b.get("user", 1), languages.req_lang(b),
                                int(b.get("lexeme_id") or 0))
 
 
@@ -173,7 +174,7 @@ async def custom_card(req: Request):
     want, get it designed + filed. Synchronous — the panel shows the result
     so the student can see what they'll be reviewing."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     fragment = (b.get("fragment") or "").strip()
     request_text = (b.get("request") or "").strip()
     if not fragment and not request_text:
@@ -192,7 +193,7 @@ async def custom_card(req: Request):
 
 
 @router.get("/audio")
-def get_audio(text: str = Query(..., max_length=500), lang: str = "ja",
+def get_audio(text: str = Query(..., max_length=500), lang: str = Depends(render.lang_param),
               speed: float = 1.0, voice: str | None = None):
     path = tts_cache.speak(text, lang, voice=voice, speed=speed)
     if path is None:

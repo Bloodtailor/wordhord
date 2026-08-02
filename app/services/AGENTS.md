@@ -43,7 +43,11 @@ rooms need the same behavior it lands here; when they need the same *constant*, 
 
 **Language plumbing**
 - `languages.py` — the registry (ja/ko/de/es), `active_language`, per-script `tl_share`, feature
-  flags including `tts_respell`.
+  flags including `tts_respell`. **The one place allowed to name a fallback language.** Also owns
+  every language-name answer: `name_en` (what prompts want — they are written in English),
+  `autonym` (UI chrome), `native_name(s, user)` for the student's own language, and
+  `teacher_name(s, lang)`. `resolve(lang, user, s)` and `req_lang(body, s)` fill in an unstated
+  language from the active profile — see the no-`"ja"`-defaults law below.
 - `script_service.py` — garden curricula. Japanese is hand-built with stable ids; other languages
   generate a grouped inventory once into `script_config:{lang}`.
 - `wing_pool.py` · `placement_items.py` — generate-once pools per language.
@@ -59,6 +63,14 @@ rooms need the same behavior it lands here; when they need the same *constant*, 
 
 ## Local Contracts
 
+- **No hardcoded language defaults.** A `lang: str = "ja"` signature or a `.get("lang", "ja")`
+  body read says "Japanese" while meaning "whatever the caller forgot to tell me" — and it was
+  true 138 times, only because the JS always sends `lang`. The pages that don't (`/games`,
+  `/daily-set`, `/dev`) and the idle scheduler served Japanese to every learner regardless of
+  their choice. The honest forms: a **required argument** (services and the engine never guess),
+  `languages.resolve(...)` / `languages.req_lang(body)` where a caller may legitimately omit it,
+  and `Depends(render.lang_param)` on a route. `tests/test_hygiene.py` enforces this over `app/`
+  and `tests/`; only `services/languages.py` is exempt.
 - **Never hold a database session across an LLM call.** `wing_pool.ensure_pool` is the reference:
   read session → close → call the model bare → new write session. This is a measured SQLite WAL
   deadlock, not a style preference.
@@ -76,6 +88,9 @@ rooms need the same behavior it lands here; when they need the same *constant*, 
   poll key (rail invariant 8).
 
 ### Kanji (ja only, guarded at every call site)
+
+Every entry point takes `lang` explicitly (no ja default — see Local Contracts), so the language
+travels with the call rather than being assumed by the file that happens to be Japanese-only.
 
 `kanji_service.py` owns `ensure_kanji_data` (batched generate-once per char: readings, meanings,
 components with *original* name candidates, and a story built only from ratified names),

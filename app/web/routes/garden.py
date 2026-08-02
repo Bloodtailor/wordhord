@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from app.core import config, estimator, evidence
 from app.core.db import session_scope
-from app.services import script_service
+from app.services import languages, script_service
 from app.web import render
 
 router = APIRouter()
@@ -110,7 +110,7 @@ def lesson(user: int = 1, lang: str = ""):
 async def answer(req: Request):
     b = await req.json()
     with session_scope() as s:
-        evidence.post(s, user=b.get("user", 1), language=b.get("lang", "ja"),
+        evidence.post(s, user=b.get("user", 1), language=languages.req_lang(b),
                       item_type="symbol", item_id=b["symbol_id"], channel="hear",
                       signal="symbol_correct" if b.get("correct") else "symbol_wrong",
                       strength=float(b.get("strength", 1.0)), activity="garden")

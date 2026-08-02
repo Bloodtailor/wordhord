@@ -15,6 +15,12 @@ const WS = (() => {
 
   const HAS_KANJI = /[一-鿿㐀-䶿々]/;
 
+  /* The page's target language, stamped on <html data-tl> by base.html.
+     Every call used to fall back to a literal "ja" when a caller forgot
+     opts.lang — which meant a Korean learner's popover asked the server
+     for Japanese. There is no fallback now: the page always knows. */
+  const L = (opts) => (opts && opts.lang) || document.documentElement.dataset.tl || "";
+
   function h(tag, cls, text) {
     const el = document.createElement(tag);
     if (cls) el.className = cls;
@@ -51,7 +57,7 @@ const WS = (() => {
      Slow replays (speed ≠ 1) keep the <audio> element: it preserves pitch
      when slowed, and by replay time the device is provably awake. */
   function playAudio(text, lang, speed) {
-    const url = `/api/words/audio?text=${encodeURIComponent(text)}&lang=${lang || "ja"}&speed=1`;
+    const url = `/api/words/audio?text=${encodeURIComponent(text)}&lang=${L({lang})}&speed=1`;
     stopAudio();
     const c = _ctx();
     const gen = ++playGen;
@@ -92,10 +98,10 @@ const WS = (() => {
   async function openPopover(anchor, tok, opts) {
     closePopover();
     const data = await api(`/api/words/popover?lexeme_id=${tok.lexeme_id}` +
-      (tok.sense_id ? `&sense_id=${tok.sense_id}` : "") + `&lang=${opts.lang || "ja"}`);
+      (tok.sense_id ? `&sense_id=${tok.sense_id}` : "") + `&lang=${L(opts)}`);
     if (!data || data.error) return;
     // the tap itself writes reveal evidence — a click is only evidence, never a card
-    api("/api/words/reveal", {lexeme_id: tok.lexeme_id, lang: opts.lang || "ja",
+    api("/api/words/reveal", {lexeme_id: tok.lexeme_id, lang: L(opts),
       channel: opts.channel || "read_kanji_ctx", activity: opts.activity || "",
       context_ref: opts.contextRef || ""});
 
@@ -107,7 +113,7 @@ const WS = (() => {
     // single words go to TTS as kana — a bare kanji with no context makes
     // the voice guess the reading (and it guesses wrong often)
     spk.onclick = (e) => { e.stopPropagation();
-      playAudio(data.reading || data.lemma, opts.lang); };
+      playAudio(data.reading || data.lemma, L(opts)); };
     head.append(spk);
     pop.append(head);
 
@@ -138,7 +144,7 @@ const WS = (() => {
               b.onclick = async (ev) => {
                 ev.stopPropagation();
                 await api("/api/words/learn", {lexeme_id: tok.lexeme_id,
-                  lang: opts.lang || "ja", intent: v,
+                  lang: L(opts), intent: v,
                   intent_context: opts.contextRef || ""});
                 menu.replaceWith(h("div", "ws-queued", "queued ✓"));
                 if (opts.onQueue) opts.onQueue(tok);
@@ -146,7 +152,7 @@ const WS = (() => {
               menu.append(b);
             });
           // ja only: "the kanji" opens the Genesis view instead of queueing
-          if ((opts.lang || "ja") === "ja" && HAS_KANJI.test(data.lemma)) {
+          if (L(opts) === "ja" && HAS_KANJI.test(data.lemma)) {
             const kb = h("button", "ws-btn ws-intent", "the kanji ▸");
             kb.onclick = (ev) => {
               ev.stopPropagation();
@@ -163,7 +169,7 @@ const WS = (() => {
       const bb = h("button", "ws-btn", data.in_black_book ? "in 黒本" : "黒本");
       if (!data.in_black_book) bb.onclick = async (e) => {
         e.stopPropagation();
-        await api("/api/words/blackbook", {lexeme_id: tok.lexeme_id, lang: opts.lang || "ja"});
+        await api("/api/words/blackbook", {lexeme_id: tok.lexeme_id, lang: L(opts)});
         bb.textContent = "in 黒本"; bb.onclick = null;
       };
       acts.append(bb);
@@ -175,7 +181,7 @@ const WS = (() => {
         e.stopPropagation();
         def.disabled = true; def.textContent = "📖 …";
         const d = await api("/api/words/define",
-          {lexeme_id: tok.lexeme_id, lang: opts.lang || "ja"});
+          {lexeme_id: tok.lexeme_id, lang: L(opts)});
         const box = h("div", "ws-def");
         if (d && d.definition) {
           await renderAnnotated(box, d.definition, {lang: opts.lang,
@@ -245,7 +251,7 @@ const WS = (() => {
         e.stopPropagation();
         dig.disabled = true;
         const r = await api("/api/kanji/decompose",
-          {glyph: c.glyph, lang: (opts && opts.lang) || "ja"});
+          {glyph: c.glyph, lang: L(opts)});
         if (!r || r.error) {
           dig.disabled = false;
           dig.textContent = (r && r.error) || "try again";
@@ -272,7 +278,7 @@ const WS = (() => {
     const wait = h("div", "dim small", "taking the kanji apart…");
     pop.append(wait);
     const d = await api("/api/kanji/breakdown",
-      {lexeme_id: tok.lexeme_id, lang: opts.lang || "ja"});
+      {lexeme_id: tok.lexeme_id, lang: L(opts)});
     if (!pop) return;
     wait.remove();
     if (!d || d.error || !(d.kanji || []).length) {
@@ -299,7 +305,7 @@ const WS = (() => {
         e.stopPropagation();
         learnB.disabled = true;
         const r = await api("/api/kanji/learn",
-          {char: k.char, lang: opts.lang || "ja"});
+          {char: k.char, lang: L(opts)});
         learnB.textContent = (r && r.ok) ? "in Genesis ✓" : "try again";
         learnB.disabled = !!(r && r.ok);
       };
@@ -327,7 +333,7 @@ const WS = (() => {
       e.stopPropagation();
       comboB.disabled = true;
       const r = await api("/api/kanji/combo_card",
-        {lexeme_id: tok.lexeme_id, lang: opts.lang || "ja"});
+        {lexeme_id: tok.lexeme_id, lang: L(opts)});
       comboB.textContent = (r && r.ok)
         ? (r.duplicate ? "already carded ✓" : "carded ✓") : "failed — retry";
       comboB.disabled = !!(r && r.ok);
@@ -371,7 +377,7 @@ const WS = (() => {
         el.querySelector("rt").classList.remove("ws-furi-hidden");
         el.dataset.furiganaHidden = "0";
         api("/api/words/furigana_peek", {lexeme_id: tok.lexeme_id,
-          lang: opts.lang || "ja", activity: opts.activity || "",
+          lang: L(opts), activity: opts.activity || "",
           context_ref: opts.contextRef || ""});
         return;
       }
@@ -404,7 +410,7 @@ const WS = (() => {
   async function renderAnnotated(container, text, opts) {
     container.textContent = text;
     const d = await api("/api/words/annotate",
-      {text, lang: (opts && opts.lang) || "ja"});
+      {text, lang: L(opts)});
     if (d && d.envelope) renderEnvelope(container, d.envelope, opts || {});
     return container;
   }

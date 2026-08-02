@@ -42,8 +42,8 @@ def load(lang: str, task: str, **vars) -> str:
     # auto-filled so every caller doesn't have to pass them.
     from app.services import languages
     f = languages.features(lang)
-    vars.setdefault("LANGUAGE_NAME", f["name_en"])
-    vars.setdefault("LANGUAGE_NATIVE_NAME", f["name"])
+    vars.setdefault("LANGUAGE_NAME", languages.name_en(lang))
+    vars.setdefault("LANGUAGE_NATIVE_NAME", languages.autonym(lang))
     vars.setdefault("LANGUAGE_CODE", lang)
     vars.setdefault("READING_HELP", f["reading_help"])
     for k, v in vars.items():

@@ -12,7 +12,7 @@ gate here exists because the defect it catches already shipped once.
 | `test_architecture_law.py` | Rooms never import rooms. Also runs `voice_check` over every English string — banned copy is a failing test, not a review note. |
 | `test_stage1_spine.py` | The envelope (concat-exact), the evidence bus, and `recompute == incremental`. |
 | `test_estimator_gates.py` | The mastery gates: exposure excluded from the days gate, fast-track expiry, the Black Book cap. |
-| `test_hygiene.py` | pyflakes-clean over `app/` and `tests/`, and the `append(...).style` JS footgun that killed nine rooms at once. |
+| `test_hygiene.py` | pyflakes-clean over `app/` and `tests/`; the `append(...).style` JS footgun that killed nine rooms at once; and hardcoded `"ja"` language defaults (`services/languages.py` is the only place allowed a fallback). |
 | `test_dox.py` | The `AGENTS.md` hierarchy: index integrity, coverage, and — the important one — that paths, symbols, and the schema version named in any doc still exist. Declared archives and the forward-tense `PLAN.md` are exempt. |
 | `test_local_annotate.py` | The local-first annotation path and its fallback. |
 | `test_drill_sets.py` | The four set generators, fully network-patched. |

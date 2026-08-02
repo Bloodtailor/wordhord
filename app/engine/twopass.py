@@ -20,7 +20,8 @@ from app.core.models import ChatMessage, Language, Profile
 from app.engine import annotate as eng_annotate
 from app.engine import envelope as eng_envelope
 from app.engine import identity, prompts, rulebook
-from app.services import content_pool, frontier, memories, providers, unlocks
+from app.services import (content_pool, frontier, languages, memories,
+                          providers, unlocks)
 
 
 # ------------------------------------------------------------ register ladder
@@ -83,7 +84,6 @@ def build_converse_messages(s: OrmSession, user: int, language: str,
         Profile.user == user, Profile.language == language,
         Profile.archived == False)).scalars().first()  # noqa: E712
     register = prof.register if prof else 0
-    settings = _lang_settings(s, language)
     bridge_exc = ""
     bridge_note = ""
     if register == 0:
@@ -105,7 +105,7 @@ def build_converse_messages(s: OrmSession, user: int, language: str,
                           "targets, and corrections to this):\n"
                           + profile_text[:1500])
     system = prompts.load(language, "converse",
-                          TEACHER_NAME=settings.get("teacher_name", "先生"),
+                          TEACHER_NAME=languages.teacher_name(s, language),
                           REGISTER=register,
                           BRIDGE_EXCEPTION=bridge_exc, BRIDGE_NOTE=bridge_note,
                           FORMALITY_NOTE=formality,

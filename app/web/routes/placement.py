@@ -6,12 +6,12 @@ from __future__ import annotations
 import datetime as dt
 import random
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
 from app.core.db import get_state, session_scope, set_state
 from app.core.models import PlacementRecord, Profile
-from app.services import placement_items
+from app.services import languages, placement_items
 from app.web import render
 
 router = APIRouter()
@@ -33,7 +33,7 @@ def placement_page(request: Request):
 @router.post("/api/placement/start")
 async def start(req: Request):
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     from app.engine import prompts as eng_prompts
     if not eng_prompts.pack_exists(lang):
         return {"ok": False, "error": "language_not_ready",
@@ -41,7 +41,7 @@ async def start(req: Request):
                            "Japanese shipped first."}
     try:
         items = placement_items.ensure_items(lang)
-        p1 = placement_items.p1_items(8, lang)
+        p1 = placement_items.p1_items(lang, 8)
     except Exception:
         return {"ok": False, "error": "generation_failed",
                 "message": "Couldn't prepare placement items — check your "
@@ -118,7 +118,7 @@ def _item_payload(state) -> dict:
 
 
 @router.get("/api/placement/next")
-def next_item(user: int = 1, lang: str = "ja"):
+def next_item(user: int = 1, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
         state = get_state(s, _key(user, lang))
     if not state:
@@ -131,7 +131,7 @@ def next_item(user: int = 1, lang: str = "ja"):
 @router.post("/api/placement/answer")
 async def answer(req: Request):
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     correct = bool(b.get("correct"))
     with session_scope() as s:
         state = get_state(s, _key(user, lang))
@@ -273,7 +273,7 @@ def _record(user, lang, state):
 
 
 @router.get("/api/placement/results")
-def results(user: int = 1, lang: str = "ja"):
+def results(user: int = 1, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
         state = get_state(s, _key(user, lang))
     if not state or state["rung"] != "done":

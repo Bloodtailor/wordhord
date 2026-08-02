@@ -5,14 +5,14 @@ from __future__ import annotations
 
 import datetime as dt
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
 from app.core import estimator, evidence
 from app.core.db import session_scope
 from app.core.models import Card, Lexeme, Queue, Sense
-from app.services import fsrs_adapter
+from app.services import fsrs_adapter, languages
 from app.web import render
 
 router = APIRouter()
@@ -25,7 +25,7 @@ def page(request: Request):
 
 
 @router.get("/api/cards/pending")
-def pending(user: int = 1, lang: str = "ja"):
+def pending(user: int = 1, lang: str = Depends(render.lang_param)):
     """Queue intents not yet made into cards — '{n} new cards ready to make'."""
     with session_scope() as s:
         rows = s.execute(select(Queue).where(
@@ -43,7 +43,7 @@ def pending(user: int = 1, lang: str = "ja"):
 @router.post("/api/cards/make")
 async def make(req: Request):
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     skip = set(b.get("skip", []))
     made = 0
     with session_scope() as s:
@@ -105,7 +105,7 @@ async def make(req: Request):
 
 
 @router.get("/api/cards/due")
-def due(user: int = 1, lang: str = "ja"):
+def due(user: int = 1, lang: str = Depends(render.lang_param)):
     now = dt.datetime.now(dt.timezone.utc)
     with session_scope() as s:
         rows = s.execute(select(Card).where(
@@ -138,7 +138,7 @@ async def revise(req: Request):
     """✎ describe-an-edit: returns an LLM proposal, writes nothing."""
     b = await req.json()
     from app.services import words as words_svc
-    return words_svc.revise_card(b.get("user", 1), b.get("lang", "ja"),
+    return words_svc.revise_card(b.get("user", 1), languages.req_lang(b),
                                  int(b.get("card_id") or 0),
                                  b.get("request") or "")
 
@@ -174,7 +174,7 @@ async def delete_card(req: Request):
 @router.post("/api/cards/rate")
 async def rate(req: Request):
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     rating = int(b.get("rating", 3))
     with session_scope() as s:
         c = s.get(Card, b["card_id"])

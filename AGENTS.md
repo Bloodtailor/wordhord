@@ -59,6 +59,8 @@ data/               ALL runtime state, gitignored, portable
 3. **Language is part of every learner key** — `knowledge_state`'s unique constraint, media paths,
    `app_state` suffixes, prompt resolution. Symbol ids repeat across languages by design
    (`config.SYMBOL_HIRA_BASE` / `SYMBOL_KATA_BASE`), so any language-less symbol query is a bug.
+   It is also never *defaulted*: `services/languages.py` is the only file allowed to name a
+   fallback language, and `tests/test_hygiene.py` fails the build over a hardcoded `"ja"`.
 4. **Rooms never import rooms.** Shared logic goes to `app/services/`. When a room needs another
    room's constant, the constant was in the wrong place.
 5. **Reveal is evidence, never a wall.** Suggestions never gate; navigation stays free; placement

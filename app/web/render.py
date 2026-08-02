@@ -44,7 +44,21 @@ FEATURE_LABELS = {
 }
 
 
-def get_profile(s: OrmSession, user: int = 1, language: str = "ja") -> Profile | None:
+def lang_param(lang: str = "", user: int = 1) -> str:
+    """THE language query parameter for every API route.
+
+    Use as `lang: str = Depends(render.lang_param)`. It replaced the
+    hardcoded Japanese default, which was only ever right because the JS
+    always sends `lang` — the page routes (/games, /daily-set, /dev) send
+    none at all, and so rendered Japanese for a Korean learner.
+    """
+    from app.services import languages
+    return languages.resolve(lang, user)
+
+
+def get_profile(s: OrmSession, user: int = 1, language: str = "") -> Profile | None:
+    from app.services import languages
+    language = languages.resolve(language, user, s)
     return s.execute(select(Profile).where(
         Profile.user == user, Profile.language == language,
         Profile.archived == False)).scalars().first()  # noqa: E712
@@ -79,4 +93,5 @@ def page(req: Request, s: OrmSession, template: str, active: str = "",
     from app.services import languages as _l
     ctx.setdefault("lang_features", _l.features(language))
     ctx.setdefault("started_langs", _l.started_languages(s, user))
+    ctx.setdefault("teacher_name", _l.teacher_name(s, language))
     return templates.TemplateResponse(req, template, ctx)

@@ -3,14 +3,14 @@ transcript → decoder → one honest check. Decoder codex collects decoded
 contractions (small, high charm — ledger)."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
 from app.core import evidence
 from app.core.db import get_state, session_scope, set_state
 from app.core.models import Content, GrammarPoint
-from app.services import content_pool, tts_cache
+from app.services import content_pool, languages, tts_cache
 from app.web import render
 
 router = APIRouter()
@@ -36,7 +36,7 @@ def page(request: Request):
 
 
 @router.get("/api/eavesdrop/list")
-def list_drops(lang: str = "ja", user: int = 1):
+def list_drops(lang: str = Depends(render.lang_param), user: int = 1):
     with session_scope() as s:
         rows = content_pool.query(s, "eavesdrop", lang, limit=10)
         codex = get_state(s, f"decoder_codex:{user}:{lang}") or {}
@@ -51,12 +51,12 @@ def list_drops(lang: str = "ja", user: int = 1):
 async def make(req: Request):
     b = await req.json()
     from app.engine.generators import eavesdrop as gen
-    made = gen.generate(b.get("lang", "ja"), 1, b.get("user", 1))
+    made = gen.generate(languages.req_lang(b), 1, b.get("user", 1))
     return {"ok": made > 0}
 
 
 @router.get("/api/eavesdrop/{content_id}")
-def get_drop(content_id: int, lang: str = "ja", user: int = 1):
+def get_drop(content_id: int, lang: str = Depends(render.lang_param), user: int = 1):
     with session_scope() as s:
         c = s.get(Content, content_id)
         if c is None:
@@ -77,7 +77,7 @@ def get_drop(content_id: int, lang: str = "ja", user: int = 1):
 async def decode(req: Request):
     """A decode moment: grammar evidence + the codex entry."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     surface, canonical = b.get("surface", ""), b.get("canonical", "")
     with session_scope() as s:
         gp = s.execute(select(GrammarPoint).where(
@@ -102,7 +102,7 @@ async def decode(req: Request):
 @router.post("/api/eavesdrop/finished")
 async def finished(req: Request):
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     rung = b.get("rung", "cold")  # cold|anchors|transcript
     strength = {"cold": 1.0, "anchors": 0.7, "transcript": 0.4}.get(rung, 0.4)
     with session_scope() as s:

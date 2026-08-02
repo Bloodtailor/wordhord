@@ -58,7 +58,7 @@ def ensure(kind: str, lang: str, count: int) -> int:
     return added
 
 
-def top_up(lang: str = "ja"):
+def top_up(lang: str):
     """One pass over all buffers (idempotent, budget-aware, non-reentrant)."""
     global _running
     with _lock:
@@ -79,22 +79,30 @@ def top_up(lang: str = "ja"):
             # 2026-07-13 — retroactive backfill + this keeps it continuous)
             try:
                 from app.services import kanji_service
-                kanji_service.ensure_missing_kanji_data(limit=24, lang=lang)
+                kanji_service.ensure_missing_kanji_data(lang, limit=24)
             except Exception:
                 pass
     finally:
         _running = False
 
 
-def kick_async(lang: str = "ja"):
+def kick_async(lang: str):
     threading.Thread(target=top_up, args=(lang,), daemon=True).start()
 
 
-def start_idle_loop(lang: str = "ja", interval_s: int = 600):
-    """Background top-up every `interval_s` while the app runs."""
+def start_idle_loop(interval_s: int = 600):
+    """Background top-up every `interval_s` while the app runs.
+
+    Re-reads the ACTIVE language every pass. It used to take a `lang="ja"`
+    default and `main.py` called it bare, so the idle loop pre-generated
+    Japanese forever no matter which language the learner had switched to.
+    """
     def loop():
         time.sleep(90)  # let first-run flows finish before spending
         while True:
+            from app.services import languages
+            with session_scope() as s:
+                lang = languages.active_language(s)
             top_up(lang)
             time.sleep(interval_s)
     threading.Thread(target=loop, daemon=True).start()

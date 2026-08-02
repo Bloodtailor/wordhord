@@ -59,7 +59,7 @@ def _component_card_back(comp: Component, used_in: list[str]) -> str:
     return "\n".join(lines)
 
 
-def ensure_component_card(s: OrmSession, comp: Component, lang: str = "ja",
+def ensure_component_card(s: OrmSession, comp: Component, lang: str,
                           user: int = 1):
     """Every component gets a flashcard automatically (its own deck)."""
     exists = s.execute(select(Card.id).where(
@@ -78,7 +78,7 @@ def ensure_component_card(s: OrmSession, comp: Component, lang: str = "ja",
                fsrs_state=state, due=due))
 
 
-def ensure_kanji_data(chars: list[str], user: int = 1,
+def ensure_kanji_data(chars: list[str], lang: str, user: int = 1,
                       llm: Llm | None = None) -> dict[str, dict]:
     """Generate-once per character: readings, meanings, components (with
     ORIGINAL name candidates — never textbook names), the mnemonic story.
@@ -153,7 +153,7 @@ def ensure_kanji_data(chars: list[str], user: int = 1,
                                                   or [])[:3]])
                         s.add(comp)
                         s.flush()
-                    ensure_component_card(s, comp, user=user)
+                    ensure_component_card(s, comp, lang, user=user)
     return breakdown(chars, user)
 
 
@@ -203,7 +203,7 @@ def breakdown(chars: list[str], user: int = 1) -> dict[str, dict]:
     return out
 
 
-def decompose_component(glyph: str, user: int = 1,
+def decompose_component(glyph: str, lang: str, user: int = 1,
                         llm: Llm | None = None) -> dict:
     """Dig one level into a component: its own immediate split (e.g.
     罙 → 穴 + 木), generated once and cached on Component.parts ([] means
@@ -255,7 +255,7 @@ def decompose_component(glyph: str, user: int = 1,
                                               or [])[:3]])
                     s.add(sub)
                     s.flush()
-                ensure_component_card(s, sub, user=user)
+                ensure_component_card(s, sub, lang, user=user)
             cached = comp.parts
             names = _ratified_names(s)
     with session_scope() as s:
@@ -276,7 +276,7 @@ _STATUS_RANK = {"mastered": 0, "familiar": 1, "learning": 2,
                 "encountered": 3, "unseen": 4}
 
 
-def words_with_kanji(char: str, user: int = 1, lang: str = "ja") -> list[dict]:
+def words_with_kanji(char: str, lang: str, user: int = 1) -> list[dict]:
     """Every word in the hoard containing this kanji, with the learner's
     status — the detail card's 'seen in your words' section. Best-known
     words first: recognizing the kanji inside a mastered word is the hook."""
@@ -372,7 +372,7 @@ def ensure_component_notes(glyphs: list[str],
 
 def learn_kanji(user: int, lang: str, char: str, llm: Llm | None = None) -> dict:
     """learn (this kanji) → a kanji flashcard + Genesis learning claim."""
-    data = ensure_kanji_data([char], user, llm=llm).get(char)
+    data = ensure_kanji_data([char], lang, user, llm=llm).get(char)
     if not data:
         return {"error": "couldn't take that kanji apart — try again"}
     from app.services import fsrs_adapter
@@ -416,7 +416,7 @@ def combo_card(user: int, lang: str, lexeme_id: int,
     chars = kanji_chars(lemma)
     if not chars:
         return {"error": "no kanji in this word"}
-    data = ensure_kanji_data(chars, user, llm=llm)
+    data = ensure_kanji_data(chars, lang, user, llm=llm)
     lines = [f"{reading} — {gloss}"]
     for c in chars:
         d = data.get(c)
@@ -436,7 +436,8 @@ def combo_card(user: int, lang: str, lexeme_id: int,
     return {"ok": True}
 
 
-def refresh_story(char: str, user: int = 1, llm: Llm | None = None) -> dict:
+def refresh_story(char: str, lang: str, user: int = 1,
+                  llm: Llm | None = None) -> dict:
     """Rewrite a stale mnemonic using the CURRENT ratified names."""
     with session_scope() as s:
         k = s.execute(select(Kanji).where(Kanji.char == char)).scalars().first()
@@ -446,7 +447,7 @@ def refresh_story(char: str, user: int = 1, llm: Llm | None = None) -> dict:
     if legacy:
         # a legacy flat component list would rebuild the same everything-
         # at-once mnemonic — regenerate the breakdown wholesale instead
-        d = ensure_kanji_data([char], user, llm=llm).get(char)
+        d = ensure_kanji_data([char], lang, user, llm=llm).get(char)
         if d and d.get("story"):
             return {"ok": True, "story": d["story"]}
         return {"error": "story unavailable — try again"}
@@ -505,7 +506,7 @@ def set_component_name(s: OrmSession, component_id: int, name: str,
     return True
 
 
-def backfill_links(lang: str = "ja") -> int:
+def backfill_links(lang: str) -> int:
     """Every lexeme with kanji gets its LexemeKanji rows — repairs words
     created before a registration path existed (MWEs skipped it pre-v8).
     Returns how many lexemes were linked."""
@@ -523,7 +524,7 @@ def backfill_links(lang: str = "ja") -> int:
     return fixed
 
 
-def missing_breakdowns(lang: str = "ja") -> list[str]:
+def missing_breakdowns(lang: str) -> list[str]:
     """Kanji seen in the student's words but not yet decomposed, most-used
     first — the top-up queue for the scheduler and the backfill."""
     with session_scope() as s:
@@ -539,7 +540,7 @@ def missing_breakdowns(lang: str = "ja") -> list[str]:
     return todo
 
 
-def ensure_missing_kanji_data(limit: int = 24, lang: str = "ja",
+def ensure_missing_kanji_data(lang: str, limit: int = 24,
                               user: int = 1, llm: Llm | None = None) -> int:
     """Decompose up to `limit` not-yet-broken-down kanji from the student's
     words (batches of 12 per LLM call), budget-guarded. Called by the
@@ -551,12 +552,12 @@ def ensure_missing_kanji_data(limit: int = 24, lang: str = "ja",
         if spend.guard(0.01) != spend.ALLOWED:
             break
         batch = todo[i:i + 12]
-        got = ensure_kanji_data(batch, user, llm=llm)
+        got = ensure_kanji_data(batch, lang, user, llm=llm)
         done += sum(1 for c in batch if (got.get(c) or {}).get("components"))
     return done
 
 
-def wing(user: int = 1, lang: str = "ja") -> dict:
+def wing(lang: str, user: int = 1) -> dict:
     """The Atlas-style tables: kanji by status + the component roster."""
     from app.core import estimator
     from app.core.models import KnowledgeState

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select
 
@@ -31,7 +31,7 @@ WING_SET = [("weather", "⛅ today's 3 questions", "/games/weather"),
 
 
 @router.get("/daily-set", response_class=HTMLResponse)
-def page(request: Request, user: int = 1, lang: str = "ja"):
+def page(request: Request, user: int = 1, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
         prof = render.get_profile(s, user, lang)
         wing = prof is not None and prof.wing_stage == "wing"

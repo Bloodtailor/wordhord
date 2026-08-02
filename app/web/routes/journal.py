@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import threading
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
 from app.core.db import session_scope
 from app.core.models import JournalEntry, Memory
-from app.services import memories, providers
+from app.services import languages, memories, providers
 from app.web import render
 
 router = APIRouter()
@@ -24,7 +24,7 @@ def page(request: Request):
 
 
 @router.get("/api/journal/list")
-def list_entries(user: int = 1, lang: str = "ja"):
+def list_entries(user: int = 1, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
         rows = s.execute(select(JournalEntry).where(
             JournalEntry.user == user, JournalEntry.language == lang)
@@ -55,7 +55,7 @@ def list_entries(user: int = 1, lang: str = "ja"):
 @router.post("/api/journal/write")
 async def write(req: Request):
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     text = (b.get("text") or "").strip()
     private = bool(b.get("private"))
     if not text:

@@ -9,21 +9,19 @@ import json
 import re
 import threading
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
 from sqlalchemy import select
 
 from app.core.db import session_scope
-from app.core.models import ChatMessage, Language, User
+from app.core.models import ChatMessage
 from app.engine import prompts, twopass
-from app.services import memories, providers
+from app.services import languages, memories, providers
 from app.web import render
 
 router = APIRouter()
 
 JA_CHARS = re.compile(r"[぀-ヿ一-鿿]")   # ja chip filter (word extraction)
-NATIVE_NAMES = {"en": "English", "ja": "日本語", "de": "German", "es": "Spanish",
-                "ko": "Korean"}
 ALWAYS_OK_CHIPS = {"はい", "いいえ", "わかりません", "ときどき", "そうです",
                    "네", "아니요", "몰라요",
                    "ja", "nein", "sí", "no", "gracias", "danke"}
@@ -63,7 +61,7 @@ def _tl_words(text: str, lang: str) -> list[str]:
     return re.findall(r"[A-Za-zÀ-ÿ]+", text)
 
 
-def filter_chips(chips: list[dict], known: set[str], lang: str = "ja") -> list[dict]:
+def filter_chips(chips: list[dict], known: set[str], lang: str) -> list[dict]:
     """The Basics Chat hard rule: chips from known words only (has a fixture)."""
     known_lower = {k.lower() for k in known}
     out = []
@@ -95,19 +93,16 @@ def basics_page(request: Request):
 
 
 @router.get("/api/basics/stream")
-def stream(lang: str = "ja", user: int = 1):
+def stream(lang: str = Depends(render.lang_param), user: int = 1):
     def gen():
         with session_scope() as s:
             prof = render.get_profile(s, user, lang)
             stage = _stage(prof) if prof else 0
-            u = s.get(User, user)
-            native = u.native_language if u else "en"
-            settings = (s.get(Language, lang).settings or {})
             known = _known_set(s, user, lang)
             system = prompts.load(lang, "converse_basics",
-                                  TEACHER_NAME=settings.get("teacher_name", "先生"),
+                                  TEACHER_NAME=languages.teacher_name(s, lang),
                                   STAGE=stage,
-                                  NATIVE_NAME=NATIVE_NAMES.get(native, native),
+                                  NATIVE_NAME=languages.native_name(s, user),
                                   DOSSIER=memories.dossier(s, user, lang),
                                   KNOWN_WORDS="・".join(list(known)[:60]) or "（none yet）")
             history = s.execute(select(ChatMessage).where(
@@ -154,7 +149,7 @@ def stream(lang: str = "ja", user: int = 1):
 
 
 @router.post("/api/basics/annotate/{msg_id}")
-def annotate(msg_id: int, lang: str = "ja", user: int = 1):
+def annotate(msg_id: int, lang: str = Depends(render.lang_param), user: int = 1):
     try:
         result = twopass.annotate_teacher_turn(user, lang, msg_id)
     except Exception as e:
@@ -173,7 +168,7 @@ def annotate(msg_id: int, lang: str = "ja", user: int = 1):
 @router.post("/api/basics/send")
 async def send(req: Request):
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     text = (b.get("text") or "").strip()
     if not text:
         return {"error": "empty"}
@@ -215,8 +210,7 @@ async def explain(req: Request):
     b = await req.json()
     with session_scope() as s:
         msg = s.get(ChatMessage, b["msg_id"])
-        u = s.get(User, b.get("user", 1))
-        native = NATIVE_NAMES.get(u.native_language if u else "en", "English")
+        native = languages.native_name(s, b.get("user", 1))
         text = msg.text if msg else ""
     if not text:
         return {"explanation": ""}

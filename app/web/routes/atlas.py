@@ -4,14 +4,14 @@ Always viewable from day one (the motivation engine is never locked).
 from __future__ import annotations
 
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select
 
 from app.core import estimator, evidence
 from app.core.db import session_scope
 from app.core.models import Evidence, KnowledgeState, Lexeme, Sense
-from app.services import memories, spend
+from app.services import languages, memories, spend
 from app.web import render
 
 router = APIRouter()
@@ -45,7 +45,7 @@ def _deliberate_sets(s, user: int, lang: str) -> tuple[set, set, set]:
 
 
 @router.get("/api/atlas/words")
-def words(status: str = "", q: str = "", lang: str = "ja", user: int = 1,
+def words(status: str = "", q: str = "", lang: str = Depends(render.lang_param), user: int = 1,
           limit: int = 200):
     """status filters: the ladder statuses, plus the virtual "learn" view —
     words the learner deliberately claimed (queue / flashcard / Black Book),
@@ -135,7 +135,7 @@ async def demote(req: Request):
     """'You overestimate me' — one button, contrary evidence."""
     b = await req.json()
     with session_scope() as s:
-        evidence.post(s, user=b.get("user", 1), language=b.get("lang", "ja"),
+        evidence.post(s, user=b.get("user", 1), language=languages.req_lang(b),
                       item_type="lexeme", item_id=b["lexeme_id"],
                       channel="read_kanji_ctx", signal="demote",
                       activity="atlas")
@@ -143,7 +143,7 @@ async def demote(req: Request):
 
 
 @router.get("/api/atlas/truth")
-def truth(lang: str = "ja", user: int = 1):
+def truth(lang: str = Depends(render.lang_param), user: int = 1):
     """Calibration: per band, mean predicted P(known) vs observed positive
     rate over recent behavioral evidence. Shown even when unflattering."""
     with session_scope() as s:
@@ -206,7 +206,7 @@ def spend_tab():
 
 
 @router.get("/api/atlas/about")
-def about(lang: str = "ja", user: int = 1):
+def about(lang: str = Depends(render.lang_param), user: int = 1):
     """Both living documents: interests & facts, and the learning profile
     (the deep, living version of a level review). LLM-maintained every few
     chat turns, user-editable here."""
@@ -223,7 +223,7 @@ def about(lang: str = "ja", user: int = 1):
 async def save_about(req: Request):
     b = await req.json()
     with session_scope() as s:
-        memories.set_facts_text(s, b.get("user", 1), b.get("lang", "ja"),
+        memories.set_facts_text(s, b.get("user", 1), languages.req_lang(b),
                                 b.get("text", ""))
     return {"ok": True}
 
@@ -232,6 +232,6 @@ async def save_about(req: Request):
 async def save_profile(req: Request):
     b = await req.json()
     with session_scope() as s:
-        memories.set_profile_text(s, b.get("user", 1), b.get("lang", "ja"),
+        memories.set_profile_text(s, b.get("user", 1), languages.req_lang(b),
                                   b.get("text", ""))
     return {"ok": True}

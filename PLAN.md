@@ -145,7 +145,7 @@ never import each other (enforced). The distance to the vision is concentrated i
 
 ### Phase A — pay down the debt that blocks everything (Steps 1–3)
 
-- [ ] **Step 1 — Language honesty pass** *(size M)*
+- [x] **Step 1 — Language honesty pass** *(size M)* — done 2026-08-01, see Session log
   Kill every hardcoded `"ja"` language default; one canonical language-name helper.
   - Replace `lang: str = "ja"` query defaults with `lang: str = ""` resolved through
     `languages.active_language(s, user)`; replace `.get("lang", "ja")` likewise (a small
@@ -345,3 +345,48 @@ never import each other (enforced). The distance to the vision is concentrated i
 ## Session log
 
 *(append entries here: date · step · what shipped · surprises · guidance for the next session)*
+
+- **2026-08-01 · Step 1 · Language honesty pass — SHIPPED.**
+  **What shipped.** 47 route query defaults → `lang: str = Depends(render.lang_param)` (a new
+  FastAPI dependency in `render.py`); 71 POST-body reads → `languages.req_lang(b)`; services and
+  the engine take `lang` as a **required** argument (they must never guess) — `envelope.validate`
+  / `canonicalize` / `generate_validated`, both generators, `karaoke_audio`, `placement_items`,
+  `words.decorate_envelope`, `scheduler`, and all of `kanji_service`. `languages.py` gained
+  `resolve`, `req_lang`, `autonym`, `native_name`, `teacher_name`. The JS lost all 13 of its
+  `|| "ja"` fallbacks: `base.html` stamps `data-tl` on the root and `WS`/`chat.js`/`games.js`/
+  `ui.js` read it. New gate `test_hygiene.test_no_hardcoded_ja_language_defaults` over `app/` +
+  `tests/`, exempting only the registry.
+  **Three real bugs fell out, not just tidying.**
+  1. `main.py` called `scheduler.start_idle_loop()` bare, so the idle pre-generation loop fed
+     **Japanese forever** no matter which language was active. It now re-reads the active
+     language every pass.
+  2. Every page route that takes no `lang` (`/games`, `/daily-set`, `/dev`) and every API call
+     the JS makes without one (`/api/notifications`, and — verified in the browser —
+     `/api/cards/due`, `/api/chat/history`, `/api/atlas/truth`, `/api/reader/shelf`) returned
+     **Aaron's Japanese data while the app was set to Korean**. Proven fixed live: with `ko`
+     active, all of those return empty Korean-scoped results.
+  3. `chat.html` hardcoded `ジョージ先生`, so a Korean learner's teacher was named in Japanese.
+     Now `render.page()` supplies `teacher_name` from the language's own `Language` row.
+  **Two judgment calls the next session should know about.**
+  - The plan warned not to blind-merge the three `NATIVE_NAMES` dicts because `basics_chat` said
+    `ja: "日本語"` where `chat` said `"Japanese"`. Checked all four call sites: every one injects
+    into an **English** instruction prompt next to other English names (`generate_episode`,
+    `converse_basics`, translate, explain), and `drill_sets` already used `languages.name_en`
+    for the same variable. The autonym was drift, not intent — collapsed onto `name_en`.
+    `autonym()` exists for UI chrome (the language switcher).
+  - **A naming decision is waiting for Aaron.** Only `ja` has a `teacher_name` in its `Language`
+    row; ko/de/es have none and the code fell back to the Japanese honorific `先生`. I would not
+    invent teacher names for his other languages (that is a TOUR-style taste call), so the
+    fallback is now the neutral `"Teacher"`. Naming them is a one-line settings edit each.
+  **Verification.** Suite 99 green · pyflakes clean · `e2e_synthetic` 20/20 passed with live LLM
+  calls · browser play on a **copy** of the real DB (`data/compendium.db` → scratch, caps raised,
+  port 8791): Home/Chat/Flashcards/Atlas/Reader in ja including a real chat turn through the full
+  two-pass round trip, a reader chapter, a flashcard flip and a Word Services popover; then the
+  same rooms under an active **ko** profile (his real DB has one) with no explicit `lang`
+  anywhere. No console errors, no server errors.
+  **For the next session (Step 2).** `render.lang_param` is the pattern to copy for any new
+  route. Note `_ja_only()` in `kanji_genesis.py`, the `== "ja"` branches in `envelope.py` /
+  `localtok.py` / `scheduler.top_up` / `word_services.js`, and `basics_chat._tl_words` were left
+  alone **on purpose** — those are genuine ja logic and belong to Step 7's hook protocol, which
+  has its own grep gate. Step 1's gate targets *defaults* only, so it will not fight Step 7.
+  Step 2's `episode_job:{user}` key bug is still there, untouched, as planned.

@@ -12,12 +12,12 @@ def test_chips_known_words_only():
         {"text": "元気です", "stretch": False},              # known
         {"text": "図書館に いきます", "stretch": True},      # 図書館 unknown → drop
     ]
-    out = filter_chips(chips, known)
+    out = filter_chips(chips, known, "ja")
     texts = [c["text"] for c in out]
     assert "はい" in texts and "元気です" in texts
     assert all("冒険" not in t and "図書館" not in t for t in texts)
 
 
 def test_empty_known_set_keeps_universals():
-    out = filter_chips([{"text": "はい"}, {"text": "犬です"}], set())
+    out = filter_chips([{"text": "はい"}, {"text": "犬です"}], set(), "ja")
     assert [c["text"] for c in out] == ["はい"]

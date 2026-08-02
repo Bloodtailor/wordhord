@@ -6,14 +6,14 @@ import datetime as dt
 import json
 import shutil
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import select
 
 from app.core import config
 from app.core.db import session_scope
 from app.core.models import Language, Profile, User
-from app.services import spend
+from app.services import languages, spend
 from app.web import render
 
 router = APIRouter()
@@ -101,7 +101,7 @@ async def set_prefs(req: Request):
         merged.update(b)
         u.settings = merged
         if "furigana" in b:
-            prof = render.get_profile(s, u.id, b.get("language", "ja"))
+            prof = render.get_profile(s, u.id, b.get("language", ""))
             if prof:
                 prof.furigana_default_on = b["furigana"] != "never"
     return {"ok": True}
@@ -138,7 +138,7 @@ async def backup_now():
 
 
 @router.get("/api/settings/export")
-def export_json(user: int = 1, lang: str = "ja", download: int = 0):
+def export_json(user: int = 1, lang: str = Depends(render.lang_param), download: int = 0):
     """JSON export = the whole story (evidence + lexicon + state).
     Default response reports WHERE the file landed (pywebview has no
     download UI); ?download=1 streams the file itself."""
@@ -168,8 +168,13 @@ def export_json(user: int = 1, lang: str = "ja", download: int = 0):
 async def set_active_language(req: Request):
     b = await req.json()
     from app.services import languages as lang_svc
+    # switching TO an unnamed language is meaningless — it used to fall
+    # back to "ja", i.e. silently switch the learner to Japanese
+    pick = (b.get("language") or "").strip()
+    if pick not in lang_svc.LANGS:
+        return {"ok": False, "error": "unknown language"}
     with session_scope() as s:
-        lang_svc.set_active(s, b.get("user", 1), b.get("language", "ja"))
+        lang_svc.set_active(s, b.get("user", 1), pick)
     return {"ok": True}
 
 
@@ -179,7 +184,7 @@ async def restart(req: Request):
     learner data is exported to an archive file and removed — the next run
     truly starts from zero. 'Bring back' reimports the archive."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     await backup_now()
     from app.services import media, profile_archive
     with session_scope() as s:

@@ -43,7 +43,7 @@ def test_ensure_kanji_data_generates_once(wired):
         calls["n"] += 1
         return base(messages)
 
-    data = ks.ensure_kanji_data(["毎"], llm=counting)
+    data = ks.ensure_kanji_data(["毎"], "ja", llm=counting)
     k = data["毎"]
     assert k["kun"] == ["ごと"] and k["on"] == ["マイ"]
     assert k["meanings"] == ["every", "each"]
@@ -59,12 +59,12 @@ def test_ensure_kanji_data_generates_once(wired):
     assert card is not None and card.front == "毋"
     assert "unnamed" in card.back
     # complete data → the second ask never touches the LLM
-    ks.ensure_kanji_data(["毎"], llm=counting)
+    ks.ensure_kanji_data(["毎"], "ja", llm=counting)
     assert calls["n"] == 1
 
 
 def test_rename_flags_stories_and_updates_card(wired):
-    ks.ensure_kanji_data(["毎"], llm=_llm_for())
+    ks.ensure_kanji_data(["毎"], "ja", llm=_llm_for())
     comp = wired.execute(select(Component).where(
         Component.glyph == "毋")).scalars().first()
     assert ks.set_component_name(wired, comp.id, "the sealed jar")
@@ -116,7 +116,7 @@ def test_combo_card_lists_each_kanji(wired):
 
 
 def test_refresh_story_uses_new_names(wired):
-    ks.ensure_kanji_data(["毎"], llm=_llm_for())
+    ks.ensure_kanji_data(["毎"], "ja", llm=_llm_for())
     comp = wired.execute(select(Component).where(
         Component.glyph == "毋")).scalars().first()
     ks.set_component_name(wired, comp.id, "the sealed jar")
@@ -125,7 +125,7 @@ def test_refresh_story_uses_new_names(wired):
         assert "the sealed jar" in messages[0]["content"]   # names fed in
         return '{"story": "The sealed jar opens every morning."}'
 
-    res = ks.refresh_story("毎", llm=llm)
+    res = ks.refresh_story("毎", "ja", llm=llm)
     assert res["ok"]
     k = wired.execute(select(Kanji).where(Kanji.char == "毎")).scalars().first()
     assert k.story == "The sealed jar opens every morning."
@@ -141,16 +141,16 @@ def test_words_with_kanji_lists_hoard_words(wired):
     wired.add(LexemeKanji(lexeme=lx.id, char="毎", position=0))
     wired.add(LexemeKanji(lexeme=lx.id, char="日", position=1))
     wired.flush()
-    words = ks.words_with_kanji("毎")
+    words = ks.words_with_kanji("毎", "ja")
     assert [w["lemma"] for w in words] == ["毎日"]
     assert words[0]["reading"] == "まいにち"
     assert words[0]["gloss"] == "every day"
     assert words[0]["status"] == "unseen"
-    assert ks.words_with_kanji("水") == []
+    assert ks.words_with_kanji("水", "ja") == []
 
 
 def test_component_notes_generate_once_and_reach_the_wing(wired):
-    ks.ensure_kanji_data(["毎"], llm=_llm_for())
+    ks.ensure_kanji_data(["毎"], "ja", llm=_llm_for())
     calls = {"n": 0}
 
     def llm(messages):
@@ -170,13 +170,13 @@ def test_component_notes_generate_once_and_reach_the_wing(wired):
     # stored → the second ask never touches the LLM
     ks.ensure_component_notes(["毋"], llm=llm)
     assert calls["n"] == 1
-    comps = {c["glyph"]: c for c in ks.wing(1, "ja")["components"]}
+    comps = {c["glyph"]: c for c in ks.wing("ja", 1)["components"]}
     assert "sealed jar" in comps["毋"]["note"]
 
 
 def test_wing_counts_and_components(wired):
     ks.learn_kanji(1, "ja", "毎", llm=_llm_for())
-    w = ks.wing(1, "ja")
+    w = ks.wing("ja", 1)
     chars = {k["char"]: k for k in w["kanji"]}
     assert "毎" in chars and chars["毎"]["has_card"]
     comps = {c["glyph"]: c for c in w["components"]}

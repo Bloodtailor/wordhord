@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import threading
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from sqlalchemy import select
 
@@ -21,7 +21,7 @@ from app.core.db import get_state, session_scope, set_state
 from app.core.models import Content
 from app.engine import envelope as eng_envelope
 from app.engine import prompts
-from app.services import content_pool, karaoke_audio, providers
+from app.services import content_pool, karaoke_audio, languages, providers
 from app.web import render
 
 router = APIRouter()
@@ -78,7 +78,7 @@ async def canon_regenerate(req: Request):
     """Retry affordance for a failed first bootstrap — never fires when a
     real shelf already exists."""
     b = await req.json()
-    lang = b.get("lang", "ja")
+    lang = languages.req_lang(b)
     canon = _canon(lang)
     if canon.get("genres"):
         return {"ok": True, "genres": canon["genres"]}
@@ -93,7 +93,7 @@ async def canon_regenerate(req: Request):
 async def canon_more_works(req: Request):
     """LLM appends a few more works to one genre (dedupe by title/id)."""
     b = await req.json()
-    lang, genre_id = b.get("lang", "ja"), b.get("genre_id", "")
+    lang, genre_id = languages.req_lang(b), b.get("genre_id", "")
     canon = _canon(lang)
     genre = next((g for g in canon.get("genres", [])
                   if g.get("id") == genre_id), None)
@@ -141,7 +141,7 @@ async def canon_more_works(req: Request):
 async def canon_more_genre(req: Request):
     """LLM appends one genre not already on the shelf."""
     b = await req.json()
-    lang = b.get("lang", "ja")
+    lang = languages.req_lang(b)
     canon = _canon(lang)
     existing = "、".join(f"{g.get('name', '')} ({g.get('name_en', '')})"
                          for g in canon.get("genres", []))
@@ -180,7 +180,7 @@ def reader_page(request: Request):
 # -------------------------------------------------------------------- shelf
 
 @router.get("/api/reader/shelf")
-def shelf(lang: str = "ja", user: int = 1):
+def shelf(lang: str = Depends(render.lang_param), user: int = 1):
     canon = _canon(lang)
     with session_scope() as s:
         mine = s.execute(select(Content).where(
@@ -238,7 +238,7 @@ async def retell(req: Request):
     """Chapter 1 of a new story (retelling or original) — background job,
     client polls /api/reader/job."""
     b = await req.json()
-    lang, user = b.get("lang", "ja"), b.get("user", 1)
+    lang, user = languages.req_lang(b), b.get("user", 1)
     work_id, title = b.get("work_id", ""), b.get("title", "")
     original = bool(b.get("original"))
     topic = b.get("topic", "")
@@ -271,7 +271,7 @@ async def continue_story(req: Request):
     """The next chapter of an existing story: prior chapters feed the
     planning step so the model continues coherently."""
     b = await req.json()
-    lang, user = b.get("lang", "ja"), b.get("user", 1)
+    lang, user = languages.req_lang(b), b.get("user", 1)
     with session_scope() as s:
         prev = s.get(Content, b["content_id"])
         if prev is None or not prev.story_id:
@@ -321,7 +321,7 @@ def job(key: str):
 # ------------------------------------------------------------------ reading
 
 @router.get("/api/reader/read/{content_id}")
-def read(content_id: int, user: int = 1, lang: str = "ja"):
+def read(content_id: int, user: int = 1, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
         c = s.get(Content, content_id)
         if c is None:
@@ -349,7 +349,7 @@ def read(content_id: int, user: int = 1, lang: str = "ja"):
 async def page_turn(req: Request):
     """Page turn = exposure evidence for the page's content words."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     with session_scope() as s:
         set_state(s, f"reading_pos:{user}:{b['content_id']}",
                   {"page": b.get("page", 0)})
@@ -388,7 +388,7 @@ async def report(req: Request):
 # ------------------------------------------------------------------ karaoke
 
 @router.get("/api/reader/karaoke/prepare/{content_id}")
-def karaoke_prepare(content_id: int, lang: str = "ja", user: int = 1):
+def karaoke_prepare(content_id: int, lang: str = Depends(render.lang_param), user: int = 1):
     return karaoke_audio.prepare(content_id, lang, user)
 
 

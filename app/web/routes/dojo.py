@@ -7,7 +7,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 
-from fastapi import APIRouter, Request, UploadFile, File, Form
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
@@ -40,7 +40,7 @@ def page(request: Request):
 
 
 @router.get("/api/dojo/state")
-def state(user: int = 1, lang: str = "ja"):
+def state(user: int = 1, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
         wiz = get_state(s, _wizard_key(user, lang)) or {}
         voice_id = get_state(s, _voice_key(user)) or ""
@@ -117,7 +117,7 @@ SET_SIZE = 10
 
 
 @router.get("/api/dojo/set")
-def practice_set(user: int = 1, lang: str = "ja"):
+def practice_set(user: int = 1, lang: str = Depends(render.lang_param)):
     """A fresh set of SET_SIZE sentences: pool sentences containing
     due/queue words, freshest sentence-mining deliveries first. Worked
     through one at a time, in order, at the student's own pace."""

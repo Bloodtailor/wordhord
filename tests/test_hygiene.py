@@ -5,6 +5,10 @@
    undefined, so this throws mid-render and silently kills everything after
    it — it broke NINE rooms at once (placement choices, kanji study, drills…)
    before the room-by-room sweep found it.
+3. Hardcoded `"ja"` language defaults: 138 of them meant "Japanese unless
+   the client happens to say otherwise", which is only true because the
+   client always did. Pages that send no `lang` (/games, /daily-set, /dev)
+   and the idle scheduler were serving Japanese to every learner.
 """
 from __future__ import annotations
 
@@ -39,3 +43,40 @@ def test_no_append_chain_in_frontend():
     assert not offenders, \
         "append() returns undefined — create the element, style it, THEN " \
         "append:\n" + "\n".join(offenders)
+
+
+# A language default is a lie: it says "Japanese" while meaning "whatever
+# the caller forgot to tell me". The honest forms are a required argument,
+# `Depends(render.lang_param)` on a route, `languages.req_lang(body)` on a
+# POST, or `languages.resolve(...)`. `services/languages.py` is exempt —
+# the registry is the one place allowed to name a final fallback.
+JA_DEFAULT = re.compile(
+    r"""(?x)
+    (?:lang|language)\s*:\s*str\s*=\s*["']ja["']      # def f(lang: str = "ja")
+    | \.get\(\s*["'](?:lang|language|target)["']\s*,\s*["']ja["']\s*\)
+    | (?:lang|language)\s*=\s*["']ja["']\s*$          # lang = "ja"
+    | \|\|\s*["']ja["']                               # JS: opts.lang || "ja"
+    """)
+
+JA_DEFAULT_EXEMPT = {"app/services/languages.py",   # the registry
+                     "tests/test_hygiene.py"}       # holds the patterns
+
+
+def test_no_hardcoded_ja_language_defaults():
+    offenders = []
+    for folder in ("app", "tests"):
+        for p in (REPO / folder).rglob("*"):
+            if p.suffix not in (".py", ".js", ".html"):
+                continue
+            rel = p.relative_to(REPO).as_posix()
+            if rel in JA_DEFAULT_EXEMPT or "__pycache__" in rel:
+                continue
+            for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+                if line.lstrip().startswith(("#", "*", "//")):
+                    continue                      # prose about the rule
+                if JA_DEFAULT.search(line):
+                    offenders.append(f"{rel}:{i}: {line.strip()}")
+    assert not offenders, (
+        "hardcoded Japanese language defaults — resolve the active language "
+        "instead (render.lang_param / languages.req_lang / a required arg):\n"
+        + "\n".join(offenders))

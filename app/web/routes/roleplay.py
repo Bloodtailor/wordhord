@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse
 
 from app.core.db import session_scope
 from app.core.models import SceneRecord
-from app.services import providers
+from app.services import languages, providers
 from app.web import render
 
 router = APIRouter()
@@ -65,7 +65,7 @@ async def turn(req: Request):
 async def finish(req: Request):
     """Stars inform, never lock: 1–3 from goal completion + flow."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     history = b.get("history", [])
     student_turns = [m for m in history if m.get("role") == "student"]
     stars = 1 + (1 if b.get("goal_done") else 0) + \

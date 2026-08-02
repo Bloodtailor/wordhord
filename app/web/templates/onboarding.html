@@ -85,7 +85,7 @@
       document.getElementById(x).hidden = x !== id);
     window.scrollTo(0,0);
   };
-  let native = 'en', target = 'ja';
+  let native = 'en', target = '';   // no pre-pick: screen 4 is the question
   const tested = {deepseek: {{ 'true' if have_keys.deepseek else 'false' }},
                   elevenlabs: {{ 'true' if have_keys.elevenlabs else 'false' }},
                   gemini: {{ 'true' if have_keys.gemini else 'false' }}};
@@ -127,6 +127,7 @@
     target = t.dataset.target; show('s5');
   });
   document.getElementById('start-placement').onclick = async () => {
+    if (!target) { show('s4'); return; }
     await fetch('/api/onboarding/complete', {method:'POST',
       headers:{'Content-Type':'application/json'},
       body: JSON.stringify({native, target,

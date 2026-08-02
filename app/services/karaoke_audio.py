@@ -25,7 +25,7 @@ from app.services import providers, tts_cache
 AUDIO_URL = "/api/reader/karaoke/audio/{content_id}"
 
 
-def prepare(content_id: int, lang: str = "ja", user: int = 1) -> dict:
+def prepare(content_id: int, lang: str, user: int = 1) -> dict:
     """Audio + timing map for one piece. Cached; measures word-sync fitness.
     Returns {content_id, audio, spans, mode, fitness, duration, envelope}
     or {"error": ...}."""

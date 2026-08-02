@@ -53,7 +53,7 @@ def _repair_joiners(text: str, tokens: list[dict]) -> None:
         t["joiner"] = text[end:nxt]
 
 
-def validate(env: dict, language: str = "ja") -> list[str]:
+def validate(env: dict, language: str) -> list[str]:
     """Returns a list of problems; empty list = valid."""
     problems: list[str] = []
     if not isinstance(env, dict):
@@ -98,7 +98,7 @@ def validate(env: dict, language: str = "ja") -> list[str]:
     return problems
 
 
-def canonicalize(env: dict, language: str = "ja") -> dict:
+def canonicalize(env: dict, language: str) -> dict:
     """Apply the language rulebook to every token; tag the envelope."""
     if language == "ja":
         for tok in env.get("tokens", []):
@@ -150,7 +150,7 @@ def parse_llm_json(raw: str) -> dict:
         return json.loads(raw + "".join(reversed(stack)))
 
 
-def generate_validated(call: Callable[[str | None], str], *, language: str = "ja",
+def generate_validated(call: Callable[[str | None], str], *, language: str,
                        max_retries: int = 2) -> tuple[dict, int]:
     """Bounded-retry loop: call(feedback) -> raw JSON; validate; retry with
     named offenders; raise EnvelopeError after max_retries. Returns

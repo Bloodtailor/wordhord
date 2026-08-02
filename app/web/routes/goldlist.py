@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import datetime as dt
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
 from app.core import evidence
 from app.core.db import session_scope
 from app.core.models import GoldList, GoldListEntry
-from app.services import frontier
+from app.services import frontier, languages
 from app.web import render
 
 router = APIRouter()
@@ -26,7 +26,7 @@ def page(request: Request):
 
 
 @router.get("/api/goldlist/lists")
-def lists(user: int = 1, lang: str = "ja"):
+def lists(user: int = 1, lang: str = Depends(render.lang_param)):
     now = dt.datetime.now(dt.timezone.utc)
     with session_scope() as s:
         rows = s.execute(select(GoldList).where(
@@ -57,7 +57,7 @@ def lists(user: int = 1, lang: str = "ja"):
 @router.post("/api/goldlist/create")
 async def create(req: Request):
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     items = b.get("items", [])[:10]
     if not items:
         return {"error": "empty"}
@@ -77,7 +77,7 @@ async def create(req: Request):
 async def distill(req: Request):
     """Keep what stuck (~70% rule is the method's magic; we don't enforce)."""
     b = await req.json()
-    user, lang = b.get("user", 1), b.get("lang", "ja")
+    user, lang = b.get("user", 1), languages.req_lang(b)
     keep_ids = set(b.get("keep", []))
     with session_scope() as s:
         entries = s.execute(select(GoldListEntry).where(

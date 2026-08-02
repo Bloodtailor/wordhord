@@ -5,19 +5,20 @@ degraded, provider down); every consumer keeps an emoji/silent fallback.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse, Response
 from sqlalchemy import select
 
 from app.core.db import get_state, session_scope
 from app.core.models import Lexeme, Sense
 from app.services import media
+from app.web import render
 
 router = APIRouter(prefix="/api/media")
 
 
 @router.get("/word/{lexeme_id}")
-def word_image(lexeme_id: int, lang: str = "ja"):
+def word_image(lexeme_id: int, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
         lx = s.get(Lexeme, lexeme_id)
         if lx is None:

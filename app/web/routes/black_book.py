@@ -5,14 +5,14 @@ from __future__ import annotations
 
 import datetime as dt
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import distinct, func, select
 
 from app.core import config
 from app.core.db import session_scope
 from app.core.models import BlackBook, Evidence, Lexeme
-from app.services import words as words_svc
+from app.services import languages, words as words_svc
 from app.web import render
 
 router = APIRouter()
@@ -28,7 +28,7 @@ def page(request: Request):
 
 
 @router.get("/api/blackbook/list")
-def list_book(user: int = 1, lang: str = "ja"):
+def list_book(user: int = 1, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
         return {"entries": words_svc.black_book_entries(s, user, lang),
                 "suggestions": _suggestions(s, user, lang)}
@@ -63,7 +63,7 @@ def _suggestions(s, user: int, lang: str) -> list[dict]:
 async def add(req: Request):
     b = await req.json()
     with session_scope() as s:
-        added = words_svc.add_black_book(s, b.get("user", 1), b.get("lang", "ja"),
+        added = words_svc.add_black_book(s, b.get("user", 1), languages.req_lang(b),
                                          b["lexeme_id"], note=b.get("note", ""))
     return {"ok": True, "added": added}
 

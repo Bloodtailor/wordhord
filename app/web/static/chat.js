@@ -6,7 +6,7 @@
   const col = document.querySelector(".chat-col");
   const CHAT = col.dataset.chat || "main";
   const BASICS = CHAT === "basics";
-  const LANG = col.dataset.lang || "ja";
+  const LANG = col.dataset.lang || document.documentElement.dataset.tl || "";
   const EP = BASICS
     ? {send: "/api/basics/send", stream: `/api/basics/stream?lang=${LANG}`,
        annotate: (id) => `/api/basics/annotate/${id}?lang=${LANG}`}

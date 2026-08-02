@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session as OrmSession
 
 from app.core.db import session_scope
 from app.core.models import (BlackBook, Card, Evidence, KnowledgeState,
-                             Lexeme, Profile, Queue, Sense, User)
+                             Lexeme, Profile, Queue, Sense)
 from app.core import estimator, evidence
 from app.engine import rulebook
 
@@ -44,7 +44,7 @@ def _kanji_known(s: OrmSession, user: int, language: str, chars: set[str]) -> di
 
 
 def decorate_envelope(s: OrmSession, user: int, env: dict,
-                      language: str = "ja") -> dict:
+                      language: str) -> dict:
     """Add render policy to each token: furigana_show, status, function_word."""
     prof = s.execute(select(Profile).where(
         Profile.user == user, Profile.language == language,
@@ -207,12 +207,6 @@ def _default_llm(messages: list[dict]) -> str:
                                    max_tokens=500)["text"]
 
 
-def _native_name(s: OrmSession, user: int) -> str:
-    from app.services import languages
-    u = s.get(User, user)
-    return languages.name_en(u.native_language if u else "en")
-
-
 def _card_exists(s: OrmSession, user: int, card_type: str, front: str) -> bool:
     return s.execute(select(Card.id).where(
         Card.user == user, Card.card_type == card_type,
@@ -227,9 +221,9 @@ def mine_card(user: int, language: str, text: str, word: str,
     and enriches the back: word gloss + reading, sentence translation,
     usage note. Fallback = mechanical sentence split, plain back."""
     from app.engine import envelope as eng_envelope
-    from app.services import fsrs_adapter
+    from app.services import fsrs_adapter, languages
     with session_scope() as s:
-        native = _native_name(s, user)
+        native = languages.native_name(s, user)
     sentence = _containing_sentence(text, word)
     back_extra = ""
     try:
@@ -295,7 +289,7 @@ def revise_card(user: int, language: str, card_id: int, request: str,
         if c is None or c.user != user:
             return {"error": "no card"}
         front, back, ctype = c.front, c.back, c.card_type
-        native = _native_name(s, user)
+        native = languages.native_name(s, user)
     lang_name = languages.name_en(language)
     cloze_note = ""
     if ctype == "cloze":
@@ -388,7 +382,7 @@ def custom_card(user: int, language: str, fragment: str, request: str,
     if not fragment and not request:
         return {"error": "empty"}
     with session_scope() as s:
-        native = _native_name(s, user)
+        native = languages.native_name(s, user)
     lang_name = languages.name_en(language)
     front = fragment or request
     back = teacher_note or request
@@ -450,7 +444,7 @@ def phrase_card(user: int, language: str, phrase: str, context_text: str = "",
     with session_scope() as s:
         if _card_exists(s, user, "phrase", phrase):
             return False
-        native = _native_name(s, user)
+        native = languages.native_name(s, user)
     reading_help = languages.features(language).get("reading_help", "")
     back = _containing_sentence(context_text, phrase) if context_text else ""
     try:

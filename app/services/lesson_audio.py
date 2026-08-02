@@ -31,7 +31,7 @@ def build(content_id: int) -> str | None:
             return None
         meta = c.envelope.get("meta") or {}
         segments = meta.get("segments", [])
-        lang = meta.get("language", "ja")
+        lang = meta.get("language") or c.language
         narrator_lang = meta.get("narrator_lang", "en")
 
     if not segments:
