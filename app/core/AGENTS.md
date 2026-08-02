@@ -88,12 +88,19 @@ required by invariant 3.
 ## Work Guidance
 
 Schema change procedure: bump `config.SCHEMA_VERSION`, add `_migrate_vN`, run it against a **copy**
-of the real database first. Current version is **8** (v4 put `language` in the `knowledge_state`
+of the real database first. Current version is **9** (v4 put `language` in the `knowledge_state`
 key; v5 added the kanji reading/story columns; v6 added `content.story_id` for reader chapter
 chaining; v7 added `component.parts` and `kanji.split_version` for hierarchical kanji components,
 where `split_version = 0` means legacy-flat and forces one regeneration on next touch; v8 dropped
 the `session` and `interest` tables, which nothing ever wrote, and rebuilt `memory` and `evidence`
-without their foreign keys into `session`).
+without their foreign keys into `session`; **v9 is a data repair, not a schema change** — it heals
+cards saved with a NULL `due`, which every due query silently skipped, so the card was kept and
+could never come up).
+
+**A migration may repair data, not just shape.** v9 is the precedent: the defect was in code that
+has since been fixed, but the rows it wrote are still wrong, and a one-off script the sponsor has
+to remember to run is not a fix. The chain already auto-backs up and runs exactly once, so it is
+the right place — provided the repair is idempotent and stated in one sentence in its docstring.
 
 **`memory` is legacy and read-only.** It holds real learner history (facts, interests, jokes,
 summaries), seeds the student-facts document, and stays editable in the Atlas — but nothing writes

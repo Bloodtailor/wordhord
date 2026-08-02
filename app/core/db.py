@@ -118,6 +118,7 @@ def init_db():
         _migrate_v6()
         _migrate_v7()
         _migrate_v8()
+        _migrate_v9()
     with engine.connect() as conn:
         conn.execute(text(f"PRAGMA user_version={config.SCHEMA_VERSION}"))
         conn.commit()
@@ -268,6 +269,26 @@ def _migrate_v8():
                     f"({before} -> {after}); the original is untouched and a "
                     f"backup is in {config.BACKUP_DIR}")
             conn.execute(text(f"DROP TABLE {t}_v7"))
+        conn.commit()
+
+
+def _migrate_v9():
+    """v8→v9: heal cards that were created without a due date.
+
+    Not a schema change — a data repair. `Card.due` is nullable, and Chat's
+    ✎ "keep this pattern" used to build its row by hand instead of going
+    through `services/cards.create`, so it set neither the FSRS state nor a
+    due date. Every due query is `due <= now`, which NULL never satisfies:
+    the card was saved, the learner was told "kept ✓", and it could never
+    once come up for review.
+
+    The empty `fsrs_state` is harmless — `fsrs_adapter.review` treats it as
+    a fresh card — so only the missing date needs fixing. `created` is the
+    honest value: the card has been due since the moment it was made, and
+    dating it now would pretend otherwise.
+    """
+    with engine.connect() as conn:
+        conn.execute(text("UPDATE card SET due = created WHERE due IS NULL"))
         conn.commit()
 
 
