@@ -37,16 +37,22 @@ app/main.py         FastAPI app factory + pywebview window; the composition
                     and hands their unlock rules down to services/
 app/audits.py       the V-* capability audits (V-4 gates the pitch room)
 app/core/           the spine   — imports nothing from services/ or web/
-app/engine/         content     — imports core only
+app/engine/         content     — core, plus services/ at 20 call sites
+                                  (aspiration is core-only; see its rail)
 app/services/       capabilities— imports core + engine, never web
-app/web/            delivery    — imports services/engine/core; rooms never import rooms
+app/web/            delivery    — imports services/engine/core; rooms never
+                                  import rooms, and never the spine's tables
 prompts/            versioned prompt artifacts, {lang}/ over shared/
 content/{lang}/     seed content (only `content/ja/canon.json` is curated)
 data/               ALL runtime state, gitignored, portable
 ```
 
-`tests/test_architecture_law.py` enforces the rooms-never-import-rooms law over `app/web/routes/`.
-(A vestigial empty activities package was deleted in the v8 bloat pass.)
+`tests/test_architecture_law.py` enforces both laws over `app/web/routes/`: rooms never import
+rooms, and rooms never name a spine table. A room may name its **own** activity table (the complete
+allowlist is `OWN_TABLES`); everything else — lexicon, evidence, knowledge, content, cards, queues,
+chat, profiles — is reached through `app/services/` (or `core/estimator.py` and `core/evidence.py`, where
+the writes already live). That is what lets a room be lifted into its own module folder without dragging
+the schema with it.
 
 ## Local Contracts
 

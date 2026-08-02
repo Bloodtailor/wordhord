@@ -29,15 +29,36 @@ rooms need the same behavior it lands here; when they need the same *constant*, 
   active flashcard 2 > unconsumed queue 1) ahead of words merely encountered; every generating mode
   leads with it.
 - `words.py` — the Word Services back end: `popover`, `reveal`, `learn_this`, `mine_card`,
-  `phrase_card`, `custom_card`, `revise_card`, `tl_definition`, `black_book_entries`.
-- `fsrs_adapter.py` · `content_pool.py` · `celebrations.py` (one queue — rooms enqueue, Home
-  fires).
-- `cards.py` — **the deck.** `due_count` / `due` / `component_due_count` / `get` /
-  `carded_item_ids` / `exists` / `create` / `all_for` / `make_all_due`. Seven rooms hand-wrote
-  these queries; Home and the Daily Set had byte-identical due counts that had drifted from what
-  Flashcards actually serves. `due_count` counts exactly what `due()` will hand over — the
-  component deck is the Kanji wing's, counted by `component_due_count` and served by
-  `/api/kanji/component_cards`.
+  `phrase_card`, `custom_card`, `revise_card`, `tl_definition`, and the Black Book —
+  `black_book_entries` / `black_book_ids` / `black_book_count` / `black_book_entry` /
+  `add_black_book`. The Atlas wants the *unstruck* ids (those words are capped at familiar); the
+  leech query wants every word ever entered, so a conquest is never re-suggested.
+- `content_pool.py` — **all generated content.** `store` / `get` / `text_of` / `flag` / `query` /
+  `all_of_kind` (the Reader's whole shelf, which is grouped into stories and so cannot be
+  truncated) / `recent` / `by_text` (the `ui_text` annotation cache) / `chapters_for_story` /
+  `consume` / `buffer_count`.
+- `fsrs_adapter.py` · `celebrations.py` (one queue — rooms enqueue, Home fires, `/dev` clears).
+- `cards.py` — **the deck, and the queue of intents that feeds it.** `due_count` / `due` /
+  `component_due_count` / `component_due` / `get` / `carded_item_ids` / `exists` / `create` /
+  `delete` / `all_for` / `make_all_due`, plus `pending` / `queued_item_ids` / `all_queued` over
+  `Queue`. Seven rooms hand-wrote these queries; Home and the Daily Set had byte-identical due
+  counts that had drifted from what Flashcards actually serves. `due_count` counts exactly what
+  `due()` will hand over, and `component_due_count` exactly what `component_due` serves — the
+  component deck is the Kanji wing's, served by `/api/kanji/component_cards`. **`create` is the
+  only way to make a card**, because it is the one place a fresh FSRS state and a first due date
+  are decided: Chat's ✎ pattern card was built by hand without them and could never come up for
+  review.
+- `lexicon.py` — **the words.** `get` / `by_ids` / `all_for` / `senses` / `primary_sense` /
+  `commonest_sense` / `gloss`. Two orderings had grown up under one name: `primary_sense` is the
+  earliest recorded meaning (what a gloss surface shows — it does not move under the learner) and
+  `commonest_sense` is the most attested (what a definition should describe).
+- `transcript.py` — **the conversations.** `recent` / `around` / `last_teacher` /
+  `student_turns` / `get` / `add` / `clear`. **Reads come back oldest-first**; the query has to run
+  newest-first to take the last N, and five rooms each reversed it by hand.
+- `profiles.py` — **who the learner is.** `active` / `started` / `all_runs` / `by_id` / `create` /
+  `user` / `native_language`, plus the `Language` settings rows. `active` filters
+  `archived == False` and that is the whole point — an archived run's rows stay in the database
+  forever so a restore can be lossless.
 - `unlocks.py` — evaluates each room's own precondition. It does **not** own the thresholds and
   must not import the web layer to find them: `main.py` calls `set_rules_provider(...)` with the
   registry's collector. `dev_unlock_all()` is the testing bypass (env default,
@@ -83,6 +104,14 @@ rooms need the same behavior it lands here; when they need the same *constant*, 
 
 ## Local Contracts
 
+- **A service is the only way a room reaches the spine.** `cards`, `content_pool`, `lexicon`,
+  `transcript`, `profiles` (and `estimator`/`evidence` in core) hold every query the rooms used to
+  write by hand — 61 room→table pairs across 22 rooms, cleared in Step 5b of the module plan.
+  `tests/test_architecture_law.py` fails on any room that names a spine table again, and it reads
+  attribute access (`models.Lexeme`) as well as imports. **Name the operation the room performs,
+  not the table** — `pending`, `last_teacher`, `all_of_kind`, `black_book_ids`. Every drift bug
+  found during that migration was two rooms sharing a query name that had come to mean two
+  different things, and a named operation is what makes that visible.
 - **No hardcoded language defaults.** A `lang: str = "ja"` signature or a `.get("lang", "ja")`
   body read says "Japanese" while meaning "whatever the caller forgot to tell me" — and it was
   true 138 times, only because the JS always sends `lang`. The pages that don't (`/games`,
@@ -132,6 +161,11 @@ components), `breakdown`, `learn_kanji`, `combo_card`, `refresh_story`, `set_com
 (ratify → dependent stories go stale), `ensure_component_card`,
 `missing_breakdowns` / `ensure_missing_kanji_data` (spend-guarded batches the scheduler calls).
 
+It also answers the kanji questions core rooms have — `lexeme_ids_with` (the Atlas's kanji search
+over `lexeme_kanji`) and `kanji_gloss_line` (the back of a kanji-intent flashcard). They live here,
+not in a core service, because they travel to the ja module in Step 8: without that module a
+kanji card back simply has no kanji line and searching by kanji is not a thing the language does.
+
 Splits are LLM judgment; the *mechanism* is what's guaranteed. `kanji.split_version = 0` marks
 legacy flat rows, which regenerate once on next touch. **Kanji statuses track kanji-level study
 only** — meeting a word does not mark its kanji encountered. Changing that is an evidence-model
@@ -154,4 +188,4 @@ spend and cannot reproduce cap degradation.
 
 ## Child DOX Index
 
-No children. `app/services/` is flat and owns all 24 modules directly.
+No children. `app/services/` is flat and owns all 27 modules directly.

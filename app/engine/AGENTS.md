@@ -6,7 +6,15 @@ Generate, self-annotate, verify, and identify all study material. This is what m
 reveal, adaptive furigana, and evidence posting work everywhere for free: every word on screen
 already knows what it is.
 
-Imports `app/core/` only. Never `app/services/` or `app/web/`.
+Imports `app/core/`, and — **in 9 of its files, 20 call sites** — `app/services/` for providers,
+prompt language data, the content pool, the frontier and the living documents. The intended layering
+is core-only, and the project rail states it as the law; that is aspiration, not fact, and it has
+been untrue for a long time. Written down here so the next session does not discover it by surprise
+and does not deepen it casually. **Never `app/web/`** — that one is real.
+
+The engine keeps its own `ChatMessage` queries in `twopass.py` rather than going through
+`services/transcript.py`: moving the two-pass chat machinery deserves a commit where the e2e run is
+the point of the change.
 
 ## Ownership
 
@@ -15,7 +23,7 @@ Imports `app/core/` only. Never `app/services/` or `app/web/`.
 | `prompts.py` | `load(task, lang)` — reads `prompts/{lang}/{task}.md`, **falls back to `prompts/shared/`**, auto-fills `LANGUAGE_NAME` / `READING_HELP`. |
 | `envelope.py` | The envelope contract: `validate`, `canonicalize`, `known_rate`, `parse_llm_json`, `generate_validated`. Each takes `language` as a **required** argument — the engine is below the language layer and must never guess. |
 | `rulebook.py` | Japanese conventions enforced in code (`RULEBOOK_VERSION = "ja-0.1"`). Mirrors `prompts/ja/_rulebook.md`. |
-| `identity.py` | Token → lexeme resolution, steps 0–3, near-miss arbitration, MWE and kanji-link registration. |
+| `identity.py` | Token → lexeme resolution, steps 0–3, near-miss arbitration, MWE and kanji-link registration. `ensure_grammar(s, language, canonical_id, …)` is the one place grammar-point identity is decided — the Eavesdropper's decoder used to mint its own rows beside it. |
 | `localtok.py` | Offline tokenization. |
 | `annotate.py` | Local-first annotation: local tokens matched read-only against the database, one small LLM call for the rest. |
 | `twopass.py` | Chat: `converse_stream` (pass 1) and `annotate_teacher_turn` / `annotate_student_reply` / `annotate_batch` (pass 2), plus `update_register` and `close_session`. |

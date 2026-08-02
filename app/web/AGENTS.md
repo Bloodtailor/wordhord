@@ -7,7 +7,8 @@ bundler. Imports `app/services/`, `app/engine/`, `app/core/`.
 
 ## Ownership
 
-- `render.py` — the Jinja environment, `build_nav`, `get_profile`, and `page()`, which **resolves
+- `render.py` — the Jinja environment, `build_nav`, `get_profile` (language resolution plus
+  `services.profiles.active` — the query itself lives there), and `page()`, which **resolves
   the active language for every page** (and hands templates `lang`, `lang_features`,
   `teacher_name`). Also `lang_param`, the FastAPI dependency every route uses for its `lang`
   query parameter, and `STATIC_VERSION`, computed at import from the newest mtime in `static/`.

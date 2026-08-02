@@ -19,7 +19,7 @@ exactly this reason.
 | Room | What it is | Notes that bite |
 |---|---|---|
 | `onboarding.py` | native language → why a key → keys → target language → placement. No demo mode; DeepSeek is the one hard requirement. | Languages without a prompt pack are locked out here. |
-| `placement.py` | Routing only, one probe at a time. P1 script, P2–P5 generated. | **Writes routing verdicts, never word-level evidence.** The payload must carry the answer, and generated emoji fields can arrive as arrays — `_flat_emoji` normalizes. Seeds `cefr_seed` (marked calibrating) and the furigana cold-start. |
+| `placement.py` | Routing only, one probe at a time. P1 script, P2–P5 generated. Owns `/results`, the verdict screen (it lived in `home.py`, which is the only reason Home ever read `placement_record`). | **Writes routing verdicts, never word-level evidence.** The payload must carry the answer, and generated emoji fields can arrive as arrays — `_flat_emoji` normalizes. Seeds `cefr_seed` (marked calibrating) and the furigana cold-start. |
 | `home.py` | The dashboard and the only door to every activity. Basics/Hoard toggle, heat map, hoard portrait, Black Book inline, unlock tree. | Reads everything, writes only `celebration.shown_ts`. Prefers *placed* profiles — an active-but-unplaced profile once bounced Home to onboarding forever. |
 | `settings.py` | Keys, caps, voices, mic, prefs, backups, restart/restore, export. | Cap edits persist to `.env`; **the app must restart to pick them up.** Voices load async (`/api/settings/voices`, cached) — an inline call froze the page. |
 | `word_services.py` | Not a room, a verb: popover, reveal, furigana peek, learn intents, **mine**, learn-phrase, define, custom card, annotate, audio. | Every target-language surface in the app funnels here. **Sentence mining is core** — any sentence in any room becomes a flashcard on the learn list; it is never gated and never room-specific. Popover 🔊 must speak the *reading*, never bare kanji. |
@@ -76,12 +76,17 @@ exactly this reason.
   threshold is what the activity needs to work, not a reward, so it belongs to the room. A data
   gate that isn't a word count is declared too (`"gate": "audit_v4"`), never as an `if feature ==`
   somewhere else.
-- **Rooms reach the spine through services, never through the ORM.** A room may import its OWN
+- **Rooms reach the spine through services, never through the ORM.** A room may name its OWN
   activity table (journal → `JournalEntry`); the shared spine — lexicon, evidence, knowledge,
-  content, cards, queues, chat, profiles — goes through `app/services/`. A room that queries spine
-  tables by hand cannot be lifted into its own module folder without dragging the schema with it.
-  `tests/test_architecture_law.py` holds a **ratchet**: `SPINE_DEBT` lists the rooms still doing
-  it, a new offender fails immediately, and a migrated room must be struck from the list.
+  content, cards, queues, chat, profiles — goes through `app/services/` (or `core/estimator.py` and
+  `core/evidence.py`, where the writes already live). A room that queries spine tables by hand cannot
+  be lifted into its own module folder without dragging the schema with it.
+  `tests/test_architecture_law.py` enforces this outright: `OWN_TABLES` is the complete list of
+  tables any room may name, anything else fails, and the check reads attribute access
+  (`models.Lexeme`) as well as imports. A companion test fails if an allowlisted table stops being
+  used, so the allowlist cannot rot either. `cards.py` / `content_pool.py` / `lexicon.py` /
+  `transcript.py` / `profiles.py` are the shape to copy: **name the operation the room performs,
+  not the table.**
 - **Suggestions are never gates.** The manifest decides what is *suggested*; navigation stays
   free. `/dev`'s "open every room" bypasses every threshold — that switch exists so the real
   numbers never get edited down for testing again.

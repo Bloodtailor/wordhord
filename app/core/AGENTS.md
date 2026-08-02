@@ -12,8 +12,8 @@ Everything else in the app is a view over what lives here.
 | `config.py` | **Every** tunable: paths, provider models, price table, spend caps, `SIGNAL_WEIGHTS`, mastery gates, register knobs, `WING_GAMES`, `GRADUATION`, symbol id bases, `DEV_UNLOCK_ALL`. Also `write_env_key`. Unlock thresholds are **not** here — each room states its own in its `MANIFEST`. |
 | `models.py` | The SQLAlchemy schema — 31 tables, one portable `data/compendium.db`. |
 | `db.py` | Engine, `session_scope`, `init_db`, the `_migrate_vN` chain, staged backup restore, and `get_state`/`set_state` over the `app_state` KV table. |
-| `estimator.py` | Beta-belief knowledge model: `p_known`, `apply_signal`, `derive_item_status`, `familiar_plus_count`, `mastered_count`. (CEFR is graded by the LLM into the learning profile — the old counting estimate went in v8.) |
-| `evidence.py` | The evidence bus: `post`, `refresh_item_status`, `recompute`, `explain`. |
+| `estimator.py` | Beta-belief knowledge model: `p_known`, `apply_signal`, `derive_item_status`, `familiar_plus_count`, `mastered_count`. Plus the knowledge **reads** the rooms use — `item_ids_with_status`, `seen_item_ids`, `status_counts`, `states`, `browse` — so no room selects from `knowledge_state` itself. (CEFR is graded by the LLM into the learning profile — the old counting estimate went in v8.) |
+| `evidence.py` | The evidence bus: `post`, `refresh_item_status`, `recompute`, `explain`. Also the **reads**, because the log is the truth and the rooms have real questions for it: `total_count`, `for_item_type`, `all_for`, `daily_counts` (Home's heat map), `distinct_items_since`, `last_ts` (the welcome-back line), `fail_tallies` (the Black Book's leech query — failures across distinct *days*, so one bad evening is not a leech). |
 
 **Imports nothing from `app/engine/`, `app/services/`, or `app/web/`.** Ever.
 
@@ -23,6 +23,13 @@ Everything else in the app is a view over what lives here.
 
 Every activity must be able to read what it needs and write its evidence using these tables alone.
 If an activity can't, the schema is wrong — not the activity.
+
+**But a room never touches the tables.** Rooms reach `app/core/models.py` only for their own activity
+table; the spine is read through `app/services/` (or through `estimator`/`evidence` for knowledge
+and the log, which is where the writes already live). `tests/test_architecture_law.py` enforces it.
+When a room needs a new question answered, add the function here or in the owning service — the
+answer is then the same everywhere, which is how four copies of "the first sense of this word"
+stopped meaning two different things.
 
 ### Identity and knowledge
 

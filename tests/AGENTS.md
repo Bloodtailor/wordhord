@@ -9,7 +9,8 @@ gate here exists because the defect it catches already shipped once.
 
 | File | Protects |
 |---|---|
-| `test_architecture_law.py` | Rooms never import rooms; rooms never reach past `services/` into spine ORM tables (a **ratchet** — `SPINE_DEBT` may only shrink, and a stale entry fails too). Also runs `voice_check` over every English string — banned copy is a failing test, not a review note. |
+| `test_architecture_law.py` | Rooms never import rooms; rooms never reach past `services/` into spine ORM tables. `OWN_TABLES` is the complete list of tables a room may name — anything else fails, attribute access (`models.Lexeme`) counts as naming it, and a companion test fails if an allowlisted table stops being used. Also runs `voice_check` over every English string — banned copy is a failing test, not a review note. |
+| `test_spine_services.py` | The promises the rooms now rely on instead of their own queries: transcript reads come back oldest-first, a new card is actually due, the component deck is counted and served alike, an archived run is never the active profile, flagged content leaves every listing, and primary vs commonest sense are different questions. Each one was a live defect found while migrating a room off the ORM. |
 | `test_stage1_spine.py` | The envelope (concat-exact), the evidence bus, and `recompute == incremental`. |
 | `test_estimator_gates.py` | The mastery gates: exposure excluded from the days gate, fast-track expiry, the Black Book cap. |
 | `test_hygiene.py` | pyflakes-clean over `app/` and `tests/`; the `append(...).style` JS footgun that killed nine rooms at once; and hardcoded `"ja"` language defaults (`services/languages.py` is the only place allowed a fallback). |

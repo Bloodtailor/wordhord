@@ -234,13 +234,10 @@ never import each other (enforced). The distance to the vision is concentrated i
     `DEV_UNLOCK_ALL` verified both ways in preview; `grep -r UNLOCK_THRESHOLDS app/` is empty;
     suite green; play Home + two rooms.
 
-- [~] **Step 5 — The spine access law** *(size L — split taken)*
+- [x] **Step 5 — The spine access law** *(size L — split taken)* — done 2026-08-02
   - [x] **5a — the law, the ratchet, and the first service** — done 2026-08-02, see Session log.
-  - [ ] **5b — migrate the rooms.** `tests/test_architecture_law.py::SPINE_DEBT` is the worklist:
-    22 rooms, 61 room→table pairs. Delete a room's entry as you migrate it (a stale entry fails
-    the suite, so the list cannot rot). Biggest wins first: `Content` (9 rooms — wants a
-    `content` service over `content_pool`), `Lexeme`/`Sense` (a lexicon read service),
-    `ChatMessage` (a transcript service), `Profile`/`User` (a profiles service).
+  - [x] **5b — migrate the rooms** — done 2026-08-02, see Session log. All 61 pairs cleared;
+    `SPINE_DEBT` is gone and `OWN_TABLES` is now the whole law.
   - Rooms may import their **own** activity tables (journal → `JournalEntry`, etc.) but spine
     tables (`Lexeme`, `Sense`, `KnowledgeState`, `Content`, `Card`, `Queue`, `Evidence`,
     `ChatMessage`, `User`, `Profile`…) only via services. Add the missing service functions the
@@ -248,7 +245,7 @@ never import each other (enforced). The distance to the vision is concentrated i
     `words`/`content_pool`/`estimator`).
   - Extend `tests/test_architecture_law.py` with an AST check + per-room own-table allowlist.
   - **Done when:** the law test is green in enforce mode; suite green; e2e green; the rooms
-    with the heaviest ORM use (atlas, home, flashcards, dev) played in preview.
+    with the heaviest ORM use (atlas, home, flashcards, dev) played in preview. ✔ all met.
 
 ### Phase C — prove the module shape on hard cases (Steps 6–8)
 
@@ -610,3 +607,61 @@ never import each other (enforced). The distance to the vision is concentrated i
   **For 5b.** Work the `SPINE_DEBT` list, biggest table first. `cards.py` is the shape to copy:
   name the operations rooms actually perform, not the table. Watch for the same class of bug —
   two rooms with "the same" query that have quietly come to mean different things.
+
+- **2026-08-02 · Step 5b · Migrate the rooms — SHIPPED. Step 5 is closed.**
+  **What shipped**, in five commits, one per table family. 61 room→table pairs across 22 rooms →
+  **zero**. Four new services plus reads added where the writes already lived:
+  `content_pool` (grown to cover all nine Content rooms), **`lexicon.py`**, **`transcript.py`**,
+  **`profiles.py`**, `cards.py` (absorbed `Queue` — it holds the intent that becomes a card and
+  nothing else consumes it), `words.py` (the Black Book sets), `celebrations.clear_pending`,
+  `identity.ensure_grammar`, and the knowledge/evidence reads on `core/estimator.py` and
+  `core/evidence.py`.
+  **The predicted bug class was there, five times.** Every one was two rooms sharing a query name
+  that had come to mean two different things:
+  1. **Chat's ✎ pattern card could never be reviewed.** `queue_pattern` built its `Card` by hand
+     with no FSRS state and `due = NULL`, and `due <= now` never matches NULL. **Three of these
+     rows are in Aaron's real database** (ids 1, 2, 20, from 12–13 July, `context_ref
+     chatmsg:*`) — cards he deliberately kept that have never once come up. New ones are fine
+     (`cards.create` is now the only way to make a card, verified live). **The three existing
+     rows are still stranded, and repairing real data is Aaron's call** — flagged, not touched.
+  2. **Flashcards had its own copy of the due query** that `cards.due` was written from in 5a —
+     the exact drift that made Home advertise 492 cards against 91 servable.
+  3. **The component-deck endpoint filtered by user but not language**, while
+     `component_due_count` (which feeds Home's number) filtered by both.
+  4. **Listening excluded flagged content from its queue and Pimsleur did not.** Nothing flags an
+     episode today, so unifying changes nothing now and is what both rooms mean.
+  5. **The Eavesdropper's decoder minted its own `GrammarPoint` rows** beside `identity`'s —
+     two ids for one grammar point waiting to happen. Verified fixed: two identical decodes now
+     produce one row and two evidence rows.
+  Also: `words.tl_definition` was quietly using a *different* sense ordering from every other
+  gloss surface. That is correct — a definition should describe the meaning actually being met —
+  so `lexicon` spells out both (`primary_sense` / `commonest_sense`) instead of hiding it.
+  **`/results` moved from `home.py` to `placement.py`.** It is the placement verdict screen and
+  the only reason Home ever read `placement_record`; the alternative was a service so one room
+  could count another room's table.
+  **The ratchet became the law.** `SPINE_DEBT` is deleted. `OWN_TABLES` is the complete list of
+  tables any room may name, anything else fails, and the check now reads attribute access
+  (`models.Lexeme`) as well as imports — the obvious way around an import-only check. A companion
+  test fails if an allowlisted table stops being used, so the allowlist can't rot either.
+  Verified it bites: `models.Lexeme` in `garden.py` failed the suite; removing it went green.
+  **Verification.** Suite **139 green** (6 new in `tests/test_spine_services.py`, one per defect
+  above) · pyflakes clean · **e2e 20/20 with live LLM calls** · played on a **copy of the real
+  DB** (port 8792, caps raised): all 30 routes 200; Flashcards flipped and rated (advanced 1→2);
+  Atlas Words with its counts, 🗂/📓 markers, kanji search (single, multi-kanji AND, and
+  learn+kanji combined) and the Truth tab computing off 959/746/546 real signals; Black Book
+  suggestions from the leech query with the already-booked word correctly not re-suggested;
+  Reader shelf → chapter → page turn → Word Services popover; Chat history verified ascending by
+  id; ✎ keep-this-pattern producing a card with a real due date; Kanji Genesis component deck
+  (1 of 30) and the Congress; `/dev` queue→make-cards→clear-celebrations; Home's heat map showing
+  today at 51 moments and the welcome-back line correctly *disappearing* once evidence landed.
+  No console errors, no server errors, $0.00 of new spend beyond the e2e.
+  **Two things the next session should know.**
+  - **The engine imports services in 9 files, 20 call sites**, while both the project rail and
+    `app/engine/AGENTS.md` claimed "core only". The docs now say what is true and name it as
+    debt. I deliberately left `twopass.py`'s own `ChatMessage` queries alone rather than deepen
+    it in a commit about rooms — moving the two-pass machinery onto `transcript` deserves a
+    commit where the e2e run is the point.
+  - Services return ORM rows (the shape `cards.py` set in 5a). That is enough for the module
+    boundary — a room no longer knows the schema — but it is not a hard wall. If Step 6 finds
+    that a module needs plain dicts across the seam, that is a deliberate later change, not
+    something 5b decided.
