@@ -12,7 +12,7 @@ import sys
 
 from app.core.db import init_db, session_scope, set_state
 from app.engine import envelope, prompts, rulebook
-from app.services import providers, spend
+from app.platform import providers, spend
 
 TOPICS = ["買い物と料理", "旅行の思い出", "友達との会話", "季節と天気",
           "仕事と勉強", "趣味の音楽", "家族の週末", "電車での出来事",

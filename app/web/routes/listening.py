@@ -9,11 +9,12 @@ import json
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
+from app.platform import language_registry
 from app.core import evidence
 from app.core.db import session_scope
 from app.engine import rulebook
-from app.services import (content_pool, jobs, languages, providers,
-                          tts_cache)
+from app.services import content_pool, jobs, languages, tts_cache
+from app.platform import providers
 from app.web import render
 
 router = APIRouter()
@@ -116,7 +117,7 @@ def questions(content_id: int, lang: str = Depends(render.lang_param)):
         meta = (c.envelope.get("meta") or {}).get("extensive_listening") or {}
     turns = meta.get("turns", [])
     text = "\n".join(f"{t['speaker']}: {t['text']}" for t in turns) or c.text
-    lang_name = languages.features(lang)["name_en"]
+    lang_name = language_registry.features(lang)["name_en"]
     try:
         raw = providers.deepseek_chat([{"role": "user", "content":
             f"Four multiple-choice comprehension questions (in easy "

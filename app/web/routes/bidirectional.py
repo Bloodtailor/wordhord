@@ -10,7 +10,8 @@ from fastapi.responses import HTMLResponse
 from app.core import evidence
 from app.core.db import session_scope
 from app.engine import envelope as eng_envelope
-from app.services import content_pool, languages, providers
+from app.services import content_pool, languages
+from app.platform import providers
 from app.web import render
 
 router = APIRouter()

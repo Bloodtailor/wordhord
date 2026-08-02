@@ -59,7 +59,7 @@ async def set_key(req: Request):
         return {"ok": False, "message": "unknown provider"}
     if key:
         _write_env_key(KEY_VARS[provider], key)
-    from app.services import providers
+    from app.platform import providers
     try:
         if provider == "deepseek":
             providers.deepseek_chat([{"role": "user",

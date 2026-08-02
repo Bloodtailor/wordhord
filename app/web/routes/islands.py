@@ -12,7 +12,8 @@ from sqlalchemy import select
 from app.core.db import session_scope
 from app.core.models import Island
 from app.engine import rulebook
-from app.services import languages, memories, providers, transcript
+from app.services import languages, memories, transcript
+from app.platform import providers
 from app.web import render
 
 router = APIRouter()

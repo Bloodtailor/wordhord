@@ -4,6 +4,7 @@ versioned, layered: task card + rulebook layer + learner context + persona.
 """
 from __future__ import annotations
 
+from app.platform import language_registry
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -31,8 +32,7 @@ def pack_exists(lang: str) -> bool:
     generic shared pack covers it (Bootstrap Protocol: config away)."""
     if (PROMPTS_DIR / lang).is_dir():
         return True
-    from app.services import languages
-    return lang in languages.LANGS and \
+    return lang in language_registry.LANGS and \
         (PROMPTS_DIR / "shared" / "generate_placement.md").exists()
 
 
@@ -40,10 +40,9 @@ def load(lang: str, task: str, **vars) -> str:
     text = _raw(lang, task)
     # Generic (shared/) templates need to know which language they serve —
     # auto-filled so every caller doesn't have to pass them.
-    from app.services import languages
-    f = languages.features(lang)
-    vars.setdefault("LANGUAGE_NAME", languages.name_en(lang))
-    vars.setdefault("LANGUAGE_NATIVE_NAME", languages.autonym(lang))
+    f = language_registry.features(lang)
+    vars.setdefault("LANGUAGE_NAME", language_registry.name_en(lang))
+    vars.setdefault("LANGUAGE_NATIVE_NAME", language_registry.autonym(lang))
     vars.setdefault("LANGUAGE_CODE", lang)
     vars.setdefault("READING_HELP", f["reading_help"])
     for k, v in vars.items():

@@ -18,8 +18,8 @@ import re
 import threading
 from functools import lru_cache
 
+from app.platform import language_registry
 from app.engine import rulebook
-from app.services import languages
 
 # ------------------------------------------------------------------ ja
 
@@ -197,7 +197,7 @@ _ANALYZERS = {"ja": _tokenize_ja}
 def available(language: str) -> bool:
     if language in _ANALYZERS:
         return language != "ja" or _sudachi() is not None
-    return bool(languages.features(language).get("learner_knows_script"))
+    return bool(language_registry.features(language).get("learner_knows_script"))
 
 
 def tokenize(text: str, language: str) -> list[dict] | None:
@@ -205,6 +205,6 @@ def tokenize(text: str, language: str) -> list[dict] | None:
     (callers fall back to full LLM annotation)."""
     if language in _ANALYZERS:
         return _ANALYZERS[language](text)
-    if languages.features(language).get("learner_knows_script"):
+    if language_registry.features(language).get("learner_knows_script"):
         return _tokenize_spaced(text)
     return None

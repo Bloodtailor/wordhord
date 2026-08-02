@@ -11,7 +11,8 @@ import threading
 import time
 
 from app.core.db import session_scope
-from app.services import content_pool, spend
+from app.services import content_pool
+from app.platform import spend
 
 _lock = threading.Lock()
 _running = False

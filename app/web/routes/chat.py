@@ -12,8 +12,8 @@ from fastapi.responses import StreamingResponse
 
 from app.core.db import session_scope
 from app.engine import prompts, twopass
-from app.services import (cards, languages, memories, providers,
-                          transcript)
+from app.services import cards, languages, memories, transcript
+from app.platform import providers
 from app.web import render
 
 router = APIRouter()

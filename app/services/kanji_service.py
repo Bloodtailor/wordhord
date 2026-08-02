@@ -26,7 +26,7 @@ Llm = Callable[[list[dict]], str]
 
 
 def _default_llm(messages: list[dict]) -> str:
-    from app.services import providers
+    from app.platform import providers
     return providers.deepseek_chat(messages, json_mode=True, temperature=0.8,
                                    max_tokens=4000)["text"]
 
@@ -550,7 +550,7 @@ def ensure_missing_kanji_data(lang: str, limit: int = 24,
     """Decompose up to `limit` not-yet-broken-down kanji from the student's
     words (batches of 12 per LLM call), budget-guarded. Called by the
     scheduler so every word's kanji reach Genesis without being tapped."""
-    from app.services import spend
+    from app.platform import spend
     todo = missing_breakdowns(lang)[:max(0, limit)]
     done = 0
     for i in range(0, len(todo), 12):

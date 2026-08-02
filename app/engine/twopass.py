@@ -20,8 +20,8 @@ from app.core.models import ChatMessage, Language, Profile
 from app.engine import annotate as eng_annotate
 from app.engine import envelope as eng_envelope
 from app.engine import identity, prompts, rulebook
-from app.services import (content_pool, frontier, languages, memories,
-                          providers, unlocks)
+from app.services import content_pool, frontier, languages, memories, unlocks
+from app.platform import providers
 
 
 # ------------------------------------------------------------ register ladder

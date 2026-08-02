@@ -14,13 +14,13 @@ from typing import Callable
 from sqlalchemy import select
 from sqlalchemy.orm import Session as OrmSession
 
+from app.platform import language_registry
 from app.core.db import session_scope
 from app.core.models import Lexeme, Sense, SurfaceMap
 from app.engine import envelope as eng_envelope
 from app.engine import localtok, prompts
 from app.engine.identity import _find_lexeme, normalize_pos
 from app.engine.rulebook import is_punct_token
-from app.services import languages
 
 Llm = Callable[[list[dict]], str]  # messages -> raw JSON text
 
@@ -70,7 +70,7 @@ def match_token(s: OrmSession, language: str, tok: dict) -> bool:
         return True
     surface, reading = tok["surface"], tok.get("reading", "")
     declared = tok.get("lemma") or ""
-    caseless = bool(languages.features(language).get("learner_knows_script"))
+    caseless = bool(language_registry.features(language).get("learner_knows_script"))
 
     def rows_for(surf: str, read: str) -> list[SurfaceMap]:
         return s.execute(select(SurfaceMap).where(
@@ -107,7 +107,7 @@ def match_token(s: OrmSession, language: str, tok: dict) -> bool:
 # ---------------------------------------------------------------- gap call
 
 def _default_llm(messages: list[dict]) -> str:
-    from app.services import providers
+    from app.platform import providers
     return providers.deepseek_chat(messages, json_mode=True, temperature=0.2,
                                    max_tokens=6000)["text"]
 

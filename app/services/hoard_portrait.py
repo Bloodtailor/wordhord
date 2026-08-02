@@ -117,7 +117,7 @@ def refresh(user: int, language: str, llm=None) -> dict | None:
                           FACTS=facts, CONVERSATION=convo, TOPICS=topics)
 
     def _default(messages):
-        from app.services import providers
+        from app.platform import providers
         return providers.deepseek_chat(messages, json_mode=True,
                                        temperature=0.7,
                                        max_tokens=500)["text"]

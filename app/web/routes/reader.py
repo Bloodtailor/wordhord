@@ -18,7 +18,8 @@ from app.core import config, evidence
 from app.core.db import get_state, session_scope, set_state
 from app.engine import envelope as eng_envelope
 from app.engine import prompts
-from app.services import content_pool, jobs, karaoke_audio, languages, providers
+from app.services import content_pool, jobs, karaoke_audio, languages
+from app.platform import providers
 from app.web import render
 
 router = APIRouter()

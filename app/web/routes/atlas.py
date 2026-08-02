@@ -9,7 +9,8 @@ from fastapi.responses import HTMLResponse
 from app.core import estimator, evidence
 from app.core.db import session_scope
 from app.services import cards as cards_svc
-from app.services import languages, lexicon, memories, spend
+from app.services import languages, lexicon, memories
+from app.platform import spend
 from app.services import words as words_svc
 from app.web import render
 

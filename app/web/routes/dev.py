@@ -12,8 +12,7 @@ from fastapi.responses import HTMLResponse
 
 from app.core import estimator, evidence
 from app.core.db import session_scope, set_state
-from app.services import (cards, celebrations, languages, lexicon, media,
-                          transcript, unlocks, wing_pool)
+from app.services import cards, celebrations, languages, lexicon, media, transcript, unlocks, wing_pool
 from app.web import registry, render
 
 router = APIRouter()

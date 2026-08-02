@@ -35,7 +35,7 @@ _inflight_lock = threading.Lock()
 
 
 def _default_llm(messages: list[dict]) -> str:
-    from app.services import providers
+    from app.platform import providers
     return providers.deepseek_chat(messages, json_mode=True, temperature=0.8,
                                    max_tokens=7000)["text"]
 
@@ -292,7 +292,8 @@ def ensure_buffer(kind: str, lang: str, user: int = 1,
                   min_items: int = 10, llm=None) -> int:
     """Top the unconsumed pool up to a full set. Single-flight per
     kind+lang so page loads and set-fetches never stack generations."""
-    from app.services import content_pool, spend
+    from app.services import content_pool
+    from app.platform import spend
     if kind not in GEN:
         return 0
     with session_scope() as s:

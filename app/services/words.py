@@ -16,6 +16,7 @@ from typing import Callable
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as OrmSession
 
+from app.platform import language_registry
 from app.core.db import session_scope
 from app.core.models import (BlackBook, Card, Evidence, KnowledgeState,
                              Lexeme, Queue)
@@ -219,7 +220,7 @@ def _containing_sentence(text: str, word: str) -> str:
 
 
 def _default_llm(messages: list[dict]) -> str:
-    from app.services import providers
+    from app.platform import providers
     return providers.deepseek_chat(messages, json_mode=True, temperature=0.2,
                                    max_tokens=500)["text"]
 
@@ -307,7 +308,7 @@ def revise_card(user: int, language: str, card_id: int, request: str,
             return {"error": "no card"}
         front, back, ctype = c.front, c.back, c.card_type
         native = languages.native_name(s, user)
-    lang_name = languages.name_en(language)
+    lang_name = language_registry.name_en(language)
     cloze_note = ""
     if ctype == "cloze":
         cloze_note = ("The front is a cloze: keep the ＿＿ blank and never "
@@ -344,7 +345,7 @@ def tl_definition(user: int, language: str, lexeme_id: int,
     words are allowed). Cached per lexeme forever; lock hygiene as usual."""
     from app.core.db import get_state, set_state
     from app.engine import envelope as eng_envelope
-    from app.services import frontier, languages
+    from app.services import frontier
     key = f"tl_def:{language}:{lexeme_id}"
     with session_scope() as s:
         cached = get_state(s, key)
@@ -359,7 +360,7 @@ def tl_definition(user: int, language: str, lexeme_id: int,
         gloss = sense.gloss_native if sense else ""
         known = "・".join(w.lemma for w in frontier.frontier(
             s, 80, "known-only", language, user))
-    lang_name = languages.name_en(language)
+    lang_name = language_registry.name_en(language)
     try:
         raw = (llm or _default_llm)([{"role": "user", "content":
             f"Write a learner's dictionary definition of the {lang_name} "
@@ -399,7 +400,7 @@ def custom_card(user: int, language: str, fragment: str, request: str,
         return {"error": "empty"}
     with session_scope() as s:
         native = languages.native_name(s, user)
-    lang_name = languages.name_en(language)
+    lang_name = language_registry.name_en(language)
     front = fragment or request
     back = teacher_note or request
     grammar_id = ""
@@ -461,7 +462,7 @@ def phrase_card(user: int, language: str, phrase: str, context_text: str = "",
         if _card_exists(s, user, "phrase", phrase):
             return False
         native = languages.native_name(s, user)
-    reading_help = languages.features(language).get("reading_help", "")
+    reading_help = language_registry.features(language).get("reading_help", "")
     back = _containing_sentence(context_text, phrase) if context_text else ""
     try:
         raw = (llm or _default_llm)([{"role": "user", "content":

@@ -12,8 +12,8 @@ from app.core import evidence
 from app.core.db import get_state, session_scope
 from app.engine import envelope as eng_envelope
 from app.engine import prompts
-from app.services import (content_pool, frontier, jobs, languages, profiles,
-                          providers)
+from app.services import content_pool, frontier, jobs, languages, profiles
+from app.platform import providers
 from app.web import render
 
 router = APIRouter()

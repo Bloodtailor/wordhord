@@ -14,7 +14,8 @@ from app.core import config, evidence
 from app.core.db import get_state, session_scope, set_state
 from app.engine import envelope as eng_envelope
 from app.engine import identity, prompts
-from app.services import celebrations, content_pool, languages, providers, wing_pool
+from app.services import celebrations, content_pool, languages, wing_pool
+from app.platform import providers
 from app.web import render
 
 router = APIRouter()

@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 
 from app.core import config
-from app.services import providers
+from app.platform import providers
 
 _gen_semaphore = threading.BoundedSemaphore(2)
 _inflight: set[str] = set()

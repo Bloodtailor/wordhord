@@ -1,11 +1,100 @@
-"""The law of the layout: rooms NEVER import each other — they import
-services/ and engine/ only (App Map §8, enforced here)."""
+"""The law of the layout, enforced.
+
+Three laws live here, and every one of them was prose that turned out to be
+false before it was a test:
+
+1. **The layer chain.** Dependencies point one way. This was written in the
+   rail as "the engine imports core only" while the engine imported
+   `app/services/` at twenty call sites, for years.
+2. **Rooms never import rooms.**
+3. **Rooms never name a spine table** — they go through a service.
+"""
 from __future__ import annotations
 
 import ast
 from pathlib import Path
 
-ROUTES = Path(__file__).resolve().parents[1] / "app" / "web" / "routes"
+APP = Path(__file__).resolve().parents[1] / "app"
+ROUTES = APP / "web" / "routes"
+
+# --------------------------------------------------------- the layer chain
+# Each layer may import itself and everything BELOW it. Nothing else.
+# `main.py` and `audits.py` are the composition root and sit above all of
+# it, which is exactly why they are not in a layer.
+LAYERS = ["core", "platform", "engine", "services", "web"]
+ALLOWED = {name: set(LAYERS[:i + 1]) for i, name in enumerate(LAYERS)}
+
+
+def _layer_of(path: Path) -> str | None:
+    rel = path.relative_to(APP).parts
+    return rel[0] if rel and rel[0] in ALLOWED else None
+
+
+def _app_imports(tree: ast.AST) -> set[str]:
+    """Which app layers this file reaches for, at any depth — a deferred
+    import inside a function is still a dependency."""
+    found = set()
+    for node in ast.walk(tree):
+        mods = []
+        if isinstance(node, ast.ImportFrom) and node.module:
+            mods = [node.module]
+            if node.module == "app":
+                mods = [f"app.{a.name}" for a in node.names]
+        elif isinstance(node, ast.Import):
+            mods = [a.name for a in node.names]
+        for m in mods:
+            parts = m.split(".")
+            if len(parts) >= 2 and parts[0] == "app" and parts[1] in ALLOWED:
+                found.add(parts[1])
+    return found
+
+
+# The engine still reaches up into services in these five files: it fetches
+# its own learner context and persists its own output, which is
+# orchestration and belongs to a service. Step 5c-2 of the module plan
+# inverts it and this list goes to zero. It may only shrink — a sixth file
+# fails immediately, and a file that has been fixed must be struck off.
+INVERSION_DEBT = {
+    "engine/generators/__init__.py": {"services"},
+    "engine/generators/drill_sets.py": {"services"},
+    "engine/generators/eavesdrop.py": {"services"},
+    "engine/generators/extensive_listening.py": {"services"},
+    "engine/twopass.py": {"services"},
+}
+
+
+def _upward_imports() -> dict[str, set[str]]:
+    found = {}
+    for py in sorted(APP.rglob("*.py")):
+        layer = _layer_of(py)
+        if layer is None:
+            continue
+        tree = ast.parse(py.read_text(encoding="utf-8"))
+        up = _app_imports(tree) - ALLOWED[layer]
+        if up:
+            found[py.relative_to(APP).as_posix()] = up
+    return found
+
+
+def test_layers_only_depend_downward():
+    actual = _upward_imports()
+    offenders = {f: sorted(up - INVERSION_DEBT.get(f, set()))
+                 for f, up in actual.items()
+                 if up - INVERSION_DEBT.get(f, set())}
+    assert not offenders, (
+        "the layer chain runs core → platform → engine → services → web, and "
+        f"these imports point back up it: {offenders}")
+
+
+def test_the_inversion_debt_is_honest():
+    """A file that has been inverted must be struck from the list, or the
+    ratchet stops meaning anything."""
+    actual = _upward_imports()
+    stale = {f: sorted(up - actual.get(f, set()))
+             for f, up in INVERSION_DEBT.items()
+             if up - actual.get(f, set())}
+    assert not stale, (
+        f"INVERSION_DEBT lists imports that are already gone: {stale}")
 
 
 def _imports(path: Path) -> list[str]:

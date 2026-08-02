@@ -12,7 +12,8 @@ from app.engine import prompts
 
 
 def generate(lang: str, user: int = 1) -> int | None:
-    from app.services import content_pool, memories, providers
+    from app.services import content_pool, memories
+    from app.platform import providers
     with session_scope() as s:
         topics = memories.interest_topics(s, user, lang)
     # the fallback stays in English: the prompt around it is English, and a

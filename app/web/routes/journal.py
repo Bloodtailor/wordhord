@@ -11,7 +11,8 @@ from sqlalchemy import select
 
 from app.core.db import session_scope
 from app.core.models import JournalEntry
-from app.services import content_pool, languages, memories, providers
+from app.services import content_pool, languages, memories
+from app.platform import providers
 from app.web import render
 
 router = APIRouter()

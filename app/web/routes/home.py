@@ -9,8 +9,8 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from app.core import config, estimator, evidence
 from app.core.db import get_state, session_scope
-from app.services import (cards, celebrations, languages, profiles as
-                          profiles_svc, spend, unlocks)
+from app.services import cards, celebrations, languages, profiles as                           profiles_svc, unlocks
+from app.platform import spend
 from app.services import words as words_svc
 from app.web import registry, render
 

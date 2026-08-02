@@ -144,7 +144,7 @@ def translate_table(s: OrmSession, native_lang: str) -> int:
     todo = {k: v for k, v in EN_STRINGS.items() if k not in existing}
     if not todo:
         return 0
-    from app.services import providers
+    from app.platform import providers
     res = providers.deepseek_chat([
         {"role": "system", "content":
             "Translate this UI string table to the language with ISO code "

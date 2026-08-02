@@ -11,7 +11,8 @@ from app.engine import prompts
 
 
 def generate(lang: str, n: int = 1, user: int = 1) -> int:
-    from app.services import content_pool, memories, providers
+    from app.services import content_pool, memories
+    from app.platform import providers
     made = 0
     with session_scope() as s:
         topics = memories.interest_topics(s, user, lang)

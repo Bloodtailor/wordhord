@@ -20,7 +20,8 @@ import hashlib
 from app.core import config
 from app.core.db import get_state, session_scope, set_state
 from app.core.models import Content
-from app.services import providers, tts_cache
+from app.platform import providers
+from app.services import tts_cache
 
 AUDIO_URL = "/api/reader/karaoke/audio/{content_id}"
 

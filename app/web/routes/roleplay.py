@@ -8,7 +8,8 @@ from fastapi.responses import HTMLResponse
 
 from app.core.db import session_scope
 from app.core.models import SceneRecord
-from app.services import languages, providers
+from app.services import languages
+from app.platform import providers
 from app.web import render
 
 router = APIRouter()

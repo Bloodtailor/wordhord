@@ -52,7 +52,7 @@ def ensure_script(language: str) -> dict:
         cached = get_state(s, key)
     if cached:
         return cached
-    from app.services import providers
+    from app.platform import providers
     data = None
     for _ in range(3):
         raw = providers.deepseek_chat(

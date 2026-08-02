@@ -12,9 +12,11 @@ import threading
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
 
+from app.platform import language_registry
 from app.core.db import session_scope
 from app.engine import prompts, twopass
-from app.services import languages, memories, providers, transcript
+from app.services import languages, memories, transcript
+from app.platform import providers
 from app.web import render
 
 router = APIRouter()
@@ -177,7 +179,6 @@ async def send(req: Request):
 
     def retro():
         try:
-            from app.services import languages
             res = twopass.annotate_student_reply(user, lang, msg_id, prev_text)
             # sponsor override (session 6): the rewrite card shows at EVERY
             # stage — at S0 an English message earns its full target-language
@@ -186,7 +187,7 @@ async def send(req: Request):
             with session_scope() as s2:
                 _advance_stage(s2, user, lang, res.get("coherent"),
                                typed_ja=not from_chip and
-                               languages.has_tl_text(text, lang))
+                               language_registry.has_tl_text(text, lang))
         except Exception:
             pass
 
@@ -237,14 +238,13 @@ def _advance_stage(s, user, lang, coherent, typed_ja: bool):
 
 def _update_signals(s, user, lang):
     """Graduation signals: teacher's TL share + student's typed share."""
-    from app.services import languages
     rows = transcript.recent(s, user, lang, "basics", 24)
     teacher = [m.text for m in rows if m.role == "teacher"]
     students = [m for m in rows if m.role == "student"]
-    tl_share = min(1.0, languages.tl_share("".join(teacher), lang)) \
+    tl_share = min(1.0, language_registry.tl_share("".join(teacher), lang)) \
         if teacher else 0.0
     typed = [m for m in students if (m.meta or {}).get("source") == "typed"
-             and languages.has_tl_text(m.text, lang)]
+             and language_registry.has_tl_text(m.text, lang)]
     typed_share = len(typed) / max(1, len(students)) if students else 0.0
     prof = render.get_profile(s, user, lang)
     if prof:

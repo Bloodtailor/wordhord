@@ -13,10 +13,11 @@ import hashlib
 import threading
 from pathlib import Path
 
+from app.platform import language_registry
 from app.core import config
 from app.core.db import session_scope
 from app.core.models import Language
-from app.services import providers, spend
+from app.platform import providers, spend
 
 _voice_lock = threading.Lock()
 _voice_cache: dict[str, str] = {}
@@ -155,15 +156,14 @@ def _path_for(text: str, lang: str, voice: str, speed: float) -> Path:
 
 
 def respell_for_tts(text: str, lang: str) -> str:
-    """languages.LANGS[lang]["tts_respell"]: replace kanji-bearing tokens
+    """language_registry.LANGS[lang]["tts_respell"]: replace kanji-bearing tokens
     with their kana readings before synthesis — ElevenLabs guesses kanji
     readings and hallucinates on uncommon compounds, but renders kana
     reliably (both measured by STT round-trip). Kana/katakana/punct/digit
     tokens pass through untouched, so kana-only texts keep their existing
     cache keys. Karaoke bypasses this on purpose: its character timestamps
     must align to the original text."""
-    from app.services import languages
-    if not languages.features(lang).get("tts_respell"):
+    if not language_registry.features(lang).get("tts_respell"):
         return text
     from app.engine import localtok, rulebook
     toks = localtok.tokenize(text, lang)

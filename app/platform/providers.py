@@ -15,7 +15,7 @@ from typing import Iterator
 import httpx
 
 from app.core import config
-from app.services import spend
+from app.platform import spend
 
 
 class ProviderError(Exception):

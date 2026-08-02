@@ -27,7 +27,8 @@ def gen_drill_batch(lang: str, user: int = 1, n: int = 10) -> int:
     """Generate n drill items → envelopes → pool (kind=drill_item).
     Targets: words nearing their mastery gate + ~2 easy-band words
     (Stranger's honest-calibration sampling). Returns items stored."""
-    from app.services import content_pool, frontier, providers
+    from app.services import content_pool, frontier
+    from app.platform import providers
     with session_scope() as s:
         due = frontier.frontier(s, max(3, n - 2), "due", lang, user)
         easy = frontier.frontier(s, 2, "known-only", lang, user)
@@ -113,7 +114,8 @@ def gen_reader_chapter(lang: str, user: int = 1, *, retelling_of: str = "",
     chapters so the whole story chains under one key. story_title is
     threaded explicitly — chapter titles are per-chapter and throwaway."""
     import uuid
-    from app.services import content_pool, providers
+    from app.services import content_pool
+    from app.platform import providers
     if not story_id:
         story_id = uuid.uuid4().hex[:24]
     if retelling_of:

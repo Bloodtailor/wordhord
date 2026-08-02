@@ -11,8 +11,9 @@ from fastapi.responses import FileResponse, HTMLResponse
 
 from app.core import config
 from app.core.db import session_scope
-
-from app.services import languages, profiles as profiles_svc, spend
+from app.platform import language_registry, spend
+from app.services import languages
+from app.services import profiles as profiles_svc
 from app.web import render
 
 router = APIRouter()
@@ -79,7 +80,7 @@ def list_voices():
     now = time.time()
     if now - _voices_cache["ts"] > 600:
         try:
-            from app.services import providers
+            from app.platform import providers
             _voices_cache["voices"] = providers.elevenlabs_voices()[:25]
             _voices_cache["ts"] = now
         except Exception:
@@ -180,7 +181,7 @@ async def set_active_language(req: Request):
     # switching TO an unnamed language is meaningless — it used to fall
     # back to "ja", i.e. silently switch the learner to Japanese
     pick = (b.get("language") or "").strip()
-    if pick not in lang_svc.LANGS:
+    if pick not in language_registry.LANGS:
         return {"ok": False, "error": "unknown language"}
     with session_scope() as s:
         lang_svc.set_active(s, b.get("user", 1), pick)

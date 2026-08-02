@@ -166,7 +166,7 @@ def update_facts(user: int, language: str, llm=None) -> str | None:
                           DOCUMENT=current, CONVERSATION=convo)
 
     def _default(messages):
-        from app.services import providers
+        from app.platform import providers
         return providers.deepseek_chat(messages, json_mode=True,
                                        temperature=0.3,
                                        max_tokens=2000)["text"]
@@ -369,7 +369,7 @@ def update_profile(user: int, language: str, llm=None) -> str | None:
                           SIGNALS=signals, CONVERSATION=convo)
 
     def _default(messages):
-        from app.services import providers
+        from app.platform import providers
         return providers.deepseek_chat(messages, json_mode=True,
                                        temperature=0.3,
                                        max_tokens=2500)["text"]
@@ -422,7 +422,7 @@ def maybe_update_profile(user: int, language: str, every: int | None = None,
 def extract_items(language: str, existing_dossier: str,
                   transcript: str) -> list[dict]:
     """LLM extraction pass (no DB session — lock hygiene)."""
-    from app.services import providers
+    from app.platform import providers
     raw = providers.deepseek_chat([
         {"role": "user", "content": prompts.load(
             language, "memory_extract", EXISTING=existing_dossier,

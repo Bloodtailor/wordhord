@@ -16,7 +16,7 @@ import time
 
 import pytest
 
-from app.services import providers
+from app.platform import providers
 
 
 @pytest.fixture(autouse=True)

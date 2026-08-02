@@ -49,7 +49,7 @@ def default_arbiter(kind: str, payload: dict) -> dict:
 def llm_arbiter(kind: str, payload: dict) -> dict:
     """One-time LLM adjudication (memoized by its effect on the database).
     Use ONLY outside DB sessions (scheduler/batch paths)."""
-    from app.services import providers
+    from app.platform import providers
     prompts = {
         "reading_variant": (
             "Two Japanese dictionary entries share lemma and part of speech but "

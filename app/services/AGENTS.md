@@ -2,18 +2,14 @@
 
 ## Purpose
 
-Everything the rooms reuse. Imports `app/core/` and `app/engine/`, **never** `app/web/`. When two
-rooms need the same behavior it lands here; when they need the same *constant*, it lands in
-`core/config.py`.
+Everything the rooms reuse. Imports `app/core/`, `app/platform/` and `app/engine/`, **never**
+`app/web/`. When two rooms need the same behavior it lands here; when they need the same
+*constant*, it lands in `core/config.py`.
+
+**Not here:** the provider gateway and the spend meter moved to `app/platform/` — they are the
+outside world, not a capability the rooms share, and the engine has to be able to reach them.
 
 ## Ownership
-
-**Money and providers**
-- `providers.py` — DeepSeek (text/JSON/SSE), Gemini (referee/vision/images), ElevenLabs
-  (TTS/timestamps/STT/SFX/voices). Every call reports to the spend meter. Raises `ProviderError`
-  and `SpendHalted`. **Every paid entry point carries `@pay_once`** — see below.
-- `spend.py` — self-metering. `guard()` returns Allowed / Degraded / Halted; `summary()` feeds the
-  Atlas and the health banner.
 
 **Audio and media**
 - `tts_cache.py` — content-hash audio cache, native-voice resolution, `respell_for_tts`,
@@ -83,12 +79,13 @@ rooms need the same behavior it lands here; when they need the same *constant*, 
   age.
 
 **Language plumbing**
-- `languages.py` — the registry (ja/ko/de/es), `active_language`, per-script `tl_share`, feature
-  flags including `tts_respell`. **The one place allowed to name a fallback language.** Also owns
-  every language-name answer: `name_en` (what prompts want — they are written in English),
-  `autonym` (UI chrome), `native_name(s, user)` for the student's own language, and
-  `teacher_name(s, lang)`. `resolve(lang, user, s)` and `req_lang(body, s)` fill in an unstated
-  language from the active profile — see the no-`"ja"`-defaults law below.
+- `languages.py` — the language question **for this learner**: `active_language`,
+  `started_languages`, `set_active`, `native_name(s, user)` for the student's own language,
+  `teacher_name(s, lang)`, and `resolve` / `req_lang`, which fill in an unstated language from the
+  active profile (see the no-`"ja"`-defaults law below). **The one place allowed to name a fallback
+  language.** Every answer here needs the database — the static facts about a language (the
+  registry, `features`, `name_en`, `autonym`, `tl_share`) live in
+  `platform/language_registry.py`, below the engine, where generation can reach them.
 - `script_service.py` — garden curricula. Japanese is hand-built with stable ids; other languages
   generate a grouped inventory once into `script_config:{lang}`.
 - `wing_pool.py` · `placement_items.py` — generate-once pools per language.
@@ -120,18 +117,9 @@ rooms need the same behavior it lands here; when they need the same *constant*, 
   `languages.resolve(...)` / `languages.req_lang(body)` where a caller may legitimately omit it,
   and `Depends(render.lang_param)` on a route. `tests/test_hygiene.py` enforces this over `app/`
   and `tests/`; only `services/languages.py` is exempt.
-- **Never pay twice for the same thing.** `providers.pay_once` wraps every paid call: identical
-  calls that overlap share one real call, and one that arrives within `SETTLED_GRACE_S` (2s) of
-  an identical result is answered from it. Both halves are needed — most paid handlers are
-  `async def` running a blocking provider call, so uvicorn serialises them and a double-click's
-  two requests land nose-to-tail rather than overlapping. Consequences worth knowing:
-  - **A retry must change its prompt**, or it will be answered by the reply it is retrying.
-    `envelope.generate_validated` numbers each correction attempt for exactly this reason.
-  - It is not a cache — regenerating (another episode, more works, refresh the story) still
-    costs, because a person takes longer than the grace window to read a result and ask again.
-  - Errors are never held; a retry after a failure really retries.
-  - New paid call ⇒ add `@pay_once` and list it in `tests/test_pay_once.py`, which fails
-    otherwise.
+- **Money is `app/platform/`'s contract, not this layer's.** `@pay_once`, the spend guard and the
+  never-silent degradation rule live in [`../platform/AGENTS.md`](../platform/AGENTS.md). A service
+  that adds a paid call reads that rail first.
 - **Never hold a database session across an LLM call.** `wing_pool.ensure_pool` is the reference:
   read session → close → call the model bare → new write session. This is a measured SQLite WAL
   deadlock, not a style preference.
@@ -139,12 +127,10 @@ rooms need the same behavior it lands here; when they need the same *constant*, 
   surface through `/api/notifications` and the health banner.
 - **Media and pools are per-language.** Image dirs, scene keys, audio paths, and every generated
   `app_state` key carry the language. A language-less path is invariant 3 broken.
-- **`respell_for_tts` is gated per language** via `languages.features(lang)["tts_respell"]` — ja
+- **`respell_for_tts` is gated per language** via `language_registry.features(lang)["tts_respell"]` — ja
   only. ElevenLabs has no Japanese reading dictionary and hallucinates kanji readings (鶏肉 → いごみち,
   proven by STT round-trip); Korean "readings" are romanization and must never be spoken. Sudachi
   sometimes picks a formal-but-valid reading (鶏肉 → けいにく) — correct, just not colloquial.
-- **`ELEVENLABS_MODEL` is `eleven_turbo_v2_5` on purpose** — it honors `language_code`, while
-  `multilingual_v2` guesses per clip and reads kanji as Mandarin on short text.
 - **Nothing here generates content on a request thread.** Slow chains go through `jobs.start`
   (rail invariant 8). Do not hand-roll a thread and a poll key — that is how five copies with
   four incompatible key schemes happened, two of them missing the language.

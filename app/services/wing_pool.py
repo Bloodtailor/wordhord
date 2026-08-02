@@ -26,7 +26,7 @@ def ensure_pool(language: str) -> dict:
         cached = get_state(s, key)
     if cached:
         return cached
-    from app.services import providers
+    from app.platform import providers
     words = None
     for _ in range(3):
         raw = providers.deepseek_chat(

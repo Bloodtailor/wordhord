@@ -36,19 +36,26 @@ app/main.py         FastAPI app factory + pywebview window; the composition
                     root — it mounts whatever rooms the registry discovers
                     and hands their unlock rules down to services/
 app/audits.py       the V-* capability audits (V-4 gates the pitch room)
-app/core/           the spine   — imports nothing from services/ or web/
-app/engine/         content     — core, plus services/ at 20 call sites
-                                  (aspiration is core-only; see its rail)
-app/services/       capabilities— imports core + engine, never web
-app/web/            delivery    — imports services/engine/core; rooms never
-                                  import rooms, and never the spine's tables
+app/core/           the spine   — schema, evidence, beliefs. Imports nothing.
+app/platform/       the ground  — the outside world (paid provider APIs, the
+                                  spend meter) and the static language
+                                  registry. Imports core only.
+app/engine/         content     — generation, the envelope, identity.
+                                  Imports core + platform.
+app/services/       capabilities— the behaviours rooms share, and the only
+                                  way to the spine's tables. Adds engine.
+app/web/            delivery    — routes, templates, JS. Sits on top; rooms
+                                  never import rooms, never name a spine
+                                  table, and stay thin.
 prompts/            versioned prompt artifacts, {lang}/ over shared/
 content/{lang}/     seed content (only `content/ja/canon.json` is curated)
 data/               ALL runtime state, gitignored, portable
 ```
 
-`tests/test_architecture_law.py` enforces both laws over `app/web/routes/`: rooms never import
-rooms, and rooms never name a spine table. A room may name its **own** activity table (the complete
+`tests/test_architecture_law.py` enforces all three laws. **The chain itself** — each layer may
+import itself and everything below it, nothing above — over every file in `app/`, counting deferred
+imports inside functions, because those are dependencies too. And over `app/web/routes/`: rooms
+never import rooms, and rooms never name a spine table. A room may name its **own** activity table (the complete
 allowlist is `OWN_TABLES`); everything else — lexicon, evidence, knowledge, content, cards, queues,
 chat, profiles — is reached through `app/services/` (or `core/estimator.py` and `core/evidence.py`, where
 the writes already live). That is what lets a room be lifted into its own module folder without dragging
@@ -68,7 +75,7 @@ This is a portfolio project. The architecture is part of the work product, not s
    service, shape the reply) → **service** (the behaviour, the transaction, the spine) → **engine**
    (produce validated content) → **platform** (the outside world) → **core** (schema, evidence,
    beliefs). Dependencies point one way only, and each outside system has exactly one door:
-   every LLM / TTS / image call through the provider gateway, every background job through
+   every LLM / TTS / image call through `platform/providers.py`, every background job through
    `services/jobs.py`, every spine table through its owning service. Never open a second door —
    the whole point of a door is that you can put a guard on it (`@pay_once` lives on that one).
 3. **500 lines, no exceptions.** Split before you reach it, not after. There is no grandfather
@@ -109,7 +116,7 @@ for the ceiling). When you add a rule, add its test in the same commit.
    one. `wing_pool.ensure_pool` is the reference implementation.
 7. **Money is metered, visible, and never charged twice.** Every provider call records spend;
    audio degrades at the soft cap **with a banner**. Silent degradation is a bug — it has shipped
-   twice. Every paid call in `services/providers.py` carries `@pay_once`, which collapses
+   twice. Every paid call in `platform/providers.py` carries `@pay_once`, which collapses
    duplicate identical calls — overlapping ones wait for the first, and one that lands within
    `SETTLED_GRACE_S` of an identical result is answered from it. That is what makes a
    double-click cost one generation instead of two. A new paid provider call without the
@@ -140,7 +147,7 @@ Nothing important.
 
 ### Spend
 
-`services/spend.py` meters every provider call. `guard()` returns Allowed / Degraded / Halted:
+`platform/spend.py` meters every provider call. `guard()` returns Allowed / Degraded / Halted:
 soft cap degrades **audio to cache-only**, hard cap halts all paid calls. Caps live in
 `config.SPEND_SOFT_CAP_USD` / `SPEND_HARD_CAP_USD`, are editable in Settings, and persist to
 `.env` — **the running app must be restarted to pick up a new cap**. The meter resets monthly.
@@ -202,6 +209,8 @@ fix a bug, ask which gate would have caught it and add that gate — that is why
 
 - [`app/core/AGENTS.md`](app/core/AGENTS.md) — schema, migrations, the evidence log, the belief
   estimator, every tunable knob.
+- [`app/platform/AGENTS.md`](app/platform/AGENTS.md) — the provider gateway, the spend meter, and
+  the static language registry. The one door to every external API.
 - [`app/engine/AGENTS.md`](app/engine/AGENTS.md) — the envelope contract, the rulebook, identity
   resolution, local-first annotation, chat two-pass, the set generators.
 - [`app/services/AGENTS.md`](app/services/AGENTS.md) — providers, spend, TTS, word selection,

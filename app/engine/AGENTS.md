@@ -6,15 +6,17 @@ Generate, self-annotate, verify, and identify all study material. This is what m
 reveal, adaptive furigana, and evidence posting work everywhere for free: every word on screen
 already knows what it is.
 
-Imports `app/core/`, and — **in 9 of its files, 20 call sites** — `app/services/` for providers,
-prompt language data, the content pool, the frontier and the living documents. The intended layering
-is core-only, and the project rail states it as the law; that is aspiration, not fact, and it has
-been untrue for a long time. Written down here so the next session does not discover it by surprise
-and does not deepen it casually. **Never `app/web/`** — that one is real.
+Imports `app/core/` and `app/platform/` — the model gateway and the language registry are below
+this layer, which is why `app/platform/` exists.
 
-The engine keeps its own `ChatMessage` queries in `twopass.py` rather than going through
-`services/transcript.py`: moving the two-pass chat machinery deserves a commit where the e2e run is
-the point of the change.
+**Five files still import `app/services/`**, listed in
+`tests/test_architecture_law.py::INVERSION_DEBT`: the four generators and `twopass.py` fetch their
+own learner context and persist their own output. That is orchestration and it belongs to a
+service; Step 5c-2 of the module plan inverts it and empties the list. The list may only shrink —
+a sixth file fails the suite immediately.
+
+The engine also keeps its own `ChatMessage` queries in `twopass.py` rather than going through
+`services/transcript.py`; that moves with the inversion.
 
 ## Ownership
 

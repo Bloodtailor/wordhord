@@ -38,7 +38,7 @@ def ensure_items(language: str) -> dict:
         cached = get_state(s, key)
     if cached:
         return cached
-    from app.services import providers
+    from app.platform import providers
     items = None
     for _attempt in range(3):  # regenerate on malformed JSON; temp varies output
         raw = providers.deepseek_chat(
