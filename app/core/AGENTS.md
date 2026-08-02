@@ -67,7 +67,7 @@ required by invariant 3.
 | `reader_canon:{lang}` | the Canon Shelf blob |
 | `weather:{user}:{lang}` · `tl_def:{lang}:{lexeme_id}` | weather answers · cached target-language definitions |
 | `hoard_portrait:{user}:{lang}` | the generated hoard portrait |
-| `{activity}_job:{user}:{lang}` | poll state for background generators |
+| `job:{kind}:{user}:{lang}[:{extra}]` | poll state for background generators, written only by `services/jobs.py` |
 | `audit_v4` · `unlocks_seen:{user}:{lang}` | pitch-accent audit result · unlock-celebration dedupe |
 
 ### Gotchas that have already cost a session

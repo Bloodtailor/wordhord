@@ -32,6 +32,12 @@ rooms need the same behavior it lands here; when they need the same *constant*, 
   `phrase_card`, `custom_card`, `revise_card`, `tl_definition`, `black_book_entries`.
 - `fsrs_adapter.py` · `content_pool.py` · `unlocks.py` (thresholds from config; suggestions never
   gate) · `celebrations.py` (one queue — rooms enqueue, Home fires).
+- `jobs.py` — **the** background job: `key(kind, user, lang, extra)` builds the one key scheme,
+  `start(key, work)` runs `work` in a thread behind single-flight and writes its outcome, and
+  `status(key)` is the poll surface. `work` returns a dict merged into the done state, or `None`
+  for a clean failure; an exception becomes `{"status": "failed", "detail": …}` rather than being
+  swallowed. Liveness is tracked in-process on purpose — a `working` row left behind by a killed
+  process must not wedge its key forever.
 
 **The living documents**
 - `memories.py` — two LLM-maintained documents in `app_state`, both editable in the Atlas:
@@ -84,8 +90,9 @@ rooms need the same behavior it lands here; when they need the same *constant*, 
   sometimes picks a formal-but-valid reading (鶏肉 → けいにく) — correct, just not colloquial.
 - **`ELEVENLABS_MODEL` is `eleven_turbo_v2_5` on purpose** — it honors `language_code`, while
   `multilingual_v2` guesses per clip and reads kanji as Mandarin on short text.
-- **Nothing here generates content on a request thread.** Slow chains belong in a thread with a
-  poll key (rail invariant 8).
+- **Nothing here generates content on a request thread.** Slow chains go through `jobs.start`
+  (rail invariant 8). Do not hand-roll a thread and a poll key — that is how five copies with
+  four incompatible key schemes happened, two of them missing the language.
 
 ### Kanji (ja only, guarded at every call site)
 
@@ -121,4 +128,4 @@ spend and cannot reproduce cap degradation.
 
 ## Child DOX Index
 
-No children. `app/services/` is flat and owns all 22 modules directly.
+No children. `app/services/` is flat and owns all 23 modules directly.

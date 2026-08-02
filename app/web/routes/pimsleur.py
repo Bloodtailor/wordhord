@@ -4,18 +4,17 @@ on-demand button + auto when ≥15 due items (scheduler hook)."""
 from __future__ import annotations
 
 import json
-import threading
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import select
 
 from app.core import evidence
-from app.core.db import get_state, session_scope, set_state
+from app.core.db import get_state, session_scope
 from app.core.models import Content, User
 from app.engine import envelope as eng_envelope
 from app.engine import prompts
-from app.services import frontier, languages, providers
+from app.services import frontier, jobs, languages, providers
 from app.web import render
 
 router = APIRouter()
@@ -45,22 +44,47 @@ def episodes(lang: str = Depends(render.lang_param), user: int = 1):
 async def generate(req: Request):
     b = await req.json()
     lang, user = languages.req_lang(b), b.get("user", 1)
-    key = f"episode_job:{user}"
-    with session_scope() as s:
-        set_state(s, key, {"status": "working"})
 
-    def worker():
-        try:
-            cid = _generate_episode(lang, user)
-            with session_scope() as s:
-                set_state(s, key, {"status": "done", "content_id": cid}
-                          if cid else {"status": "failed"})
-        except Exception as e:
-            with session_scope() as s:
-                set_state(s, key, {"status": "failed", "detail": str(e)[:120]})
+    def work():
+        cid = _generate_episode(lang, user)
+        return {"content_id": cid} if cid else None
 
-    threading.Thread(target=worker, daemon=True).start()
-    return {"ok": True, "job": key}
+    return jobs.start(jobs.key("episode", user, lang), work)
+
+
+EPISODE_MAX_TOKENS = 8000
+MIN_SEGMENTS = 20
+
+
+class EpisodeUnusable(RuntimeError):
+    """The model answered but the script can't be used. Raised, not returned
+    as None, so the reason reaches the poll state — a bare "failed" after a
+    full-price generation call tells the learner (and the next session)
+    nothing about what went wrong."""
+
+
+def _script_from(raw: str) -> dict:
+    """Parse an episode script and say plainly why it isn't usable.
+
+    Both failures here are the same underlying event: a long script runs
+    into the token ceiling and stops mid-JSON. `parse_llm_json` repairs the
+    brackets, so it usually surfaces as a short segment list rather than a
+    parse error.
+    """
+    try:
+        script = eng_envelope.parse_llm_json(raw)
+    except (json.JSONDecodeError, ValueError) as e:
+        raise EpisodeUnusable(
+            f"the episode script came back unreadable after {len(raw)} "
+            f"characters ({e}) — the model most likely ran into the "
+            f"{EPISODE_MAX_TOKENS}-token ceiling mid-script") from e
+    segments = script.get("segments", [])
+    if len(segments) < MIN_SEGMENTS:
+        raise EpisodeUnusable(
+            f"the episode script stopped short — {len(segments)} segments "
+            f"from {len(raw)} characters, and an episode needs at least "
+            f"{MIN_SEGMENTS}")
+    return script
 
 
 def _generate_episode(lang: str, user: int) -> int | None:
@@ -77,14 +101,10 @@ def _generate_episode(lang: str, user: int) -> int | None:
             lang, "generate_episode", DUE_WORDS=due_words,
             KNOWN_SAMPLE=generators._known_sample(lang, user),
             NATIVE_NAME=native)}],
-        json_mode=True, temperature=0.7, max_tokens=8000)["text"]
-    try:
-        script = eng_envelope.parse_llm_json(raw)
-    except (json.JSONDecodeError, ValueError):
-        return None
-    segments = script.get("segments", [])
-    if len(segments) < 20:
-        return None
+        json_mode=True, temperature=0.7,
+        max_tokens=EPISODE_MAX_TOKENS)["text"]
+    script = _script_from(raw)
+    segments = script["segments"]
     ja_lines = [sg["text"] for sg in segments
                 if sg.get("type") == "target" and sg.get("text")]
     from app.engine import twopass
@@ -107,8 +127,7 @@ def _generate_episode(lang: str, user: int) -> int | None:
 
 @router.get("/api/pimsleur/job")
 def job(key: str):
-    with session_scope() as s:
-        return get_state(s, key) or {"status": "unknown"}
+    return jobs.status(key)
 
 
 @router.get("/api/pimsleur/script/{content_id}")
@@ -146,24 +165,15 @@ async def build_audio(req: Request):
     """Stitches one episode's segments into a single downloadable clip —
     a background job like /generate, polled via the generic /job endpoint."""
     b = await req.json()
+    lang, user = languages.req_lang(b), b.get("user", 1)
     content_id = int(b["content_id"])
-    key = f"audio_job:{content_id}"
-    with session_scope() as s:
-        set_state(s, key, {"status": "working"})
 
-    def worker():
+    def work():
         from app.services import lesson_audio
-        try:
-            path = lesson_audio.build(content_id)
-            with session_scope() as s:
-                set_state(s, key, {"status": "done"} if path
-                          else {"status": "failed"})
-        except Exception as e:
-            with session_scope() as s:
-                set_state(s, key, {"status": "failed", "detail": str(e)[:120]})
+        path = lesson_audio.build(content_id)
+        return {"path": path} if path else None
 
-    threading.Thread(target=worker, daemon=True).start()
-    return {"ok": True, "job": key}
+    return jobs.start(jobs.key("audio", user, lang, str(content_id)), work)
 
 
 @router.get("/api/pimsleur/audio/{content_id}")

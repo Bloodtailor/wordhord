@@ -5,17 +5,16 @@ extra TTS cost). Four comprehension questions, generated fresh every listen
 from __future__ import annotations
 
 import json
-import threading
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
 from app.core import evidence
-from app.core.db import get_state, session_scope, set_state
+from app.core.db import session_scope
 from app.core.models import Content
 from app.engine import rulebook
-from app.services import languages, providers, tts_cache
+from app.services import jobs, languages, providers, tts_cache
 from app.web import render
 
 router = APIRouter()
@@ -68,29 +67,18 @@ async def generate(req: Request):
     freezes uvicorn's event loop and with it the whole app."""
     b = await req.json()
     lang, user = languages.req_lang(b), b.get("user", 1)
-    key = f"listening_job:{user}:{lang}"
-    with session_scope() as s:
-        set_state(s, key, {"status": "working"})
 
-    def worker():
+    def work():
         from app.engine.generators import extensive_listening as gen
-        try:
-            cid = gen.generate(lang, user)
-            with session_scope() as s:
-                set_state(s, key, {"status": "done", "content_id": cid}
-                          if cid else {"status": "failed"})
-        except Exception as e:
-            with session_scope() as s:
-                set_state(s, key, {"status": "failed", "detail": str(e)[:120]})
+        cid = gen.generate(lang, user)
+        return {"content_id": cid} if cid else None
 
-    threading.Thread(target=worker, daemon=True).start()
-    return {"ok": True, "job": key}
+    return jobs.start(jobs.key("listening", user, lang), work)
 
 
 @router.get("/api/listening/job")
 def job(key: str):
-    with session_scope() as s:
-        return get_state(s, key) or {"status": "unknown"}
+    return jobs.status(key)
 
 
 @router.get("/api/listening/episode/{content_id}")

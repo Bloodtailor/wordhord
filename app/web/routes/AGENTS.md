@@ -44,7 +44,7 @@ exactly this reason.
 | Room | What it is | Notes that bite |
 |---|---|---|
 | `reader.py` | **One** reading room — graded reading, the annotation layer, and karaoke listen-along, unified. Planning-first chapter generation, real continuation, sentence-safe pagination, per-language expandable canon. | `content.retelling_of` groups attempts at a work; `content.story_id` groups the chapters of *one* attempt. Pre-v6 rows are singleton `legacy:` stories and must never be offered continuation. Chapter generation and karaoke prep are background jobs. |
-| `listening.py` | Extensive listening — long fitted audio at +1. | **The reference background-job implementation** (`listening_job:` + `/api/listening/job`). Its synchronous version froze the entire event loop. |
+| `listening.py` | Extensive listening — long fitted audio at +1. | **The reference background-job caller** — `jobs.start(...)` plus a `/api/listening/job` endpoint that just returns `jobs.status(key)`. Its synchronous version froze the entire event loop. |
 | `eavesdropper.py` | Two natives at real speed; a reveal ladder from blur to caught. Decoding is tap-per-contraction. | Topics come from *interests*, never personal facts. `make()` still generates synchronously — convert it if it ever freezes the app. |
 | `pimsleur.py` | Hands-free ten-minute audio lessons with expanding pauses. | Production evidence is tagged self-reported-weak, honestly. Whole-episode WAV is stitched by `services/lesson_audio.py`. |
 | `dojo.py` | Shadowing and chorusing against a model voice. No scores — observations. | Runs the V-3 ASR audit **live at first use** by design. The stock native voice is always available; a trained voice id is optional. |

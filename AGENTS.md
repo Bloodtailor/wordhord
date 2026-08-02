@@ -71,9 +71,10 @@ data/               ALL runtime state, gitignored, portable
 7. **Money is metered and visible.** Every provider call records spend; audio degrades at the soft
    cap **with a banner**. Silent degradation is a bug — it has shipped twice.
 8. **Slow generation never runs inside `async def`.** A synchronous LLM chain in an async handler
-   freezes the whole uvicorn event loop and the entire app goes unresponsive. Use a thread plus an
-   `{activity}_job:{user}:{lang}` poll state; `routes/listening.py` is the reference.
-   `generators/eavesdrop.py`'s caller still has the old shape — fix it if it ever bites.
+   freezes the whole uvicorn event loop and the entire app goes unresponsive. Hand the work to
+   `services/jobs.py` — `jobs.start(jobs.key(kind, user, lang, extra), work)` — and let the client
+   poll `jobs.status`. It is single-flight, so a double-click cannot buy the same generation
+   twice. `generators/eavesdrop.py`'s caller still runs synchronously — move it if it ever bites.
 
 ### Where state lives (all under `data/`, all gitignored, all portable)
 

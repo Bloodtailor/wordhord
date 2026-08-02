@@ -10,7 +10,6 @@ app_state; "suggest more" endpoints grow the same cache on demand.
 from __future__ import annotations
 
 import json
-import threading
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
@@ -21,7 +20,7 @@ from app.core.db import get_state, session_scope, set_state
 from app.core.models import Content
 from app.engine import envelope as eng_envelope
 from app.engine import prompts
-from app.services import content_pool, karaoke_audio, languages, providers
+from app.services import content_pool, jobs, karaoke_audio, languages, providers
 from app.web import render
 
 router = APIRouter()
@@ -243,27 +242,17 @@ async def retell(req: Request):
     original = bool(b.get("original"))
     topic = b.get("topic", "")
     intensive = bool(b.get("intensive"))
-    key = f"retell_job:{user}:{work_id or topic or 'original'}"
-    with session_scope() as s:
-        set_state(s, key, {"status": "working"})
-
-    def worker():
+    def work():
         from app.engine import generators
-        try:
-            cid = generators.gen_reader_chapter(
-                lang, user,
-                retelling_of="" if original else work_id,
-                work_title=title, topic=topic, intensive=intensive,
-                story_title=title)
-            with session_scope() as s:
-                set_state(s, key, {"status": "done", "content_id": cid}
-                          if cid else {"status": "failed"})
-        except Exception as e:
-            with session_scope() as s:
-                set_state(s, key, {"status": "failed", "detail": str(e)[:120]})
+        cid = generators.gen_reader_chapter(
+            lang, user,
+            retelling_of="" if original else work_id,
+            work_title=title, topic=topic, intensive=intensive,
+            story_title=title)
+        return {"content_id": cid} if cid else None
 
-    threading.Thread(target=worker, daemon=True).start()
-    return {"ok": True, "job": key}
+    return jobs.start(
+        jobs.key("retell", user, lang, work_id or topic or "original"), work)
 
 
 @router.post("/api/reader/continue")
@@ -289,33 +278,23 @@ async def continue_story(req: Request):
         retelling_of = chapters[-1].retelling_of
         intensive = bool((chapters[-1].difficulty_meta or {}).get("intensive"))
         topic = (chapters[-1].topics or [""])[0]
-    key = f"retell_job:{user}:{story_id}"
-    with session_scope() as s:
-        set_state(s, key, {"status": "working"})
-
-    def worker():
+    def work():
         from app.engine import generators
-        try:
-            cid = generators.gen_reader_chapter(
-                lang, user, retelling_of=retelling_of, work_title=story_title,
-                topic=topic, intensive=intensive, chapter=next_chapter,
-                story_id=story_id, story_title=story_title,
-                prior_chapters=prior)
-            with session_scope() as s:
-                set_state(s, key, {"status": "done", "content_id": cid}
-                          if cid else {"status": "failed"})
-        except Exception as e:
-            with session_scope() as s:
-                set_state(s, key, {"status": "failed", "detail": str(e)[:120]})
+        cid = generators.gen_reader_chapter(
+            lang, user, retelling_of=retelling_of, work_title=story_title,
+            topic=topic, intensive=intensive, chapter=next_chapter,
+            story_id=story_id, story_title=story_title,
+            prior_chapters=prior)
+        return {"content_id": cid} if cid else None
 
-    threading.Thread(target=worker, daemon=True).start()
-    return {"ok": True, "job": key}
+    # its own kind, so continuing story X can't collide with retelling a
+    # work whose id happens to read the same
+    return jobs.start(jobs.key("chapter", user, lang, story_id), work)
 
 
 @router.get("/api/reader/job")
 def job(key: str):
-    with session_scope() as s:
-        return get_state(s, key) or {"status": "unknown"}
+    return jobs.status(key)
 
 
 # ------------------------------------------------------------------ reading

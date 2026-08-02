@@ -162,7 +162,7 @@ never import each other (enforced). The distance to the vision is concentrated i
   - **Done when:** gate green over the whole tree; full suite green; chat, flashcards, atlas,
     reader played in preview under a non-ja active language without passing explicit `lang`.
 
-- [ ] **Step 2 — One background-job service** *(size S)*
+- [x] **Step 2 — One background-job service** *(size S)* — done 2026-08-01, see Session log
   - New `services/jobs.py`: `start(key, fn)` (thread + single-flight + error capture into the
     poll state) and `status(key)`; standard key scheme `job:{kind}:{user}:{lang}[:{extra}]`.
   - Migrate the five hand-rolled variants: `routes/listening.py:71`, `routes/pimsleur.py:52`
@@ -390,3 +390,44 @@ never import each other (enforced). The distance to the vision is concentrated i
   alone **on purpose** — those are genuine ja logic and belong to Step 7's hook protocol, which
   has its own grep gate. Step 1's gate targets *defaults* only, so it will not fight Step 7.
   Step 2's `episode_job:{user}` key bug is still there, untouched, as planned.
+
+- **2026-08-01 · Step 2 · One background-job service — SHIPPED.**
+  **What shipped.** `services/jobs.py`: `key(kind, user, lang, extra)` · `start(key, work)` ·
+  `status(key)`. All five hand-rolled variants migrated — listening generate, pimsleur generate,
+  pimsleur audio build, reader retell, reader continue — and the three duplicate `/job` endpoints
+  now just return `jobs.status(key)`. `work()` returns a dict merged into the done state or
+  `None` for a clean failure; an exception becomes `{"status": "failed", "detail": …}`.
+  **Beyond the brief, because the five copies were hiding it.**
+  - **Single-flight was missing everywhere**, not just the key bug. A double-click started a
+    second identical LLM chain and paid for it twice. Verified in the browser: three concurrent
+    POSTs to `/api/listening/generate` produced one episode and two `already_running: true`;
+    same for the pimsleur audio build, which is the expensive one (that single build cost $1.54
+    of ElevenLabs on its own).
+  - `episode_job:{user}` losing the language is fixed and *demonstrated*: firing ja and ko
+    episode generations together now yields `job:episode:1:ja` and `job:episode:1:ko` resolving
+    independently (`failed` and `done` at the same time). Under the old key the second would have
+    overwritten the first's status.
+  - `audio_job:{content_id}` and both `retell_job:` keys also gained user+language. Reader
+    continue moved to its own `chapter` kind so continuing story X cannot collide with retelling
+    a work whose id reads the same.
+  - `status()` now refuses keys without the `job:` prefix. The poll endpoints hand the client's
+    key straight to `get_state`, which indexes *all* of `app_state`.
+  **One pre-existing bug found while verifying, and fixed.** Pimsleur episode generation is flaky
+  at its 8000-token ceiling: a long script truncates, `parse_llm_json` repairs the brackets, and
+  `_generate_episode` returned `None` — so the job reported a bare `failed` **after paying for a
+  full generation call**, telling the learner nothing. It now raises `EpisodeUnusable` with the
+  segment count and character count, and `_script_from` is a small pure function so the reason is
+  unit-testable. Three of my ja attempts failed this way and three succeeded; the LLM output size
+  sits right at the ceiling. **Raising `max_tokens` or asking for shorter episodes is the real
+  fix and I left it alone** — it changes episode length, which is a pedagogy call, not plumbing.
+  **Verification.** Suite 109 green · pyflakes clean · `e2e_synthetic` 20/20 (it drives the
+  reader retell job) · all five poll flows played on a **copy** of the real DB: a listening
+  episode generated (12s), a かぐや姫 retelling plus a coherent chapter 2 on the same `story_id`,
+  ja+ko pimsleur episodes, and an audio build producing a 41.8 MB WAV that serves at 200. Spend
+  metered correctly throughout ($1.58 for the session). No console or server errors.
+  **For the next session (Step 3).** Do not hand-roll another thread+poll pair; `jobs.start` is
+  the only way in now, and `app/services/AGENTS.md` says so. The fire-and-forget threads
+  (`chat.retro`, media warmers, `hoard_portrait`, `dev` image warm, `games`, `journal`,
+  `word_services`) were deliberately left alone — they have no poll surface and nothing waits on
+  them. `generators/eavesdrop.py` still generates synchronously (rail invariant 8 notes it);
+  moving it to `jobs.start` is a small, obvious follow-up whenever it bites.
