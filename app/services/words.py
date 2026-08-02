@@ -164,6 +164,27 @@ def black_book_entries(s: OrmSession, user: int, language: str,
     return out
 
 
+def black_book_ids(s: OrmSession, user: int, language: str,
+                   include_struck: bool = True) -> set[int]:
+    """Which words are in the book. The Atlas wants the *unstruck* ones —
+    those are the words still capped at familiar — while the leech query
+    wants every word ever entered, so it never re-suggests a conquest."""
+    q = select(BlackBook.lexeme).where(
+        BlackBook.user == user, BlackBook.language == language)
+    if not include_struck:
+        q = q.where(BlackBook.struck_ts.is_(None))
+    return set(s.execute(q).scalars())
+
+
+def black_book_count(s: OrmSession, user: int, language: str) -> int:
+    """Unstruck entries — the number Home shows."""
+    return len(black_book_ids(s, user, language, include_struck=False))
+
+
+def black_book_entry(s: OrmSession, entry_id: int | None) -> BlackBook | None:
+    return s.get(BlackBook, entry_id or 0)
+
+
 def add_black_book(s: OrmSession, user: int, language: str, lexeme_id: int,
                    note: str = "") -> bool:
     exists = s.execute(select(BlackBook.id).where(

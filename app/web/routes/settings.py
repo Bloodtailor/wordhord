@@ -151,7 +151,7 @@ def export_json(user: int = 1, lang: str = Depends(render.lang_param), download:
     """JSON export = the whole story (evidence + lexicon + state).
     Default response reports WHERE the file landed (pywebview has no
     download UI); ?download=1 streams the file itself."""
-    from app.core.models import Evidence
+    from app.core import evidence
     from app.services import lexicon
     out_path = config.DATA_DIR / f"wordhord-export-{lang}.json"
     with session_scope() as s:
@@ -162,8 +162,7 @@ def export_json(user: int = 1, lang: str = Depends(render.lang_param), download:
             "evidence": [{"ts": e.ts.isoformat(), "item": e.item_id,
                           "type": e.item_type, "channel": e.channel,
                           "signal": e.signal, "activity": e.activity}
-                         for e in s.query(Evidence).filter_by(
-                             user=user, language=lang)],
+                         for e in evidence.all_for(s, user, lang)],
         }
     out_path.write_text(json.dumps(data, ensure_ascii=False, indent=1),
                         encoding="utf-8")

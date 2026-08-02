@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
 from app.core.db import session_scope
-from app.core.models import JournalEntry, Memory
+from app.core.models import JournalEntry
 from app.services import content_pool, languages, memories, providers
 from app.web import render
 
@@ -47,11 +47,7 @@ def list_entries(user: int = 1, lang: str = Depends(render.lang_param)):
                         "private": e.private,
                         "ts": e.ts.strftime("%Y-%m-%d")})
         # a prompt from memories
-        mems = [m.text for m in s.execute(select(Memory).where(
-            Memory.user == user, Memory.language == lang,
-            Memory.deleted == False,  # noqa: E712
-            Memory.private == False,  # noqa: E712
-            Memory.kind == "interest")).scalars()][:5]
+        mems = memories.interest_topics(s, user, lang, limit=5)
     prompt = None
     if mems:
         import random

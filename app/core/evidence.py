@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, distinct, func, select
 from sqlalchemy.orm import Session as OrmSession
 
 from app.core import config, estimator
@@ -70,6 +70,70 @@ def recompute(s: OrmSession, user: int, language: str):
     seen = {(ev.item_type, ev.item_id) for ev in rows}
     for item_type, item_id in seen:
         _refresh_status(s, user, language, item_type, item_id)
+
+
+# ------------------------------------------------------------ reading it
+# The log is the source of truth (invariant 1), so the rooms that ask it
+# questions — Home's heat map and welcome-back line, the Atlas's
+# calibration, the Black Book's leech query, the Settings export — ask
+# here rather than assembling their own queries against the table.
+
+def total_count(s: OrmSession, user: int, language: str) -> int:
+    return s.execute(select(func.count()).select_from(Evidence).where(
+        Evidence.user == user, Evidence.language == language)).scalar() or 0
+
+
+def for_item_type(s: OrmSession, user: int, language: str,
+                  item_type: str) -> list[Evidence]:
+    return list(s.execute(select(Evidence).where(
+        Evidence.user == user, Evidence.language == language,
+        Evidence.item_type == item_type)).scalars())
+
+
+def all_for(s: OrmSession, user: int, language: str) -> list[Evidence]:
+    """Every row, for the Settings export — the whole story."""
+    return list(s.execute(select(Evidence).where(
+        Evidence.user == user, Evidence.language == language)).scalars())
+
+
+def daily_counts(s: OrmSession, user: int, language: str,
+                 since: dt.date) -> dict[str, int]:
+    """{"2026-08-02": 41, …} — Home's activity heat map."""
+    rows = s.execute(select(func.date(Evidence.ts), func.count()).where(
+        Evidence.user == user, Evidence.language == language,
+        Evidence.ts >= since).group_by(func.date(Evidence.ts))).all()
+    return {str(d): int(n) for d, n in rows}
+
+
+def distinct_items_since(s: OrmSession, user: int, language: str,
+                         since: dt.datetime, signals) -> int:
+    """How many different words earned one of these signals lately — Home's
+    'words you used this week'."""
+    return s.execute(select(func.count(func.distinct(Evidence.item_id))).where(
+        Evidence.user == user, Evidence.language == language,
+        Evidence.ts >= since,
+        Evidence.signal.in_(tuple(signals)))).scalar() or 0
+
+
+def last_ts(s: OrmSession, user: int, language: str):
+    """When this learner was last here. Written as UTC and read back naive,
+    so compare it against a naive UTC now."""
+    return s.execute(select(func.max(Evidence.ts)).where(
+        Evidence.user == user, Evidence.language == language)).scalar()
+
+
+def fail_tallies(s: OrmSession, user: int, language: str,
+                 signals) -> list[tuple[int, int, int]]:
+    """(item_id, failures, distinct days) — the Black Book's leech query.
+    Distinct DAYS is the point: three failures in one bad evening is a bad
+    evening, not a leech."""
+    return [(int(i), int(n), int(d)) for i, n, d in s.execute(
+        select(Evidence.item_id, func.count(),
+               func.count(distinct(func.date(Evidence.ts))))
+        .where(Evidence.user == user, Evidence.language == language,
+               Evidence.item_type == "lexeme",
+               Evidence.signal.in_(tuple(signals)))
+        .group_by(Evidence.item_id)).all()]
 
 
 def explain(s: OrmSession, user: int, item_type: str, item_id: int,

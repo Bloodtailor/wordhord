@@ -6,13 +6,11 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
-from sqlalchemy import func, select
-
 from app.core import estimator, evidence
 from app.core.db import session_scope
-from app.core.models import Evidence, KnowledgeState
 from app.services import cards as cards_svc
 from app.services import languages, lexicon, memories, spend
+from app.services import words as words_svc
 from app.web import render
 
 router = APIRouter()
@@ -43,12 +41,9 @@ def page(request: Request):
 
 def _deliberate_sets(s, user: int, lang: str) -> tuple[set, set, set]:
     """(queued, carded, black-booked) lexeme ids — the learn list."""
-    from app.core.models import BlackBook
     queued = cards_svc.queued_item_ids(s, user, lang)
     carded = cards_svc.carded_item_ids(s, user, lang)
-    booked = set(s.execute(select(BlackBook.lexeme).where(
-        BlackBook.user == user, BlackBook.language == lang,
-        BlackBook.struck_ts.is_(None))).scalars())
+    booked = words_svc.black_book_ids(s, user, lang, include_struck=False)
     return queued, carded, booked
 
 
@@ -66,24 +61,18 @@ def words(status: str = "", q: str = "", lang: str = Depends(render.lang_param),
     with session_scope() as s:
         queued, carded, booked = _deliberate_sets(s, user, lang)
         learn_ids = queued | carded | booked
-        qy = select(KnowledgeState).where(
-            KnowledgeState.user == user, KnowledgeState.language == lang,
-            KnowledgeState.item_type == "lexeme",
-            KnowledgeState.channel == estimator.OVERALL)
-        if status == "learn":
-            qy = qy.where(KnowledgeState.item_id.in_(learn_ids or {-1}))
-        elif status:
-            qy = qy.where(KnowledgeState.status == status)
+        ids: set[int] | None = learn_ids if status == "learn" else None
         if kanji_q:
             from app.services import kanji_service
-            match_ids: set[int] | None = None
+            match: set[int] | None = None
             for ch in kanji_q:
-                ids = kanji_service.lexeme_ids_with(s, ch)
-                match_ids = ids if match_ids is None else (match_ids & ids)
-            qy = qy.where(KnowledgeState.item_id.in_(match_ids or {-1}))
+                found = kanji_service.lexeme_ids_with(s, ch)
+                match = found if match is None else (match & found)
+            ids = match if ids is None else (ids & (match or set()))
         # a text query filters in Python — scan wide, cap the output instead
-        rows = s.execute(qy.order_by(KnowledgeState.last_seen.desc())
-                         .limit(2000 if q_text else limit)).scalars().all()
+        rows = estimator.browse(
+            s, user, lang, status="" if status == "learn" else status,
+            item_ids=ids, limit=2000 if q_text else limit)
         out = []
         for ks in rows:
             if len(out) >= limit:
@@ -103,12 +92,7 @@ def words(status: str = "", q: str = "", lang: str = Depends(render.lang_param),
                         "has_card": lx.id in carded,
                         "in_black_book": lx.id in booked,
                         "gloss": gloss})
-        counts = dict(s.execute(
-            select(KnowledgeState.status, func.count()).where(
-                KnowledgeState.user == user, KnowledgeState.language == lang,
-                KnowledgeState.item_type == "lexeme",
-                KnowledgeState.channel == estimator.OVERALL)
-            .group_by(KnowledgeState.status)).all())
+        counts = estimator.status_counts(s, user, lang)
         counts["learn"] = len(learn_ids)
     return {"words": out, "counts": counts}
 
@@ -152,15 +136,12 @@ def truth(lang: str = Depends(render.lang_param), user: int = 1):
     """Calibration: per band, mean predicted P(known) vs observed positive
     rate over recent behavioral evidence. Shown even when unflattering."""
     with session_scope() as s:
-        total_ev = s.execute(select(func.count()).select_from(Evidence).where(
-            Evidence.user == user, Evidence.language == lang)).scalar() or 0
+        total_ev = evidence.total_count(s, user, lang)
         if total_ev < 60:
             return {"calibrating": True,
                     "note": "calibrating — come back in a week"}
         bands = {}
-        rows = s.execute(select(Evidence).where(
-            Evidence.user == user, Evidence.language == lang,
-            Evidence.item_type == "lexeme")).scalars().all()
+        rows = evidence.for_item_type(s, user, lang, "lexeme")
         lex_band: dict[int, int] = {}
         for ev in rows:
             if ev.item_id not in lex_band:
@@ -173,10 +154,7 @@ def truth(lang: str = Depends(render.lang_param), user: int = 1):
                 slot["pos"] += 1
             elif ev.signal in NEGATIVE:
                 slot["neg"] += 1
-        ks_rows = s.execute(select(KnowledgeState).where(
-            KnowledgeState.user == user, KnowledgeState.language == lang,
-            KnowledgeState.item_type == "lexeme",
-            KnowledgeState.channel == estimator.OVERALL)).scalars().all()
+        ks_rows = estimator.states(s, user, lang)
         for ks in ks_rows:
             band = lex_band.get(ks.item_id)
             if band is None:

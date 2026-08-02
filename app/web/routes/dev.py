@@ -9,11 +9,9 @@ import datetime as dt
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
-from sqlalchemy import delete, select
 
 from app.core import estimator, evidence
 from app.core.db import session_scope, set_state
-from app.core.models import Celebration, KnowledgeState
 from app.services import (cards, celebrations, languages, lexicon, media,
                           transcript, unlocks, wing_pool)
 from app.web import registry, render
@@ -58,11 +56,8 @@ async def grant_words(req: Request):
     pool = wing_pool.ensure_pool(lang)
     granted = 0
     with session_scope() as s:
-        fam_ids = set(s.execute(select(KnowledgeState.item_id).where(
-            KnowledgeState.user == user, KnowledgeState.language == lang,
-            KnowledgeState.item_type == "lexeme",
-            KnowledgeState.channel == estimator.OVERALL,
-            KnowledgeState.status.in_(("familiar", "mastered")))).scalars())
+        fam_ids = estimator.item_ids_with_status(
+            s, user, lang, ("familiar", "mastered"))
         for lex_id in pool["ids"]:
             if granted >= n:
                 break
@@ -191,9 +186,7 @@ async def clear_celebrations(req: Request):
     b = await req.json()
     user, lang = b.get("user", 1), languages.req_lang(b)
     with session_scope() as s:
-        s.execute(delete(Celebration).where(
-            Celebration.user == user, Celebration.language == lang,
-            Celebration.fired_ts.is_(None)))
+        celebrations.clear_pending(s, user, lang)
     return {"ok": True}
 
 

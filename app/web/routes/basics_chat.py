@@ -11,7 +11,6 @@ import threading
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
-from sqlalchemy import select
 
 from app.core.db import session_scope
 from app.engine import prompts, twopass
@@ -44,13 +43,8 @@ def _stage(prof) -> int:
 
 def _known_set(s, user, lang) -> set[str]:
     from app.core import estimator
-    from app.core.models import KnowledgeState
     from app.services import lexicon
-    ids = s.execute(select(KnowledgeState.item_id).where(
-        KnowledgeState.user == user, KnowledgeState.language == lang,
-        KnowledgeState.item_type == "lexeme",
-        KnowledgeState.channel == estimator.OVERALL,
-        KnowledgeState.status != "unseen")).scalars().all()
+    ids = estimator.seen_item_ids(s, user, lang)
     known = set()
     for lx in lexicon.by_ids(s, ids):
         known.add(lx.lemma)

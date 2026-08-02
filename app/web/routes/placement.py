@@ -8,6 +8,7 @@ import random
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
+from sqlalchemy import func, select
 
 from app.core.db import get_state, session_scope, set_state
 from app.core.models import PlacementRecord
@@ -288,3 +289,23 @@ def results(user: int = 1, lang: str = Depends(render.lang_param)):
     if not state or state["rung"] != "done":
         return {"error": "not finished"}
     return state["results"]
+
+
+@router.get("/results", response_class=HTMLResponse)
+def results_page(request: Request, user: int = 1, lang: str = ""):
+    """The verdict screen placement.html sends the learner to. It lived in
+    `home.py`, which is the only reason Home read `placement_record` at
+    all — a placement page belongs to placement."""
+    with session_scope() as s:
+        if not lang:
+            lang = languages.active_language(s, user)
+        state = get_state(s, _key(user, lang)) or {}
+        res = state.get("results", {})
+        native = profiles.native_language(s, user)
+        n_records = s.execute(select(func.count()).select_from(PlacementRecord)
+                              .where(PlacementRecord.user == user,
+                                     PlacementRecord.language == lang)).scalar() or 0
+        return render.templates.TemplateResponse(request, "results.html", {
+            "res": res, "lang": lang, "native": native,
+            "checkup": n_records > 1,          # spec: re-test framed as a check-up
+            "wing": res.get("verdict") == "wing"})

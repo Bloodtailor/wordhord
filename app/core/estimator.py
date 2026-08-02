@@ -154,6 +154,67 @@ def familiar_plus_count(s: OrmSession, user: int, language: str,
         KnowledgeState.status.in_(("familiar", "mastered")))).scalar() or 0
 
 
+def item_ids_with_status(s: OrmSession, user: int, language: str, statuses,
+                         item_type: str = "lexeme") -> set[int]:
+    """Which items sit at one of these statuses — the wing's known-word
+    filter, `/dev`'s grant targets, Home's garden coverage."""
+    return set(s.execute(select(KnowledgeState.item_id).where(
+        KnowledgeState.user == user, KnowledgeState.language == language,
+        KnowledgeState.item_type == item_type,
+        KnowledgeState.channel == OVERALL,
+        KnowledgeState.status.in_(tuple(statuses)))).scalars())
+
+
+def seen_item_ids(s: OrmSession, user: int, language: str,
+                  item_type: str = "lexeme") -> set[int]:
+    """Everything met at all. `unseen` rows exist — a word can have a
+    knowledge row and still never have been met — so this is not "every
+    row", and reading it as such is how a beginner gets offered chips
+    built from words they have never seen."""
+    return set(s.execute(select(KnowledgeState.item_id).where(
+        KnowledgeState.user == user, KnowledgeState.language == language,
+        KnowledgeState.item_type == item_type,
+        KnowledgeState.channel == OVERALL,
+        KnowledgeState.status != "unseen")).scalars())
+
+
+def status_counts(s: OrmSession, user: int, language: str,
+                  item_type: str = "lexeme") -> dict[str, int]:
+    """{"familiar": 113, …} — the Atlas's ladder tallies."""
+    return {str(k): int(n) for k, n in s.execute(
+        select(KnowledgeState.status, func.count()).where(
+            KnowledgeState.user == user, KnowledgeState.language == language,
+            KnowledgeState.item_type == item_type,
+            KnowledgeState.channel == OVERALL)
+        .group_by(KnowledgeState.status)).all()}
+
+
+def states(s: OrmSession, user: int, language: str,
+           item_type: str = "lexeme") -> list[KnowledgeState]:
+    """Every overall belief — the Atlas's calibration plot."""
+    return list(s.execute(select(KnowledgeState).where(
+        KnowledgeState.user == user, KnowledgeState.language == language,
+        KnowledgeState.item_type == item_type,
+        KnowledgeState.channel == OVERALL)).scalars())
+
+
+def browse(s: OrmSession, user: int, language: str, *, status: str = "",
+           item_ids: set[int] | None = None, limit: int = 200,
+           item_type: str = "lexeme") -> list[KnowledgeState]:
+    """The Atlas's word list: most recently seen first, optionally narrowed
+    to one status or to a set of ids (the learn list, a kanji search)."""
+    q = select(KnowledgeState).where(
+        KnowledgeState.user == user, KnowledgeState.language == language,
+        KnowledgeState.item_type == item_type,
+        KnowledgeState.channel == OVERALL)
+    if item_ids is not None:
+        q = q.where(KnowledgeState.item_id.in_(item_ids or {-1}))
+    if status:
+        q = q.where(KnowledgeState.status == status)
+    return list(s.execute(q.order_by(KnowledgeState.last_seen.desc())
+                          .limit(limit)).scalars())
+
+
 def mastered_count(s: OrmSession, user: int, language: str,
                    item_type: str = "lexeme") -> int:
     return s.execute(select(func.count()).select_from(KnowledgeState).where(

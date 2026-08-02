@@ -31,6 +31,15 @@ def pending(s: OrmSession, user: int, language: str) -> list[Celebration]:
         Celebration.fired_ts.is_(None)).order_by(Celebration.id)).scalars().all()
 
 
+def clear_pending(s: OrmSession, user: int, language: str):
+    """Drop everything queued but not yet shown — `/dev`'s reset, so a
+    ceremony can be triggered again from a clean queue."""
+    from sqlalchemy import delete
+    s.execute(delete(Celebration).where(
+        Celebration.user == user, Celebration.language == language,
+        Celebration.fired_ts.is_(None)))
+
+
 def fire(s: OrmSession, celebration_id: int):
     row = s.get(Celebration, celebration_id)
     if row and row.fired_ts is None:

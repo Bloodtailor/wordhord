@@ -7,13 +7,11 @@ import datetime as dt
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy import func, select
-
-from app.core import config, estimator
+from app.core import config, estimator, evidence
 from app.core.db import get_state, session_scope
-from app.core.models import BlackBook, Evidence, KnowledgeState
 from app.services import (cards, celebrations, languages, profiles as
                           profiles_svc, spend, unlocks)
+from app.services import words as words_svc
 from app.web import registry, render
 
 router = APIRouter()
@@ -75,12 +73,9 @@ def _garden_coverage(s, user, lang) -> float:
     except Exception:
         return 0.0
     ids = {sym["id"] for sym in first}
-    rows = s.execute(select(KnowledgeState.item_id).where(
-        KnowledgeState.user == user, KnowledgeState.language == lang,
-        KnowledgeState.item_type == "symbol",
-        KnowledgeState.channel == estimator.OVERALL,
-        KnowledgeState.status.in_(("familiar", "mastered")))).scalars().all()
-    known = sum(1 for i in rows if i in ids)
+    rows = estimator.item_ids_with_status(
+        s, user, lang, ("familiar", "mastered"), item_type="symbol")
+    known = len(rows & ids)
     return min(1.0, known / max(1, len(ids)))
 
 
@@ -188,9 +183,7 @@ def _heatmap(s, user, lang) -> dict:
     today = dt.date.today()
     # the Monday four weeks before this week's Monday: 5 aligned rows
     start = today - dt.timedelta(days=today.weekday() + 28)
-    rows = dict(s.execute(select(func.date(Evidence.ts), func.count()).where(
-        Evidence.user == user, Evidence.language == lang,
-        Evidence.ts >= start).group_by(func.date(Evidence.ts))).all())
+    rows = evidence.daily_counts(s, user, lang, start)
 
     def lvl(n):
         return 0 if n == 0 else 1 if n < 10 else 2 if n < 50 else 3
@@ -199,7 +192,7 @@ def _heatmap(s, user, lang) -> dict:
         week = []
         for dow in range(7):
             d = start + dt.timedelta(days=w * 7 + dow)
-            n = int(rows.get(d.isoformat(), 0))
+            n = rows.get(d.isoformat(), 0)
             week.append({"d": d.isoformat(), "n": n, "lvl": lvl(n),
                          "future": d > today})
         weeks.append(week)
@@ -208,24 +201,18 @@ def _heatmap(s, user, lang) -> dict:
 
 def _hoard_ctx(s, user, lang, prof) -> dict:
     from app.services import hoard_portrait
-    from app.services import words as words_svc
     mastered = estimator.mastered_count(s, user, lang)
     fam = estimator.familiar_plus_count(s, user, lang)
     week_ago = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7)
-    weekly = s.execute(select(func.count(func.distinct(Evidence.item_id))).where(
-        Evidence.user == user, Evidence.language == lang,
-        Evidence.ts >= week_ago,
-        Evidence.signal.in_(tuple(estimator.PRODUCE_POSITIVE)))).scalar() or 0
+    weekly = evidence.distinct_items_since(s, user, lang, week_ago,
+                                           estimator.PRODUCE_POSITIVE)
     due_cards = cards.due_count(s, user, lang)
-    bb_count = s.execute(select(func.count()).select_from(BlackBook).where(
-        BlackBook.user == user, BlackBook.language == lang,
-        BlackBook.struck_ts.is_(None))).scalar() or 0
+    bb_count = words_svc.black_book_count(s, user, lang)
     # long absence? Asked of the evidence log — the source of truth for
     # "when was this learner last here" (invariant 1). It used to ask the
     # `session` table, which nothing ever wrote, so the welcome-back line
     # could never appear.
-    last = s.execute(select(func.max(Evidence.ts)).where(
-        Evidence.user == user, Evidence.language == lang)).scalar()
+    last = evidence.last_ts(s, user, lang)
     # ts is written as UTC and read back naive, so compare against naive UTC
     utc_now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     absent = last is not None and \
@@ -280,25 +267,6 @@ async def fire_celebration(req: Request):
     with session_scope() as s:
         celebrations.fire(s, b["id"])
     return {"ok": True}
-
-
-@router.get("/results", response_class=HTMLResponse)
-def results_page(request: Request, user: int = 1, lang: str = ""):
-    from app.core.models import PlacementRecord
-    with session_scope() as s:
-        if not lang:
-            from app.services import languages
-            lang = languages.active_language(s, user)
-        state = get_state(s, f"placement_state:{user}:{lang}") or {}
-        res = state.get("results", {})
-        native = profiles_svc.native_language(s, user)
-        n_records = s.execute(select(func.count()).select_from(PlacementRecord)
-                              .where(PlacementRecord.user == user,
-                                     PlacementRecord.language == lang)).scalar() or 0
-        return render.templates.TemplateResponse(request, "results.html", {
-            "res": res, "lang": lang, "native": native,
-            "checkup": n_records > 1,          # spec: re-test framed as a check-up
-            "wing": res.get("verdict") == "wing"})
 
 
 @router.post("/api/home/graduate")

@@ -7,11 +7,8 @@ import datetime as dt
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
-from sqlalchemy import distinct, func, select
-
-from app.core import config
+from app.core import config, evidence
 from app.core.db import session_scope
-from app.core.models import BlackBook, Evidence
 from app.services import languages, lexicon
 from app.services import words as words_svc
 from app.web import render
@@ -49,15 +46,8 @@ def list_book(user: int = 1, lang: str = Depends(render.lang_param)):
 
 def _suggestions(s, user: int, lang: str) -> list[dict]:
     """Leech query: >=N fails across >=M distinct days, not already in book."""
-    in_book = set(s.execute(select(BlackBook.lexeme).where(
-        BlackBook.user == user, BlackBook.language == lang)).scalars())
-    rows = s.execute(
-        select(Evidence.item_id, func.count(),
-               func.count(distinct(func.date(Evidence.ts))))
-        .where(Evidence.user == user, Evidence.language == lang,
-               Evidence.item_type == "lexeme",
-               Evidence.signal.in_(FAIL_SIGNALS))
-        .group_by(Evidence.item_id)).all()
+    in_book = words_svc.black_book_ids(s, user, lang)
+    rows = evidence.fail_tallies(s, user, lang, FAIL_SIGNALS)
     out = []
     for item_id, fails, days in rows:
         if item_id in in_book or fails < config.BLACK_BOOK_LEECH_FAILS \
@@ -85,7 +75,7 @@ async def add(req: Request):
 async def note(req: Request):
     b = await req.json()
     with session_scope() as s:
-        row = s.get(BlackBook, b["id"])
+        row = words_svc.black_book_entry(s, b["id"])
         if row:
             row.note = (b.get("note") or "")[:500]
     return {"ok": True}
@@ -96,12 +86,11 @@ async def strike(req: Request):
     """Conquered — struck through, kept forever."""
     b = await req.json()
     with session_scope() as s:
-        row = s.get(BlackBook, b["id"])
+        row = words_svc.black_book_entry(s, b["id"])
         if row and row.struck_ts is None:
             row.struck_ts = dt.datetime.now(dt.timezone.utc)
             s.flush()
             # striking lifts the familiar cap — re-derive the word's status
-            from app.core import evidence
             evidence.refresh_item_status(s, row.user, row.language,
                                          "lexeme", row.lexeme)
     return {"ok": True}

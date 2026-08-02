@@ -312,15 +312,29 @@ def _register_mwe(s: OrmSession, language: str, noun_tok: dict, suru_tok: dict,
     noun_tok["mwe_lexeme_id"] = suru_tok["mwe_lexeme_id"] = lx.id
 
 
-def _ensure_grammar(s: OrmSession, language: str, gp: dict) -> GrammarPoint:
+def ensure_grammar(s: OrmSession, language: str, canonical_id: str, *,
+                   display_name: str = "", pattern: str = "",
+                   register_tags: list | None = None) -> GrammarPoint:
+    """Find-or-create one grammar point. Identity is
+    (language, canonical_id) and it is decided here — the Eavesdropper's
+    decoder used to make its own rows, which is how two ids for one point
+    become possible."""
     row = s.execute(select(GrammarPoint).where(
         GrammarPoint.language == language,
-        GrammarPoint.canonical_id == gp["id"])).scalars().first()
+        GrammarPoint.canonical_id == canonical_id)).scalars().first()
     if row is None:
-        row = GrammarPoint(language=language, canonical_id=gp["id"],
-                           display_name=gp.get("name", gp["id"]),
-                           pattern=gp.get("surface_span", ""))
+        row = GrammarPoint(language=language, canonical_id=canonical_id,
+                           display_name=display_name or canonical_id,
+                           pattern=pattern,
+                           register_tags=register_tags or [])
         s.add(row)
         s.flush()
+    return row
+
+
+def _ensure_grammar(s: OrmSession, language: str, gp: dict) -> GrammarPoint:
+    row = ensure_grammar(s, language, gp["id"],
+                         display_name=gp.get("name", gp["id"]),
+                         pattern=gp.get("surface_span", ""))
     gp["grammar_id"] = row.id
     return row

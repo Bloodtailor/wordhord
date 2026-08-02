@@ -48,10 +48,9 @@ def test_copy_never_uses_banned_words():
 # The reason is the module plan: a room that queries spine tables by hand
 # cannot be lifted into `modules/<id>/` without dragging the schema with it.
 #
-# This is a RATCHET, not a wish. The rooms below still reach past the
-# services; they are listed so the number can only shrink. Migrating a room
-# means deleting its entry — and a room that appears here for the first time,
-# or grows a new table, fails immediately.
+# Step 5a made this a ratchet over 61 measured violations. Step 5b cleared
+# every one of them, so it is now simply the law: the allowlist below is
+# the complete set of tables any room may name, and anything else fails.
 
 OWN_TABLES = {
     "goldlist": {"GoldList", "GoldListEntry"},
@@ -64,56 +63,60 @@ OWN_TABLES = {
     "kanji_genesis": {"Kanji", "Component"},
 }
 
-# Step 5a baseline, measured 2026-08-02. Shrink it; never extend it.
-SPINE_DEBT = {
-    "atlas": {"BlackBook", "Evidence", "KnowledgeState"},
-    "basics_chat": {"KnowledgeState"},
-    "black_book": {"BlackBook", "Evidence"},
-    "dev": {"Celebration", "KnowledgeState"},
-    "eavesdropper": {"GrammarPoint"},
-    "home": {"BlackBook", "Evidence", "KnowledgeState", "PlacementRecord"},
-    "journal": {"Memory"},
-    "settings": {"Evidence"},
-}
+
+def _model_names(tree: ast.AST) -> set[str]:
+    """Every model a file names, however it reached for it: a direct
+    `from app.core.models import X`, or an `import app.core.models` /
+    `from app.core import models` followed by `models.X` — the obvious way
+    around an import-only check."""
+    names: set[str] = set()
+    aliases: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "app.core.models":
+            names |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module == "app.core":
+            aliases |= {a.asname or a.name for a in node.names
+                        if a.name == "models"}
+        elif isinstance(node, ast.Import):
+            aliases |= {a.asname for a in node.names
+                        if a.name == "app.core.models" and a.asname}
+    if aliases:
+        names |= {n.attr for n in ast.walk(tree)
+                  if isinstance(n, ast.Attribute)
+                  and isinstance(n.value, ast.Name) and n.value.id in aliases}
+    return names
 
 
-def _spine_imports() -> dict[str, set[str]]:
+def _spine_tables() -> dict[str, set[str]]:
     found: dict[str, set[str]] = {}
     for py in sorted(ROUTES.glob("*.py")):
         if py.name == "__init__.py":
             continue
-        tree = ast.parse(py.read_text(encoding="utf-8"))
-        tables = {a.name for node in ast.walk(tree)
-                  if isinstance(node, ast.ImportFrom)
-                  and node.module == "app.core.models"
-                  for a in node.names}
+        tables = _model_names(ast.parse(py.read_text(encoding="utf-8")))
         tables -= OWN_TABLES.get(py.stem, set())
         if tables:
-            found[py.stem] = tables
+            found[py.stem] = sorted(tables)
     return found
 
 
 def test_no_room_reaches_past_services_into_the_spine():
-    actual = _spine_imports()
-    new_rooms = sorted(set(actual) - set(SPINE_DEBT))
-    grew = {room: sorted(actual[room] - SPINE_DEBT[room])
-            for room in actual if room in SPINE_DEBT
-            and actual[room] - SPINE_DEBT[room]}
-    assert not new_rooms, (
-        f"rooms newly reaching into the spine: {new_rooms} — go through "
-        f"app/services/ instead (see app/services/cards.py for the shape)")
-    assert not grew, (
-        f"rooms reaching into MORE spine tables than before: {grew} — go "
-        f"through app/services/ instead")
+    offenders = _spine_tables()
+    assert not offenders, (
+        f"rooms reaching past the services into the spine: {offenders} — go "
+        f"through app/services/ instead. `cards.py`, `content_pool.py`, "
+        f"`lexicon.py`, `transcript.py` and `profiles.py` are the shape: "
+        f"name the operation the room performs, not the table.")
 
 
-def test_the_spine_debt_list_is_honest():
-    """A room that has been migrated must be struck from the list, or the
-    ratchet stops meaning anything."""
-    actual = _spine_imports()
-    stale = {room: sorted(SPINE_DEBT[room] - actual.get(room, set()))
-             for room in SPINE_DEBT
-             if SPINE_DEBT[room] - actual.get(room, set())}
+def test_every_own_table_is_still_owned():
+    """The allowlist is the room's own activity table — if a room stops
+    using one, the entry goes, or the law quietly loosens."""
+    stale = {}
+    for room, tables in OWN_TABLES.items():
+        py = ROUTES / f"{room}.py"
+        used = _model_names(ast.parse(py.read_text(encoding="utf-8"))) \
+            if py.exists() else set()
+        if tables - used:
+            stale[room] = sorted(tables - used)
     assert not stale, (
-        "SPINE_DEBT lists imports that are already gone — delete them so the "
-        f"ratchet keeps its teeth: {stale}")
+        f"OWN_TABLES allows tables these rooms no longer name: {stale}")

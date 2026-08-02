@@ -5,11 +5,9 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
-from sqlalchemy import select
-
 from app.core import evidence
 from app.core.db import get_state, session_scope, set_state
-from app.core.models import GrammarPoint
+from app.engine import identity
 from app.services import content_pool, languages, tts_cache
 from app.web import render
 
@@ -91,15 +89,9 @@ async def decode(req: Request):
     user, lang = b.get("user", 1), languages.req_lang(b)
     surface, canonical = b.get("surface", ""), b.get("canonical", "")
     with session_scope() as s:
-        gp = s.execute(select(GrammarPoint).where(
-            GrammarPoint.language == lang,
-            GrammarPoint.canonical_id == canonical)).scalars().first()
-        if gp is None:
-            gp = GrammarPoint(language=lang, canonical_id=canonical,
-                              display_name=canonical,
-                              register_tags=["casual", "contraction"])
-            s.add(gp)
-            s.flush()
+        gp = identity.ensure_grammar(
+            s, lang, canonical, display_name=canonical,
+            register_tags=["casual", "contraction"])
         evidence.post(s, user=user, language=lang, item_type="grammar",
                       item_id=gp.id, channel="hear", signal="listen_understood",
                       activity="eavesdropper")
