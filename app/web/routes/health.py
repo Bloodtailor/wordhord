@@ -13,6 +13,17 @@ from fastapi import APIRouter
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": "health",
+    "title": "Health",
+    "emoji": "❤",
+    "href": "/api/health",
+    "kind": "core",
+    "wing": "both",
+    "unlock": {},
+    "home": False,
+}
+
 
 @router.get("/api/health")
 def health():

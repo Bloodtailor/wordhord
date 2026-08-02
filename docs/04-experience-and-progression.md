@@ -95,8 +95,10 @@ celebration always, comparison and shame never, no streaks anywhere.
 
 ## The unlock tree
 
-Thresholds are config knobs (`config.UNLOCK_THRESHOLDS`, counted over **familiar+** words per D1).
-The **design** values:
+Each room states its own threshold in its own `MANIFEST` (counted over **familiar+** words per
+D1); `app/web/registry.py` collects them. A threshold is a precondition for the activity to work,
+not a reward gate, so it belongs to the room it gates — there is no central table.
+The values, which are the design values:
 
 | Feature | Unlocks at |
 |---|---|
@@ -114,12 +116,14 @@ The **design** values:
 | Islands · Journal | 200 familiar+ |
 | Eavesdropper | 300 familiar+ |
 
-> **Note:** the shipped config is currently **lowered for testing** — every familiar+ gate is
-> capped at ≤50 so all activities are reachable without grinding vocabulary. The design values
-> above (in the `config.py` comments) are restored before the app goes in front of a fresh learner.
+> **Testing:** these are the real numbers now — they were lowered to ≤50 for months, which is how
+> they came to survive only in `# was N` comments. To reach everything without grinding
+> vocabulary, flip **open every room** on `/dev` (or launch with `WORDHORD_DEV_UNLOCK_ALL=1`).
+> The thresholds stay honest; the bypass is the thing that moves.
 
-The **Dojo** carries a runtime mic gate; the **Pitch** room carries a V-4 data gate and, because
-V-4 failed, **hides itself** behind an honest banner. Unlocks are one-time celebrations that
+The **Pitch** room declares a V-4 data gate in its manifest and, because V-4 failed, **hides
+itself** behind an honest banner. (The **Dojo**'s mic gate is a client-side fact of using the
+room — it has never been a server-side unlock condition.) Unlocks are one-time celebrations that
 *introduce* the feature; suggestions are never gates — navigation stays free once a room is open.
 
 ## CEFR system

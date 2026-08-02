@@ -14,6 +14,18 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": "daily_set",
+    "title": "Daily Set",
+    "emoji": "📅",
+    "href": "/daily-set",
+    "kind": "room",
+    "wing": "main",
+    "unlock": {"familiar_plus": 30},
+    "home": True,
+}
+
+
 SETS = {
     5: [("flashcards", "⚡ a handful of cards", "/flashcards"),
         ("chat", "💬 two chat turns", "/chat")],

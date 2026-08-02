@@ -9,7 +9,7 @@ Everything else in the app is a view over what lives here.
 
 | File | Owns |
 |---|---|
-| `config.py` | **Every** tunable: paths, provider models, price table, spend caps, `SIGNAL_WEIGHTS`, mastery gates, `UNLOCK_THRESHOLDS`, register knobs, `WING_GAMES`, `GRADUATION`, symbol id bases. Also `write_env_key`. |
+| `config.py` | **Every** tunable: paths, provider models, price table, spend caps, `SIGNAL_WEIGHTS`, mastery gates, register knobs, `WING_GAMES`, `GRADUATION`, symbol id bases, `DEV_UNLOCK_ALL`. Also `write_env_key`. Unlock thresholds are **not** here — each room states its own in its `MANIFEST`. |
 | `models.py` | The SQLAlchemy schema — 31 tables, one portable `data/compendium.db`. |
 | `db.py` | Engine, `session_scope`, `init_db`, the `_migrate_vN` chain, staged backup restore, and `get_state`/`set_state` over the `app_state` KV table. |
 | `estimator.py` | Beta-belief knowledge model: `p_known`, `apply_signal`, `derive_item_status`, `familiar_plus_count`, `mastered_count`. (CEFR is graded by the LLM into the learning profile — the old counting estimate went in v8.) |

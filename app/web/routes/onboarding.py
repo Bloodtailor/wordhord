@@ -15,6 +15,18 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": "onboarding",
+    "title": "Onboarding",
+    "emoji": "🚪",
+    "href": "/onboarding",
+    "kind": "core",
+    "wing": "both",
+    "unlock": {},
+    "home": False,
+}
+
+
 ENV_PATH = config.REPO_ROOT / ".env"
 KEY_VARS = {"deepseek": "DEEPSEEK_API_KEY", "elevenlabs": "ELEVENLABS_API_KEY",
             "gemini": "GEMINI_API_KEY"}

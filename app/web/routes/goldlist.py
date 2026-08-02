@@ -16,6 +16,18 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": "goldlist",
+    "title": "Goldlist",
+    "emoji": "✒️",
+    "href": "/goldlist",
+    "kind": "room",
+    "wing": "main",
+    "unlock": {"familiar_plus": 50},
+    "home": True,
+}
+
+
 DISTILL_DAYS = 14
 
 

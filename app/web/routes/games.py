@@ -19,6 +19,18 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": "games",
+    "title": "Wing Games",
+    "emoji": "🎲",
+    "href": "/games",
+    "kind": "room",
+    "wing": "beginner",
+    "unlock": {},
+    "home": False,
+}
+
+
 SIMON_VERBS = [
     {"lemma": "ジャンプする", "reading": "じゃんぷする", "cmd": "ジャンプして！",
      "emoji": "🦘", "anim": "jump"},
@@ -33,6 +45,7 @@ SIMON_VERBS = [
     {"lemma": "食べる", "reading": "たべる", "cmd": "パンを たべて！", "emoji": "🍞",
      "anim": "eat"},
 ]
+
 
 WEATHER_QS = [
     {"icon": "🌡️", "q": "きょうは あついですか？", "opts": [["🥵", "あつい"], ["🥶", "さむい"],

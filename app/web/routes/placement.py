@@ -16,6 +16,18 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": "placement",
+    "title": "Placement",
+    "emoji": "📐",
+    "href": "/placement",
+    "kind": "core",
+    "wing": "both",
+    "unlock": {},
+    "home": False,
+}
+
+
 FRAMINGS = {"p1": "plc.rung_p1", "p2": "plc.rung_words", "p3": "plc.rung_words",
             "p4": "plc.rung_words", "p5": "plc.rung_chat"}
 

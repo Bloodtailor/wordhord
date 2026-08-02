@@ -11,6 +11,17 @@ from app.web import render
 
 router = APIRouter(prefix="/api/words")
 
+MANIFEST = {
+    "id": "word_services",
+    "title": "Word Services",
+    "emoji": "🔍",
+    "href": "",
+    "kind": "core",
+    "wing": "both",
+    "unlock": {},
+    "home": False,
+}
+
 
 @router.get("/popover")
 def get_popover(lexeme_id: int, sense_id: int | None = None,

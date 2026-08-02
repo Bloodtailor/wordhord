@@ -14,6 +14,13 @@ bundler. Imports `app/services/`, `app/engine/`, `app/core/`.
 - `templates/` — 29 Jinja templates. `base.html` is the shell: sidebar, language switcher, toasts,
   the `？` help overlay, and the health banner. `_hoard_guide.html` is a partial.
 - `static/` — `word_services.js`, `chat.js`, `games.js`, `ui.js`, `app.css`.
+- `registry.py` — **a room is declared once, in its own file.** Every route module carries a
+  `MANIFEST` (id, title, emoji, href, kind, wing, unlock, home, optional `gate`) and the registry
+  discovers them; nothing lists the rooms. `main.py` mounts what it finds, Home builds its tree
+  from it, and `services/unlocks.py` is handed `unlock_rules()` at the composition root. Deleting
+  a room's file removes it everywhere — `tests/test_modules.py` proves it. A module serving
+  several rooms (drills serves four) declares a list. Discovery is lazy because route modules
+  import the registry back.
 - `routes/` — one file per room. Has its own rail.
 
 ## Local Contracts

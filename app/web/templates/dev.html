@@ -49,6 +49,25 @@
     <button class="btn" data-post="/api/dev/celebrate" data-body='{"kind":"milestone","text":"100 words — a real hoard now."}'>fire milestone</button>
   </div>
   <div class="dev-row">
+    <label class="dev-toggle">
+      <input type="checkbox" id="dev-unlock-all" {{ 'checked' if unlock_all }}>
+      open every room (ignore thresholds)
+    </label>
+    <span class="small dim" id="dev-unlock-all-note">
+      the real preconditions stay real — this is the testing bypass</span>
+  </div>
+  <script>
+    document.getElementById('dev-unlock-all').onchange = async (e) => {
+      const on = e.target.checked;
+      await fetch('/api/dev/unlock_all', {method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({on})});
+      document.getElementById('dev-unlock-all-note').textContent =
+        on ? 'every room open — reload Home to see it'
+           : 'thresholds back in force — reload Home to see it';
+    };
+  </script>
+  <div class="dev-row">
     <button class="btn" data-post="/api/dev/unlock_check">re-check unlocks now</button>
     <button class="btn" data-post="/api/dev/clear_celebrations">clear pending celebrations</button>
   </div>

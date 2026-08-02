@@ -21,6 +21,17 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": "kanji_genesis",
+    "title": "Kanji Genesis",
+    "emoji": "㊙️",
+    "href": "/kanji",
+    "kind": "room",
+    "wing": "main",
+    "unlock": {"familiar_plus": 75, "kanji_bearing": 25},
+    "home": True,
+}
+
 
 def _ja_only(lang: str) -> dict | None:
     if lang != "ja":

@@ -19,6 +19,17 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": 'chat',
+    "title": 'Chat',
+    "emoji": '💬',
+    "href": '/chat',
+    "kind": 'core',
+    "wing": 'main',
+    "unlock": {},
+    "home": False,
+}
+
 
 @router.get("/chat")
 def chat_page(request: Request):

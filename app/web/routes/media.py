@@ -16,6 +16,17 @@ from app.web import render
 
 router = APIRouter(prefix="/api/media")
 
+MANIFEST = {
+    "id": "media",
+    "title": "Media",
+    "emoji": "🖼",
+    "href": "",
+    "kind": "core",
+    "wing": "both",
+    "unlock": {},
+    "home": False,
+}
+
 
 @router.get("/word/{lexeme_id}")
 def word_image(lexeme_id: int, lang: str = Depends(render.lang_param)):

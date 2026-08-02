@@ -17,6 +17,18 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": 'black_book',
+    "title": 'Black Book',
+    "emoji": '📓',
+    "href": '/black-book',
+    "kind": 'core',
+    "wing": 'both',
+    "unlock": {},
+    "home": False,
+}
+
+
 FAIL_SIGNALS = ("reveal_click", "produce_fail", "cloze_wrong", "fsrs_again",
                 "teacher_check_fail", "translation_fail")
 

@@ -21,6 +21,18 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": 'basics_chat',
+    "title": 'Basics Chat',
+    "emoji": '💬',
+    "href": '/basics-chat',
+    "kind": 'core',
+    "wing": 'beginner',
+    "unlock": {},
+    "home": False,
+}
+
+
 JA_CHARS = re.compile(r"[぀-ヿ一-鿿]")   # ja chip filter (word extraction)
 ALWAYS_OK_CHIPS = {"はい", "いいえ", "わかりません", "ときどき", "そうです",
                    "네", "아니요", "몰라요",

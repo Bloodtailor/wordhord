@@ -32,7 +32,9 @@ it).
 **Layers, and the law between them.**
 
 ```
-app/main.py         FastAPI app factory + pywebview window
+app/main.py         FastAPI app factory + pywebview window; the composition
+                    root — it mounts whatever rooms the registry discovers
+                    and hands their unlock rules down to services/
 app/audits.py       the V-* capability audits (V-4 gates the pitch room)
 app/core/           the spine   — imports nothing from services/ or web/
 app/engine/         content     — imports core only

@@ -17,6 +17,18 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": "garden",
+    "title": "Script Garden",
+    "emoji": "🌱",
+    "href": "/garden",
+    "kind": "room",
+    "wing": "beginner",
+    "unlock": {},
+    "home": False,
+}
+
+
 # legacy aliases (dev tools / older callers)
 HIRAGANA = script_service.JA_HIRAGANA
 KATAKANA = script_service.JA_KATAKANA

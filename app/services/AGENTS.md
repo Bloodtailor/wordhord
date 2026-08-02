@@ -30,8 +30,13 @@ rooms need the same behavior it lands here; when they need the same *constant*, 
   leads with it.
 - `words.py` — the Word Services back end: `popover`, `reveal`, `learn_this`, `mine_card`,
   `phrase_card`, `custom_card`, `revise_card`, `tl_definition`, `black_book_entries`.
-- `fsrs_adapter.py` · `content_pool.py` · `unlocks.py` (thresholds from config; suggestions never
-  gate) · `celebrations.py` (one queue — rooms enqueue, Home fires).
+- `fsrs_adapter.py` · `content_pool.py` · `celebrations.py` (one queue — rooms enqueue, Home
+  fires).
+- `unlocks.py` — evaluates each room's own precondition. It does **not** own the thresholds and
+  must not import the web layer to find them: `main.py` calls `set_rules_provider(...)` with the
+  registry's collector. `dev_unlock_all()` is the testing bypass (env default,
+  `/dev` toggle persisted in `app_state`) that replaced lowering the real numbers. Suggestions
+  never gate.
 - `jobs.py` — **the** background job: `key(kind, user, lang, extra)` builds the one key scheme,
   `start(key, work)` runs `work` in a thread behind single-flight and writes its outcome, and
   `status(key)` is the poll surface. `work` returns a dict merged into the done state, or `None`

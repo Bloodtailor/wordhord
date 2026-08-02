@@ -13,6 +13,18 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": "pitch",
+    "title": "Pitch",
+    "emoji": "🎵",
+    "href": "/pitch",
+    "kind": "room",
+    "wing": "main",
+    "unlock": {"familiar_plus": 50},
+    "home": True,
+    "gate": "audit_v4",
+}
+
 
 @router.get("/pitch", response_class=HTMLResponse)
 def page(request: Request):

@@ -19,6 +19,18 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": "pimsleur",
+    "title": "Audio Sessions",
+    "emoji": "📻",
+    "href": "/pimsleur",
+    "kind": "room",
+    "wing": "main",
+    "unlock": {"familiar_plus": 100},
+    "home": True,
+}
+
+
 @router.get("/pimsleur", response_class=HTMLResponse)
 def page(request: Request):
     with session_scope() as s:

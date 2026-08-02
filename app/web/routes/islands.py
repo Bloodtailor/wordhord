@@ -17,6 +17,17 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": "islands",
+    "title": "Islands",
+    "emoji": "🏝",
+    "href": "/islands",
+    "kind": "room",
+    "wing": "main",
+    "unlock": {"familiar_plus": 200},
+    "home": True,
+}
+
 
 @router.get("/islands", response_class=HTMLResponse)
 def page(request: Request):

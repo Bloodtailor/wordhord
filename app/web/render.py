@@ -20,30 +20,6 @@ STATIC_VERSION = str(int(max(
     (p.stat().st_mtime for p in _STATIC_DIR.glob("*")), default=0)))
 templates.env.globals["static_v"] = STATIC_VERSION
 
-FEATURE_LABELS = {
-    "atlas": ("🗺 Atlas", "/atlas"),
-    "flashcards": ("🗂 Flashcards", "/flashcards"),
-    "black_book": ("📓 Black Book", "/black-book"),
-    "cloze": ("✏️ Cloze", "/drills/cloze"),
-    "reorder": ("🔀 Reorder", "/drills/reorder"),
-    "stranger": ("🕵️ Spot the Stranger", "/drills/stranger"),
-    "dictation": ("🤝 Advice Line", "/drills/dictation"),
-    "reader": ("📖 Reader", "/reader"),
-    "extensive_listening": ("🎧 Listening", "/listening"),
-    "kanji_genesis": ("㊙️ Kanji Genesis", "/kanji"),
-    "dojo": ("🥋 Shadowing Dojo", "/dojo"),
-    "pimsleur": ("📻 Audio Sessions", "/pimsleur"),
-    "eavesdropper": ("🍜 Eavesdropper", "/eavesdropper"),
-    "islands": ("🏝 Islands", "/islands"),
-    "journal": ("📔 Journal", "/journal"),
-    "roleplay": ("🎭 Roleplay", "/roleplay"),
-    "bidirectional": ("↔️ Translation", "/bidirectional"),
-    "goldlist": ("✒️ Goldlist", "/goldlist"),
-    "daily_set": ("📅 Daily Set", "/daily-set"),
-    "pitch": ("🎵 Pitch", "/pitch"),
-}
-
-
 def lang_param(lang: str = "", user: int = 1) -> str:
     """THE language query parameter for every API route.
 

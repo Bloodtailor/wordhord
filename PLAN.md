@@ -203,7 +203,7 @@ never import each other (enforced). The distance to the vision is concentrated i
 
 ### Phase B — one room declaration, one access law (Steps 4–5)
 
-- [ ] **Step 4 — Room manifests + registry** *(size M — the module contract is born here)*
+- [x] **Step 4 — Room manifests + registry** *(size M)* — done 2026-08-02, see Session log
   - Each route module gains a `MANIFEST` dict: `id`, `title`, `emoji`, `href`, `kind`
     (`"room"`/`"language"`), **`wing`** (`"beginner"` | `"main"` | `"both"` — per A2), **`unlock`**
     (the module's own precondition: `{"familiar_plus": N}`, `{"queued": N}`, `{}` for always-on,
@@ -523,3 +523,41 @@ never import each other (enforced). The distance to the vision is concentrated i
   table with the real numbers in `# was N` comments — Step 4 restores them and adds
   `DEV_UNLOCK_ALL`. Note `home.py` iterates `UNLOCK_THRESHOLDS` directly to build the tree, and
   `render.FEATURE_LABELS` is the second declaration site; the registry replaces both.
+
+- **2026-08-02 · Step 4 · Room manifests + registry — SHIPPED. The module contract exists.**
+  **What shipped.** Every route module carries a `MANIFEST`; `app/web/registry.py` discovers them.
+  All four declaration sites are gone: `main.py`'s hardcoded 28-name list (rooms are *discovered*
+  now), `render.FEATURE_LABELS` (deleted), `config.UNLOCK_THRESHOLDS` (deleted — `grep` is
+  empty), and Home's hand-rolled tree. `drills.py` declares a **list** of four manifests, which is
+  the honest shape for a file serving four rooms and the shape `modules/drills/` will keep.
+  **The real thresholds are back**, restored from the `# was N` comments and cross-checked
+  against the design table in `docs/04` — they match exactly. Visible on Aaron's data: Reader now
+  says "37 words to go" (150 − 113), Eavesdropper 187, Islands/Journal 87. Before this, every gate
+  was ≤50 and effectively everything was open.
+  **The bypass that replaces lowering them:** `config.DEV_UNLOCK_ALL` (env `WORDHORD_DEV_UNLOCK_ALL`)
+  plus a persisted toggle on `/dev`. Verified in the browser **both ways**: on → 0 locked / 17
+  open; off → 5 locked again with the same word counts. The numbers never need editing again.
+  **The layering problem the plan didn't call out.** `services/unlocks.py` had to read rules that
+  now live in `app/web/`, and the rail forbids services importing web. Solved at the composition
+  root: `main.py` calls `unlocks.set_rules_provider(registry.unlock_rules)`. The dependency points
+  downward, and it is exactly the seam Step 6 needs when manifests move to `modules/<id>/` — only
+  `registry._module_sources()` changes.
+  **Declared gates, not special cases.** `pitch` carries `"gate": "audit_v4"` in its manifest;
+  `unlocks.py` no longer has `if feature == "pitch"`. Note the gate is **not** bypassed by
+  DEV_UNLOCK_ALL — verified: with the bypass on, Pitch still hides. That is deliberate. The
+  bypass skips *grinding*; V-4 failing is a truth about the feature, and the room's own banner is
+  the honest answer. Say so if Aaron wants to preview it anyway.
+  **Two things the baseline got wrong.** `sentence_mining` was in the threshold table as "a verb,
+  not a room" and had no route and no reader — dropped. And the Dojo's "mic gate at runtime",
+  promised in a config comment and in `docs/04`, **does not exist in the code** — there is no
+  server-side mic condition. I did not invent one; the doc now says plainly that it is a
+  client-side fact of using the room.
+  **Verification.** Suite 130 green (11 new in `tests/test_modules.py`) · pyflakes clean · e2e
+  20/20 · on a copy of the real DB: 25 routes all 200, Home's tree showing the restored numbers,
+  the bypass toggled both ways, `/dev` rendering it, plus Flashcards flipped and Cloze resumed.
+  No console or server errors. The deletion test removes `reader`, `pimsleur`, `goldlist` and
+  `drills` (all four of its rooms) from a temp copy of `routes/` and proves each leaves no
+  manifest, no threshold, no Home tile and no dead link.
+  **For the next session (Step 5).** The spine access law. Note `registry.routers()` already gives
+  you the room list for any per-room analysis, and `MANIFEST["kind"] == "core"` marks the rooms
+  that stay in `app/web/routes/` forever — useful for scoping the allowlist.

@@ -18,6 +18,17 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": "settings",
+    "title": "Settings",
+    "emoji": "⚙️",
+    "href": "/settings",
+    "kind": "core",
+    "wing": "both",
+    "unlock": {},
+    "home": False,
+}
+
 
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, user: int = 1, lang: str = ""):

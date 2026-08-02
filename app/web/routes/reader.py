@@ -25,6 +25,18 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": "reader",
+    "title": "Reader",
+    "emoji": "📖",
+    "href": "/reader",
+    "kind": "room",
+    "wing": "main",
+    "unlock": {"familiar_plus": 150},
+    "home": True,
+}
+
+
 CANON_PATH = config.REPO_ROOT / "content"
 
 

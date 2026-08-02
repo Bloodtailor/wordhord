@@ -133,32 +133,17 @@ CALIBRATION_FASTTRACK_MIN_OBS = 4.0
 CALIBRATION_EVIDENCE_CAP = 200    # fast-track ends here; calibrating flips off
 
 # ------------------------------------------------------- unlocks (D1: familiar+)
-# TESTING (2026-07-13, Aaron's ask): every familiar_plus gate capped under 50
-# so all activities are reachable without grinding vocabulary first. Restore
-# the original numbers (in comments) before this goes back in front of him.
-UNLOCK_THRESHOLDS = {
-    "flashcards":   {"queued": 10},
-    "black_book":   {},                       # first auto leech OR manual: always
-    "cloze":        {"familiar_plus": 30},
-    "reorder":      {"familiar_plus": 40},
-    "stranger":     {"familiar_plus": 45},    # was 50
-    "dictation":    {"familiar_plus": 20},
-    "reader":       {"familiar_plus": 45},    # was 150
-    "kanji_genesis": {"familiar_plus": 45, "kanji_bearing": 25},  # was 75
-    "dojo":         {"familiar_plus": 45},    # was 50; + mic gate at runtime
-    "pimsleur":     {"familiar_plus": 45},    # was 100
-    "eavesdropper": {"familiar_plus": 45},    # was 300
-    "islands":      {"familiar_plus": 45},    # was 200
-    "journal":      {"familiar_plus": 45},    # was 200
-    "roleplay":     {"familiar_plus": 45},    # was 150
-    "bidirectional": {"familiar_plus": 45},   # was 100
-    "goldlist":     {"familiar_plus": 45},    # was 50
-    "extensive_listening": {"familiar_plus": 45},  # was 100
-    "pitch":        {"familiar_plus": 45},    # was 50; + V-4 data gate
-    "daily_set":    {"familiar_plus": 30},
-    "atlas":        {},                       # always visible
-    "sentence_mining": {},                    # a verb, not a room
-}
+# Every room states its OWN unlock precondition, in its own MANIFEST
+# (Aaron, A2: a threshold is a precondition for the activity to work, not a
+# reward gate, so it belongs to the thing it gates). `app/web/registry.py`
+# collects them; there is no central table any more.
+#
+# DEV_UNLOCK_ALL opens every room regardless — this is the switch that
+# replaced editing the thresholds down for testing, which is how the real
+# numbers got lost in `# was N` comments for weeks. Toggle it on /dev, or
+# set WORDHORD_DEV_UNLOCK_ALL=1 before launch.
+DEV_UNLOCK_ALL = os.getenv(
+    "WORDHORD_DEV_UNLOCK_ALL", "").strip().lower() in ("1", "true", "yes")
 
 # ------------------------------------------------------------ chat register
 REGISTER_CLIMB_TURNS = 3          # consecutive comprehension turns to climb

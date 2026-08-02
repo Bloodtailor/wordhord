@@ -14,9 +14,20 @@ from app.core.db import get_state, session_scope
 from app.core.models import (BlackBook, Card, Evidence, KnowledgeState,
                              Profile, User)
 from app.services import celebrations, languages, spend, unlocks
-from app.web import render
+from app.web import registry, render
 
 router = APIRouter()
+
+MANIFEST = {
+    "id": 'home',
+    "title": 'Home',
+    "emoji": '🏠',
+    "href": '/',
+    "kind": 'core',
+    "wing": 'both',
+    "unlock": {},
+    "home": False,
+}
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -224,19 +235,19 @@ def _hoard_ctx(s, user, lang, prof) -> dict:
     utc_now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     absent = last is not None and \
         (utc_now - last).days >= config.LONG_ABSENCE_DAYS
-    # unlock tree
+    # unlock tree — the rooms that exist, saying what they each need. A
+    # deleted room simply isn't in the registry, so it leaves no tile behind.
     state = unlocks.unlocked(s, user, lang)
-    v4_pass = bool((get_state(s, "audit_v4") or {}).get("pass"))
     tree = []
-    for feature, req in config.UNLOCK_THRESHOLDS.items():
-        if feature in ("atlas", "sentence_mining", "black_book"):
-            continue
-        if feature == "pitch" and not v4_pass:
-            continue  # V-4 failed: the room hides (its route shows the banner)
-        label = render.FEATURE_LABELS.get(feature, (feature, "#"))
+    for m in registry.home_rooms():
+        gate = m.get("gate")
+        if gate and not (get_state(s, gate) or {}).get("pass"):
+            continue  # a failed data gate hides the room (pitch: V-4)
+        req = m["unlock"]
         need = req.get("familiar_plus", req.get("queued", 0))
-        tree.append({"feature": feature, "label": label[0], "href": label[1],
-                     "open": state.get(feature, False),
+        tree.append({"feature": m["id"],
+                     "label": f"{m['emoji']} {m['title']}", "href": m["href"],
+                     "open": state.get(m["id"], False),
                      "to_go": max(0, need - fam)})
     tree.sort(key=lambda t: (not t["open"], t["to_go"]))
     # Atlas lives in the sidebar now (Aaron, 2026-07-13) — not in the tree

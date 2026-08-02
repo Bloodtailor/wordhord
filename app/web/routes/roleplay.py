@@ -13,6 +13,18 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": "roleplay",
+    "title": "Roleplay",
+    "emoji": "🎭",
+    "href": "/roleplay",
+    "kind": "room",
+    "wing": "main",
+    "unlock": {"familiar_plus": 150},
+    "home": True,
+}
+
+
 SCENARIOS = {
     "konbini": {"name": "コンビニ", "emoji": "🏪", "partner": "a convenience-store clerk",
                 "goal": "buy something and answer the standard questions"},

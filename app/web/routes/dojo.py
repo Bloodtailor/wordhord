@@ -20,6 +20,18 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": "dojo",
+    "title": "Shadowing Dojo",
+    "emoji": "🥋",
+    "href": "/dojo",
+    "kind": "room",
+    "wing": "main",
+    "unlock": {"familiar_plus": 50},
+    "home": True,
+}
+
+
 WIZARD_LINES = ["こんにちは、よろしくおねがいします。",
                 "きょうは いい てんきですね。",
                 "にほんごを べんきょうしています。"]

@@ -17,6 +17,17 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": 'flashcards',
+    "title": 'Flashcards',
+    "emoji": '🗂',
+    "href": '/flashcards',
+    "kind": 'core',
+    "wing": 'both',
+    "unlock": {"queued": 10},
+    "home": True,
+}
+
 
 @router.get("/flashcards", response_class=HTMLResponse)
 def page(request: Request):

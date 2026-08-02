@@ -14,6 +14,7 @@ gate here exists because the defect it catches already shipped once.
 | `test_estimator_gates.py` | The mastery gates: exposure excluded from the days gate, fast-track expiry, the Black Book cap. |
 | `test_hygiene.py` | pyflakes-clean over `app/` and `tests/`; the `append(...).style` JS footgun that killed nine rooms at once; and hardcoded `"ja"` language defaults (`services/languages.py` is the only place allowed a fallback). |
 | `test_dox.py` | The `AGENTS.md` hierarchy: index integrity, coverage, and — the important one — that paths, symbols, and the schema version named in any doc still exist. Declared archives and the forward-tense `PLAN.md` are exempt. |
+| `test_modules.py` | The module contract: every room declares a complete `MANIFEST`, ids are unique, no route module is undeclared, the **real** unlock thresholds are the shipped ones, `DEV_UNLOCK_ALL` works both ways — and deleting a room's file removes it from the manifests, the thresholds and Home's tree with nothing left dangling. |
 | `test_pay_once.py` | Never being charged twice for one generation: duplicate calls collapse whether they overlap or land back-to-back, regenerating still works, failures aren't held — and **every paid provider call carries the decorator**, which is the gate that keeps it fixed. |
 | `test_jobs.py` | The background-job service: the key scheme carries the language, single-flight stops a double-click buying two generations, and a worker's exception reaches the poll state. |
 | `test_local_annotate.py` | The local-first annotation path and its fallback. |

@@ -11,14 +11,25 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import delete, select
 
-from app.core import config, estimator, evidence
+from app.core import estimator, evidence
 from app.core.db import session_scope, set_state
 from app.core.models import (Card, ChatMessage, Celebration, KnowledgeState,
                              Lexeme, Queue)
 from app.services import celebrations, languages, media, unlocks, wing_pool
-from app.web import render
+from app.web import registry, render
 
 router = APIRouter()
+
+MANIFEST = {
+    "id": "dev",
+    "title": "Dev",
+    "emoji": "🛠",
+    "href": "/dev",
+    "kind": "core",
+    "wing": "both",
+    "unlock": {},
+    "home": False,
+}
 
 
 @router.get("/dev", response_class=HTMLResponse)
@@ -36,7 +47,8 @@ def dev_page(request: Request, user: int = 1, lang: str = Depends(render.lang_pa
                            placed=(prof.placed if prof else False),
                            fam=fam, symbols=sym, queued=len(queued),
                            snap=snap,
-                           features=sorted(config.UNLOCK_THRESHOLDS))
+                           unlock_all=unlocks.dev_unlock_all(s),
+                           features=sorted(registry.unlock_rules()))
 
 
 @router.post("/api/dev/grant_words")
@@ -201,6 +213,24 @@ async def due_cards(req: Request):
             c.due = now
         n = len(cards)
     return {"ok": True, "cards_due": n}
+
+
+@router.get("/api/dev/unlock_all")
+def unlock_all_state():
+    with session_scope() as s:
+        return {"on": unlocks.dev_unlock_all(s)}
+
+
+@router.post("/api/dev/unlock_all")
+async def set_unlock_all(req: Request):
+    """THE testing bypass. Every room opens regardless of its threshold, so
+    the real preconditions can stay real — lowering them for testing is what
+    lost the true numbers in `# was N` comments for weeks."""
+    b = await req.json()
+    on = bool(b.get("on"))
+    with session_scope() as s:
+        set_state(s, unlocks.DEV_UNLOCK_STATE_KEY, {"on": on})
+    return {"ok": True, "on": on}
 
 
 @router.post("/api/dev/unlock_check")

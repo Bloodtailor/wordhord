@@ -18,6 +18,50 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = [
+    {
+        "id": "cloze",
+        "title": "Cloze",
+        "emoji": "✏️",
+        "href": "/drills/cloze",
+        "kind": "room",
+        "wing": "main",
+        "unlock": {"familiar_plus": 30},
+        "home": True,
+    },
+    {
+        "id": "reorder",
+        "title": "Reorder",
+        "emoji": "🔀",
+        "href": "/drills/reorder",
+        "kind": "room",
+        "wing": "main",
+        "unlock": {"familiar_plus": 40},
+        "home": True,
+    },
+    {
+        "id": "stranger",
+        "title": "Spot the Stranger",
+        "emoji": "🕵️",
+        "href": "/drills/stranger",
+        "kind": "room",
+        "wing": "main",
+        "unlock": {"familiar_plus": 50},
+        "home": True,
+    },
+    {
+        "id": "dictation",
+        "title": "Advice Line",
+        "emoji": "🤝",
+        "href": "/drills/dictation",
+        "kind": "room",
+        "wing": "main",
+        "unlock": {"familiar_plus": 20},
+        "home": True,
+    },
+]
+
+
 DRILLS = {"cloze", "reorder", "stranger", "dictation"}
 # route key → generator kind (the dictation path keeps its unlock key and
 # URL; the room itself is the Advice Line now)

@@ -23,22 +23,17 @@ def create_app() -> FastAPI:
     init_db()
     app = FastAPI(title="Wordhord")
 
-    from app.web.routes import health
-    app.include_router(health.router)
+    # Rooms are DISCOVERED, not listed: the registry finds every route
+    # module that carries a MANIFEST, so deleting a room's file removes it
+    # from the app entirely — no tile, no threshold, no dead link.
+    from app.web import registry
+    for _name, router in registry.routers():
+        app.include_router(router)
 
-    # Activity routers land per build stage; import guarded so a broken room
-    # never takes the whole house down.
-    for name in ("word_services", "chat", "onboarding", "placement", "home",
-                 "garden", "basics_chat", "games", "drills", "flashcards",
-                 "black_book", "reader", "atlas", "settings", "dojo",
-                 "pimsleur", "listening", "eavesdropper", "kanji_genesis",
-                 "islands", "journal", "roleplay", "bidirectional", "goldlist",
-                 "daily_set", "pitch", "media", "dev"):
-        try:
-            mod = __import__(f"app.web.routes.{name}", fromlist=["router"])
-            app.include_router(mod.router)
-        except ModuleNotFoundError:
-            continue
+    # Composition root: the rooms own their unlock preconditions, and the
+    # services layer is not allowed to import the web layer to read them.
+    from app.services import unlocks
+    unlocks.set_rules_provider(registry.unlock_rules)
 
     app.mount("/static", StaticFiles(
         directory=str(config.REPO_ROOT / "app" / "web" / "static")), name="static")

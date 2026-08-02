@@ -70,8 +70,15 @@ exactly this reason.
 
 ## Local Contracts
 
-- **Suggestions are never gates.** `UNLOCK_THRESHOLDS` decides what is *suggested*; navigation
-  stays free.
+- **Every room declares itself.** A `MANIFEST` at the top of the file is the room's only
+  declaration — `../registry.py` finds it, and there is no name list, label table or threshold
+  table to keep in step. The `unlock` value is the room's **own** precondition (Aaron, A2): a
+  threshold is what the activity needs to work, not a reward, so it belongs to the room. A data
+  gate that isn't a word count is declared too (`"gate": "audit_v4"`), never as an `if feature ==`
+  somewhere else.
+- **Suggestions are never gates.** The manifest decides what is *suggested*; navigation stays
+  free. `/dev`'s "open every room" bypasses every threshold — that switch exists so the real
+  numbers never get edited down for testing again.
 - **Every room writes its own evidence** through `evidence.post`. A room that reads knowledge but
   never writes it is either a reader by design (Home, Atlas, the wing dashboard) or incomplete.
 - **Slow generation runs in a thread with a poll key.** Never inside `async def`.
@@ -79,9 +86,11 @@ exactly this reason.
 
 ## Work Guidance
 
-Adding a room: route file here, template in `../templates/`, threshold in `UNLOCK_THRESHOLDS`,
-prompt in `prompts/shared/` (plus a `prompts/ja/` override only if Japanese genuinely needs one),
-generation through the scheduler buffer if it costs money, and a row in the tables above.
+Adding a room: route file here **with its `MANIFEST`**, template in `../templates/`, prompt in
+`prompts/shared/` (plus a `prompts/ja/` override only if Japanese genuinely needs one), generation
+through `services/jobs.py` if it is slow and through the scheduler buffer if it costs money, and a
+row in the tables above. Nothing else — the manifest is what puts it on Home and in the unlock
+tree.
 
 Play the room end to end before calling it done — the full sweep that found nine dead rooms found
 none of them through tests.

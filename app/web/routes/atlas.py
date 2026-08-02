@@ -16,6 +16,18 @@ from app.web import render
 
 router = APIRouter()
 
+MANIFEST = {
+    "id": 'atlas',
+    "title": 'Atlas',
+    "emoji": '🗺',
+    "href": '/atlas',
+    "kind": 'core',
+    "wing": 'both',
+    "unlock": {},
+    "home": False,
+}
+
+
 POSITIVE = estimator.POSITIVE_SIGNALS
 NEGATIVE = {"reveal_click", "produce_fail", "cloze_wrong", "teacher_check_fail",
             "fsrs_again", "translation_fail", "stranger_missed", "game_wrong",
