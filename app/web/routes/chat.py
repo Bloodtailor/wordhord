@@ -9,7 +9,6 @@ import threading
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
 
 from app.core.db import session_scope
 from app.engine import prompts, twopass
@@ -221,10 +220,8 @@ async def translate(req: Request):
             # needing the whole turn translated = out of the +1 zone; the
             # ladder descends NOW (repeat looks hit the cache, no re-signal)
             if msg.role == "teacher":
-                from app.core.models import Profile
-                prof = s.execute(select(Profile).where(
-                    Profile.user == user, Profile.language == msg.language,
-                    Profile.archived == False)).scalars().first()  # noqa: E712
+                from app.services import profiles
+                prof = profiles.active(s, user, msg.language)
                 if prof is not None:
                     twopass.update_register(s, prof, reveal_rate=None,
                                             coherent=None, said_confused=True)

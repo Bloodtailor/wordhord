@@ -3,11 +3,10 @@ from __future__ import annotations
 
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select
 from sqlalchemy.orm import Session as OrmSession
 
 from app.core import config
-from app.core.models import Profile
+
 
 templates = Jinja2Templates(directory=str(
     config.REPO_ROOT / "app" / "web" / "templates"))
@@ -32,12 +31,11 @@ def lang_param(lang: str = "", user: int = 1) -> str:
     return languages.resolve(lang, user)
 
 
-def get_profile(s: OrmSession, user: int = 1, language: str = "") -> Profile | None:
-    from app.services import languages
-    language = languages.resolve(language, user, s)
-    return s.execute(select(Profile).where(
-        Profile.user == user, Profile.language == language,
-        Profile.archived == False)).scalars().first()  # noqa: E712
+def get_profile(s: OrmSession, user: int = 1, language: str = ""):
+    """The live profile, with the language resolved first — the one call
+    every page makes. `services/profiles.py` owns the query."""
+    from app.services import languages, profiles
+    return profiles.active(s, user, languages.resolve(language, user, s))
 
 
 def build_nav(s: OrmSession, user: int, language: str, active: str = "") -> list[dict]:

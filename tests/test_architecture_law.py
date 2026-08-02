@@ -69,16 +69,11 @@ SPINE_DEBT = {
     "atlas": {"BlackBook", "Evidence", "KnowledgeState"},
     "basics_chat": {"KnowledgeState"},
     "black_book": {"BlackBook", "Evidence"},
-    "chat": {"Profile"},
     "dev": {"Celebration", "KnowledgeState"},
     "eavesdropper": {"GrammarPoint"},
-    "home": {"BlackBook", "Evidence", "KnowledgeState", "PlacementRecord",
-             "Profile", "User"},
+    "home": {"BlackBook", "Evidence", "KnowledgeState", "PlacementRecord"},
     "journal": {"Memory"},
-    "onboarding": {"Language", "Profile", "User"},
-    "pimsleur": {"User"},
-    "placement": {"Profile"},
-    "settings": {"Evidence", "Language", "Profile", "User"},
+    "settings": {"Evidence"},
 }
 
 

@@ -18,10 +18,10 @@ from sqlalchemy.orm import Session as OrmSession
 
 from app.core.db import session_scope
 from app.core.models import (BlackBook, Card, Evidence, KnowledgeState,
-                             Lexeme, Profile, Queue)
+                             Lexeme, Queue)
 from app.core import estimator, evidence
 from app.engine import rulebook
-from app.services import lexicon
+from app.services import lexicon, profiles
 
 
 def _kanji_known(s: OrmSession, user: int, language: str, chars: set[str]) -> dict:
@@ -47,9 +47,7 @@ def _kanji_known(s: OrmSession, user: int, language: str, chars: set[str]) -> di
 def decorate_envelope(s: OrmSession, user: int, env: dict,
                       language: str) -> dict:
     """Add render policy to each token: furigana_show, status, function_word."""
-    prof = s.execute(select(Profile).where(
-        Profile.user == user, Profile.language == language,
-        Profile.archived == False)).scalars().first()  # noqa: E712
+    prof = profiles.active(s, user, language)
     default_on = prof.furigana_default_on if prof else True
     tokens = env.get("tokens", [])
     chars = {ch for t in tokens for ch in t.get("surface", "")

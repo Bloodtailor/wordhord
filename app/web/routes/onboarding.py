@@ -9,8 +9,8 @@ from fastapi.responses import HTMLResponse
 
 from app.core import config
 from app.core.db import session_scope
-from app.core.models import Language, Profile, User
-from app.services import localization
+
+from app.services import localization, profiles
 from app.web import render
 
 router = APIRouter()
@@ -41,7 +41,7 @@ def _write_env_key(var: str, value: str):
 @router.get("/onboarding", response_class=HTMLResponse)
 def onboarding_page(request: Request):
     with session_scope() as s:
-        langs = s.query(Language).all()
+        langs = profiles.language_rows(s)
         have = {p: bool(getattr(config, v)) for p, v in KEY_VARS.items()}
         return render.templates.TemplateResponse(request, "onboarding.html", {
             "languages": [{"code": l.code, "name": l.name} for l in langs],
@@ -91,14 +91,11 @@ async def complete(req: Request):
         return {"ok": False, "error": "no target language picked"}
     name = (b.get("name") or "").strip()[:80]
     with session_scope() as s:
-        u = s.get(User, 1)
+        u = profiles.user(s, 1)
         u.native_language = native
         if name:
             u.name = name
-        prof = render.get_profile(s, 1, target)
-        if prof is None:
-            prof = Profile(user=1, language=target)
-            s.add(prof)
+        prof = render.get_profile(s, 1, target)             or profiles.create(s, 1, target)
         prof.onboarded = True
         from app.services import languages as lang_svc
         lang_svc.set_active(s, 1, target)

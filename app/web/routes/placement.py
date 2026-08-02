@@ -10,8 +10,8 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
 from app.core.db import get_state, session_scope, set_state
-from app.core.models import PlacementRecord, Profile
-from app.services import languages, placement_items
+from app.core.models import PlacementRecord
+from app.services import languages, placement_items, profiles
 from app.web import render
 
 router = APIRouter()
@@ -267,10 +267,7 @@ def _record(user, lang, state):
         s.add(PlacementRecord(user=user, language=lang, rung_results=res,
                               verdict=res["verdict"], cefr_seed=res["cefr_seed"],
                               reading_strength=res.get("reading", "")))
-        prof = render.get_profile(s, user, lang)
-        if prof is None:
-            prof = Profile(user=user, language=lang)
-            s.add(prof)
+        prof = render.get_profile(s, user, lang)             or profiles.create(s, user, lang)
         prof.placed = True
         prof.cefr_seed = res["cefr_seed"]
         prof.calibrating = True

@@ -8,12 +8,11 @@ import shutil
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse
-from sqlalchemy import select
 
 from app.core import config
 from app.core.db import session_scope
-from app.core.models import Language, Profile, User
-from app.services import languages, spend
+
+from app.services import languages, profiles as profiles_svc, spend
 from app.web import render
 
 router = APIRouter()
@@ -34,12 +33,11 @@ MANIFEST = {
 def settings_page(request: Request, user: int = 1, lang: str = ""):
     from app.services import languages as lang_svc
     with session_scope() as s:
-        u = s.get(User, user)
+        u = profiles_svc.user(s, user)
         if not lang:
             lang = lang_svc.active_language(s, user)
-        langs = s.query(Language).all()
-        profiles = s.execute(select(Profile).where(
-            Profile.user == user)).scalars().all()
+        langs = profiles_svc.language_rows(s)
+        profiles = profiles_svc.all_runs(s, user)
         have = {"deepseek": bool(config.DEEPSEEK_API_KEY),
                 "elevenlabs": bool(config.ELEVENLABS_API_KEY),
                 "gemini": bool(config.GEMINI_API_KEY)}
@@ -107,7 +105,7 @@ async def set_caps(req: Request):
 async def set_prefs(req: Request):
     b = await req.json()
     with session_scope() as s:
-        u = s.get(User, b.pop("user", 1))
+        u = profiles_svc.user(s, b.pop("user", 1))
         merged = dict(u.settings or {})
         merged.update(b)
         u.settings = merged
@@ -123,7 +121,7 @@ async def set_voice(req: Request):
     b = await req.json()
     from sqlalchemy.orm.attributes import flag_modified
     with session_scope() as s:
-        row = s.get(Language, b["language"])
+        row = profiles_svc.language_row(s, b["language"])
         if row:
             settings = dict(row.settings or {})
             settings["teacher_voice"] = b.get("voice_id") or None
@@ -221,7 +219,7 @@ async def restore_profile(req: Request):
     from app.services import languages as lang_svc
     from app.services import profile_archive
     with session_scope() as s:
-        prof = s.get(Profile, b["profile_id"])
+        prof = profiles_svc.by_id(s, b["profile_id"])
         if not prof:
             return {"error": "no such profile"}
         active = render.get_profile(s, prof.user, prof.language)

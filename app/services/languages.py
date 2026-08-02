@@ -8,10 +8,9 @@ from __future__ import annotations
 
 import re
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session as OrmSession
 
-from app.core.models import Profile, User
+
 
 # ---------------------------------------------------------------- registry
 # script: how the writing system behaves in the UI.
@@ -72,16 +71,15 @@ def autonym(lang: str) -> str:
 def native_name(s: OrmSession, user: int = 1) -> str:
     """English name of the student's NATIVE language, for prompt injection.
     The single answer: three rooms had drifting copies of this table."""
-    u = s.get(User, user)
-    return name_en(u.native_language if u else "en")
+    from app.services import profiles
+    return name_en(profiles.native_language(s, user))
 
 
 # ------------------------------------------------------- active language
 def started_languages(s: OrmSession, user: int = 1) -> list[dict]:
     """Languages with a live (non-archived, onboarded) profile."""
-    profs = s.execute(select(Profile).where(
-        Profile.user == user, Profile.archived == False,  # noqa: E712
-        Profile.onboarded == True)).scalars().all()  # noqa: E712
+    from app.services import profiles
+    profs = profiles.started(s, user)
     return [{"code": p.language,
              "name": autonym(p.language),
              "name_en": name_en(p.language),
@@ -91,7 +89,8 @@ def started_languages(s: OrmSession, user: int = 1) -> list[dict]:
 
 def active_language(s: OrmSession, user: int = 1) -> str:
     """The user's chosen language, validated against live profiles."""
-    u = s.get(User, user)
+    from app.services import profiles
+    u = profiles.user(s, user)
     live = {p["code"] for p in started_languages(s, user)}
     pick = (u.settings or {}).get("active_language") if u else None
     if pick in live:
@@ -113,8 +112,8 @@ def teacher_name(s: OrmSession, lang: str) -> str:
     neutral word rather than a Japanese honorific — naming them is his call
     (TOUR item), and 先生 for a Korean teacher is the same lie as `lang="ja"`.
     """
-    from app.core.models import Language
-    row = s.get(Language, lang)
+    from app.services import profiles
+    row = profiles.language_row(s, lang)
     return ((row.settings or {}).get("teacher_name") if row else "") or "Teacher"
 
 
@@ -147,7 +146,8 @@ def req_lang(body: dict, s: OrmSession | None = None) -> str:
 
 
 def set_active(s: OrmSession, user: int, lang: str):
-    u = s.get(User, user)
+    from app.services import profiles
+    u = profiles.user(s, user)
     if u is None:
         return
     merged = dict(u.settings or {})

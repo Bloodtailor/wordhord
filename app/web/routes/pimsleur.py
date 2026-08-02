@@ -10,10 +10,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 
 from app.core import evidence
 from app.core.db import get_state, session_scope
-from app.core.models import User
 from app.engine import envelope as eng_envelope
 from app.engine import prompts
-from app.services import content_pool, frontier, jobs, languages, providers
+from app.services import (content_pool, frontier, jobs, languages, profiles,
+                          providers)
 from app.web import render
 
 router = APIRouter()
@@ -100,8 +100,7 @@ def _generate_episode(lang: str, user: int) -> int | None:
     from app.engine import generators
     with session_scope() as s:
         due = frontier.frontier(s, 15, "due", lang, user)
-        u = s.get(User, user)
-        narrator_lang = u.native_language if u else "en"
+        narrator_lang = profiles.native_language(s, user)
         native = languages.native_name(s, user)
         due_ids = [w.id for w in due]
     due_words = "・".join(w.lemma for w in due) or "基本のあいさつ"

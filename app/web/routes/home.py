@@ -11,9 +11,9 @@ from sqlalchemy import func, select
 
 from app.core import config, estimator
 from app.core.db import get_state, session_scope
-from app.core.models import (BlackBook, Evidence, KnowledgeState,
-                             Profile, User)
-from app.services import cards, celebrations, languages, spend, unlocks
+from app.core.models import BlackBook, Evidence, KnowledgeState
+from app.services import (cards, celebrations, languages, profiles as
+                          profiles_svc, spend, unlocks)
 from app.web import registry, render
 
 router = APIRouter()
@@ -33,9 +33,7 @@ MANIFEST = {
 @router.get("/", response_class=HTMLResponse)
 def home(request: Request, user: int = 1, lang: str = ""):
     with session_scope() as s:
-        profiles = s.execute(select(Profile).where(
-            Profile.user == user, Profile.archived == False,  # noqa: E712
-            Profile.onboarded == True)).scalars().all()  # noqa: E712
+        profiles = profiles_svc.started(s, user)
         if not profiles:
             return RedirectResponse("/onboarding")
         from app.services import languages
@@ -293,8 +291,7 @@ def results_page(request: Request, user: int = 1, lang: str = ""):
             lang = languages.active_language(s, user)
         state = get_state(s, f"placement_state:{user}:{lang}") or {}
         res = state.get("results", {})
-        u = s.get(User, user)
-        native = u.native_language if u else "en"
+        native = profiles_svc.native_language(s, user)
         n_records = s.execute(select(func.count()).select_from(PlacementRecord)
                               .where(PlacementRecord.user == user,
                                      PlacementRecord.language == lang)).scalar() or 0
