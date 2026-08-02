@@ -56,6 +56,37 @@ the schema with it.
 
 ## Local Contracts
 
+### Engineering rules — binding (Aaron, 2026-08-02)
+
+This is a portfolio project. The architecture is part of the work product, not scaffolding for it.
+"It works" is not the bar.
+
+1. **Architecture before code.** Before writing a fix, ask which layer owns it. If the right home
+   doesn't exist yet, propose creating it — do not wedge the code where it happens to be reachable.
+   A workaround that ships beats nothing only in an emergency, and this project has none.
+2. **One chain, one door.** Request → **route** (thin: parse, resolve the language, call one
+   service, shape the reply) → **service** (the behaviour, the transaction, the spine) → **engine**
+   (produce validated content) → **platform** (the outside world) → **core** (schema, evidence,
+   beliefs). Dependencies point one way only, and each outside system has exactly one door:
+   every LLM / TTS / image call through the provider gateway, every background job through
+   `services/jobs.py`, every spine table through its owning service. Never open a second door —
+   the whole point of a door is that you can put a guard on it (`@pay_once` lives on that one).
+3. **500 lines, no exceptions.** Split before you reach it, not after. There is no grandfather
+   list: the two files that were over the line when the rule landed were split the same day, so
+   nothing can point at them as precedent.
+4. **One concept per file.** When you add something, ask whether it is here because this is the
+   concept's home, or because the file was already open. If describing a file needs the word "and",
+   it is two files. Established pattern is not a reason on its own — say why the pattern is right
+   here, or don't follow it.
+5. **A spike is labelled a spike.** If a feature needs a large architectural change, stop and ask:
+   make the change now, or ship a proof of concept? Either answer is fine. An unlabelled shortcut
+   is not — a POC carries `# SPIKE:` at the top of the file saying what the real design is, and a
+   line in `PLAN.md`. Unlabelled shortcuts are how a portfolio project becomes spaghetti.
+
+**And the rule that keeps these rules:** a rule without a gate is a wish. Every one of the above
+that *can* be tested is (`tests/test_architecture_law.py` for the chain, `tests/test_hygiene.py`
+for the ceiling). When you add a rule, add its test in the same commit.
+
 ### Invariants — if one of these is false, that is the bug
 
 1. **The evidence log is the source of truth.** `knowledge_state` is a recomputable cache of it.

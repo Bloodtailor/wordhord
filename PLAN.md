@@ -247,6 +247,32 @@ never import each other (enforced). The distance to the vision is concentrated i
   - **Done when:** the law test is green in enforce mode; suite green; e2e green; the rooms
     with the heaviest ORM use (atlas, home, flashcards, dev) played in preview. ✔ all met.
 
+- [ ] **Step 5c — The layer chain, made true** *(size L — inserted by Aaron 2026-08-02, see
+  Decision Log; split into 5c-1 / 5c-2)*
+  `app/engine/` imports `app/services/` at 20 sites across 9 files, while both the project rail and
+  the engine's own rail claimed "core only". Measured, that is **two** problems:
+  - [ ] **5c-1 — extract `app/platform/`.** `providers.py` and `spend.py` move there, and the pure
+    half of `languages.py` (`features` / `name_en` / `autonym` / `tl_share` / `has_tl_text` — no
+    database, no learner) becomes `platform/language_registry.py`. These were never "capabilities
+    the rooms reuse"; they are the outside world and a static registry, and the engine reaching
+    *down* to them is correct. ~14 of the 33 name-imports are legalised by putting them where they
+    belong. `services/languages.py` keeps its name and its learner-aware half.
+    - **The prize is the gate, not the move:** a new layering test asserting `platform/` imports
+      `core/` only · `engine/` imports `core/` + `platform/` only · `services/` adds `engine/` ·
+      `web/` sits on top and no room imports a room. The chain stops being aspiration.
+  - [ ] **5c-2 — invert the generators.** The other ~19 imports are the engine *fetching its own
+    learner context* (`memories`, `frontier`, `wing_pool`, `words`, the DB half of `languages`) and
+    *persisting its own output* (`content_pool`). That is orchestration, and it belongs to a
+    service. Engine functions take the context they need as an argument and return a validated
+    envelope; a service gathers the context and stores the result. Covers `generators/` (reader,
+    drills, eavesdrop, extensive listening), `twopass.py`, and the Pimsleur episode builder.
+    - This also fixes the module seam: a room should call a **service**, never reach into the
+      engine. Doing it before Step 6 means the Reader pilot proves the corrected API instead of
+      cementing the wrong one.
+  - **Done when:** the layering test is green in enforce mode with no exemptions; no `app/engine/`
+    file imports `app/services/`; suite + e2e green; chat, reader, a drill set and a listening
+    episode played on a real-DB copy (generation paths — they must be exercised, not just 200-ed).
+
 ### Phase C — prove the module shape on hard cases (Steps 6–8)
 
 - [ ] **Step 6 — Pilot room module: the Reader** *(size L)*
@@ -340,6 +366,22 @@ never import each other (enforced). The distance to the vision is concentrated i
 - **A6 — SETTLED: yes.** Distribution is a folder drop-in. No package manager, no pip.
 
 ## Decision Log
+
+- **2026-08-02 (Aaron, after Step 5b):** **Step 5c inserted, and five engineering rules adopted.**
+  Step 5b's log reported that the engine imports services while both rails claimed it did not.
+  Aaron's response sets the standard for the rest of this project: *"Architecture first… I want this
+  project to be an example of good architecture. Getting the architecture right is more important
+  than getting a feature to work first pass… This is a portfolio project so it is unacceptable for
+  it to be spaghetti even if it gets the job done."*
+  - **Both halves now, before Step 6** (his call, from three options). The cheap re-filing alone
+    would have left the Reader module piloting a seam we already know is wrong.
+  - **The five rules are binding and live in `AGENTS.md`** (Local Contracts → Engineering rules):
+    architecture before code · one layer chain and one door per outside system · a 500-line file
+    ceiling · one concept per file · label a spike as a spike. They came from another of Aaron's
+    projects and were reworded for this one.
+  - **No grandfather list for the size rule** (his call, over the recommendation): `games.js` (837)
+    and `kanji_service.py` (630) get split *now* rather than being excused until Steps 8–9. His
+    reasoning applies generally — a rule that ships with exceptions is a weaker rule.
 
 - **2026-08-02 (Aaron, after Step 4):** Three corrections to what Step 4 recorded.
   1. **Sentence mining is a CORE feature**, not a footnote: mine any sentence in any room into a
