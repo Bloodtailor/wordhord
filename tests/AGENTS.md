@@ -9,7 +9,7 @@ gate here exists because the defect it catches already shipped once.
 
 | File | Protects |
 |---|---|
-| `test_architecture_law.py` | Rooms never import rooms. Also runs `voice_check` over every English string — banned copy is a failing test, not a review note. |
+| `test_architecture_law.py` | Rooms never import rooms; rooms never reach past `services/` into spine ORM tables (a **ratchet** — `SPINE_DEBT` may only shrink, and a stale entry fails too). Also runs `voice_check` over every English string — banned copy is a failing test, not a review note. |
 | `test_stage1_spine.py` | The envelope (concat-exact), the evidence bus, and `recompute == incremental`. |
 | `test_estimator_gates.py` | The mastery gates: exposure excluded from the days gate, fast-track expiry, the Black Book cap. |
 | `test_hygiene.py` | pyflakes-clean over `app/` and `tests/`; the `append(...).style` JS footgun that killed nine rooms at once; and hardcoded `"ja"` language defaults (`services/languages.py` is the only place allowed a fallback). |

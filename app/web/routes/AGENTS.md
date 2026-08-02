@@ -76,6 +76,12 @@ exactly this reason.
   threshold is what the activity needs to work, not a reward, so it belongs to the room. A data
   gate that isn't a word count is declared too (`"gate": "audit_v4"`), never as an `if feature ==`
   somewhere else.
+- **Rooms reach the spine through services, never through the ORM.** A room may import its OWN
+  activity table (journal → `JournalEntry`); the shared spine — lexicon, evidence, knowledge,
+  content, cards, queues, chat, profiles — goes through `app/services/`. A room that queries spine
+  tables by hand cannot be lifted into its own module folder without dragging the schema with it.
+  `tests/test_architecture_law.py` holds a **ratchet**: `SPINE_DEBT` lists the rooms still doing
+  it, a new offender fails immediately, and a migrated room must be struck from the list.
 - **Suggestions are never gates.** The manifest decides what is *suggested*; navigation stays
   free. `/dev`'s "open every room" bypasses every threshold — that switch exists so the real
   numbers never get edited down for testing again.

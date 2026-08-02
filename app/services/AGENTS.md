@@ -32,6 +32,12 @@ rooms need the same behavior it lands here; when they need the same *constant*, 
   `phrase_card`, `custom_card`, `revise_card`, `tl_definition`, `black_book_entries`.
 - `fsrs_adapter.py` · `content_pool.py` · `celebrations.py` (one queue — rooms enqueue, Home
   fires).
+- `cards.py` — **the deck.** `due_count` / `due` / `component_due_count` / `get` /
+  `carded_item_ids` / `exists` / `create` / `all_for` / `make_all_due`. Seven rooms hand-wrote
+  these queries; Home and the Daily Set had byte-identical due counts that had drifted from what
+  Flashcards actually serves. `due_count` counts exactly what `due()` will hand over — the
+  component deck is the Kanji wing's, counted by `component_due_count` and served by
+  `/api/kanji/component_cards`.
 - `unlocks.py` — evaluates each room's own precondition. It does **not** own the thresholds and
   must not import the web layer to find them: `main.py` calls `set_rules_provider(...)` with the
   registry's collector. `dev_unlock_all()` is the testing bypass (env default,
@@ -148,4 +154,4 @@ spend and cannot reproduce cap degradation.
 
 ## Child DOX Index
 
-No children. `app/services/` is flat and owns all 23 modules directly.
+No children. `app/services/` is flat and owns all 24 modules directly.

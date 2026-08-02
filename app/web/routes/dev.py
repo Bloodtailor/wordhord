@@ -13,9 +13,10 @@ from sqlalchemy import delete, select
 
 from app.core import estimator, evidence
 from app.core.db import session_scope, set_state
-from app.core.models import (Card, ChatMessage, Celebration, KnowledgeState,
+from app.core.models import (ChatMessage, Celebration, KnowledgeState,
                              Lexeme, Queue)
-from app.services import celebrations, languages, media, unlocks, wing_pool
+from app.services import (cards, celebrations, languages, media, unlocks,
+                          wing_pool)
 from app.web import registry, render
 
 router = APIRouter()
@@ -205,13 +206,8 @@ async def due_cards(req: Request):
     """Pull every card's due date to now (flashcards fill instantly)."""
     b = await req.json()
     user, lang = b.get("user", 1), languages.req_lang(b)
-    now = dt.datetime.now(dt.timezone.utc)
     with session_scope() as s:
-        cards = s.execute(select(Card).where(
-            Card.user == user, Card.language == lang)).scalars().all()
-        for c in cards:
-            c.due = now
-        n = len(cards)
+        n = cards.make_all_due(s, user, lang)
     return {"ok": True, "cards_due": n}
 
 

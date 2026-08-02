@@ -162,3 +162,29 @@ def test_the_app_still_builds_with_a_room_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(unlocks, "_rules_provider", reg.unlock_rules)
     assert "reader" not in unlocks.rules()
     assert "cloze" in unlocks.rules()
+
+
+# ------------------------------------------------- the card deck is shared
+
+def test_home_never_promises_cards_flashcards_will_not_serve(db_session):
+    """Home and the Daily Set each ran their own due-count query, and
+    neither excluded the component deck — Home advertised 492 cards while
+    Flashcards could serve 91. One query, one meaning."""
+    import datetime as dt
+
+    from app.core.models import Card
+    from app.services import cards
+
+    past = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)
+    for item_type, n in (("lexeme", 3), ("component", 7), ("pattern", 1)):
+        for i in range(n):
+            db_session.add(Card(user=1, language="ja", item_type=item_type,
+                                item_id=i, card_type="recall", front="x",
+                                back="y", fsrs_state={}, due=past))
+    db_session.commit()
+
+    assert cards.due_count(db_session, 1, "ja") == 4      # 3 lexeme + 1 pattern
+    assert cards.component_due_count(db_session, 1, "ja") == 7
+    served = cards.due(db_session, 1, "ja")
+    assert len(served) == cards.due_count(db_session, 1, "ja")
+    assert all(c.item_type != "component" for c in served)

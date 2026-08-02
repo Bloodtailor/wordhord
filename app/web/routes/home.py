@@ -11,9 +11,9 @@ from sqlalchemy import func, select
 
 from app.core import config, estimator
 from app.core.db import get_state, session_scope
-from app.core.models import (BlackBook, Card, Evidence, KnowledgeState,
+from app.core.models import (BlackBook, Evidence, KnowledgeState,
                              Profile, User)
-from app.services import celebrations, languages, spend, unlocks
+from app.services import cards, celebrations, languages, spend, unlocks
 from app.web import registry, render
 
 router = APIRouter()
@@ -218,10 +218,7 @@ def _hoard_ctx(s, user, lang, prof) -> dict:
         Evidence.user == user, Evidence.language == lang,
         Evidence.ts >= week_ago,
         Evidence.signal.in_(tuple(estimator.PRODUCE_POSITIVE)))).scalar() or 0
-    due_cards = s.execute(select(func.count()).select_from(Card).where(
-        Card.user == user, Card.language == lang,
-        Card.suspended == False,  # noqa: E712
-        Card.due <= dt.datetime.now(dt.timezone.utc))).scalar() or 0
+    due_cards = cards.due_count(s, user, lang)
     bb_count = s.execute(select(func.count()).select_from(BlackBook).where(
         BlackBook.user == user, BlackBook.language == lang,
         BlackBook.struck_ts.is_(None))).scalar() or 0

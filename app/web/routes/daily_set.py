@@ -2,14 +2,12 @@
 (ledger). Wing students get the mini-set variant."""
 from __future__ import annotations
 
-import datetime as dt
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
-from sqlalchemy import func, select
 
 from app.core.db import session_scope
-from app.core.models import Card
+from app.services import cards
 from app.web import render
 
 router = APIRouter()
@@ -47,10 +45,7 @@ def page(request: Request, user: int = 1, lang: str = Depends(render.lang_param)
     with session_scope() as s:
         prof = render.get_profile(s, user, lang)
         wing = prof is not None and prof.wing_stage == "wing"
-        due = s.execute(select(func.count()).select_from(Card).where(
-            Card.user == user, Card.language == lang,
-            Card.suspended == False,  # noqa: E712
-            Card.due <= dt.datetime.now(dt.timezone.utc))).scalar() or 0
+        due = cards.due_count(s, user, lang)
         return render.page(request, s, "daily_set.html", active="daily_set",
                            wing=wing, due=due,
                            sets={k: [{"id": i, "label": l, "href": h}

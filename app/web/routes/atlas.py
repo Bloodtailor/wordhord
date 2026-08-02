@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from app.core import estimator, evidence
 from app.core.db import session_scope
 from app.core.models import Evidence, KnowledgeState, Lexeme, Sense
+from app.services import cards as cards_svc
 from app.services import languages, memories, spend
 from app.web import render
 
@@ -42,14 +43,11 @@ def page(request: Request):
 
 def _deliberate_sets(s, user: int, lang: str) -> tuple[set, set, set]:
     """(queued, carded, black-booked) lexeme ids — the learn list."""
-    from app.core.models import BlackBook, Card, Queue
+    from app.core.models import BlackBook, Queue
     queued = set(s.execute(select(Queue.lexeme).where(
         Queue.user == user, Queue.language == lang,
         Queue.consumed == False)).scalars())  # noqa: E712
-    carded = set(s.execute(select(Card.item_id).where(
-        Card.user == user, Card.language == lang,
-        Card.item_type == "lexeme",
-        Card.suspended == False)).scalars())  # noqa: E712
+    carded = cards_svc.carded_item_ids(s, user, lang)
     booked = set(s.execute(select(BlackBook.lexeme).where(
         BlackBook.user == user, BlackBook.language == lang,
         BlackBook.struck_ts.is_(None))).scalars())

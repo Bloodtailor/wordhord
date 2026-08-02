@@ -234,8 +234,13 @@ never import each other (enforced). The distance to the vision is concentrated i
     `DEV_UNLOCK_ALL` verified both ways in preview; `grep -r UNLOCK_THRESHOLDS app/` is empty;
     suite green; play Home + two rooms.
 
-- [ ] **Step 5 — The spine access law** *(size L — pre-authorized split: 5a services+test-in-
-  warn-mode, 5b migrate rooms)*
+- [~] **Step 5 — The spine access law** *(size L — split taken)*
+  - [x] **5a — the law, the ratchet, and the first service** — done 2026-08-02, see Session log.
+  - [ ] **5b — migrate the rooms.** `tests/test_architecture_law.py::SPINE_DEBT` is the worklist:
+    22 rooms, 61 room→table pairs. Delete a room's entry as you migrate it (a stale entry fails
+    the suite, so the list cannot rot). Biggest wins first: `Content` (9 rooms — wants a
+    `content` service over `content_pool`), `Lexeme`/`Sense` (a lexicon read service),
+    `ChatMessage` (a transcript service), `Profile`/`User` (a profiles service).
   - Rooms may import their **own** activity tables (journal → `JournalEntry`, etc.) but spine
     tables (`Lexeme`, `Sense`, `KnowledgeState`, `Content`, `Card`, `Queue`, `Evidence`,
     `ChatMessage`, `User`, `Profile`…) only via services. Add the missing service functions the
@@ -578,3 +583,30 @@ never import each other (enforced). The distance to the vision is concentrated i
   **For the next session (Step 5).** The spine access law. Note `registry.routers()` already gives
   you the room list for any per-room analysis, and `MANIFEST["kind"] == "core"` marks the rooms
   that stay in `app/web/routes/` forever — useful for scoping the allowlist.
+
+- **2026-08-02 · Step 5a · The spine access law — SHIPPED (5b is the migration).**
+  **Measured first.** 22 rooms reach past the services into the ORM: **61 room→table pairs** after
+  subtracting each room's own activity tables. Heaviest: `Content` (9 rooms), `Lexeme` (8),
+  `Card` (7), `ChatMessage` (6).
+  **The law is a ratchet, not a warning.** The plan allowed "test in warn mode"; a warning nobody
+  fails on is a warning nobody reads. `test_no_room_reaches_past_services_into_the_spine` holds
+  `SPINE_DEBT` — the exact current violations — and fails the moment a **new** room reaches into
+  the spine or an existing one grows a table. A companion test fails if `SPINE_DEBT` lists an
+  import that is already gone, so the list cannot rot into a lie. **Verified it bites**: adding
+  `from app.core.models import Lexeme` to `garden.py` failed the suite immediately; removing it
+  went green.
+  **First service: `services/cards.py`.** `Card` was the clearest case — seven rooms, and Home and
+  the Daily Set had **byte-identical** due-count queries. Migrated Home, Daily Set, Atlas and
+  `/dev`; `Card` is out of all four.
+  **It immediately found a real bug.** The two copies had drifted from what Flashcards serves:
+  neither excluded the component deck. On Aaron's data Home advertised **492 cards ready** while
+  Flashcards could only ever serve **91** — 401 of them belong to the Kanji wing's separate deck
+  (`/api/kanji/component_cards`). `due_count` now counts exactly what `due()` hands over. Home
+  reads **91**, verified in the browser, with the component deck still served separately (30 due).
+  That is a visible number changing, and it is the honest one — "no fake precision" is binding.
+  **Verification.** Suite 133 green · pyflakes clean · e2e 20/20 · on a copy of the real DB: Home,
+  Daily Set, Atlas (41/198 carded, 64/65 on the learn list) and `/dev`'s make-all-due all correct,
+  no console or server errors.
+  **For 5b.** Work the `SPINE_DEBT` list, biggest table first. `cards.py` is the shape to copy:
+  name the operations rooms actually perform, not the table. Watch for the same class of bug —
+  two rooms with "the same" query that have quietly come to mean different things.
