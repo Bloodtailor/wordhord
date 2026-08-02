@@ -12,9 +12,9 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
 from app.core.db import session_scope
-from app.core.models import ChatMessage, Card
+from app.core.models import ChatMessage
 from app.engine import prompts, twopass
-from app.services import languages, memories, providers
+from app.services import cards, languages, memories, providers
 from app.web import render
 
 router = APIRouter()
@@ -152,10 +152,10 @@ async def queue_pattern(req: Request):
     pair IS the card — DECISIONS-BUILD)."""
     b = await req.json()
     with session_scope() as s:
-        s.add(Card(user=b.get("user", 1), language=languages.req_lang(b),
-                   item_type="pattern", item_id=0, card_type="recall",
-                   front=b.get("original", ""), back=b.get("rewrite", ""),
-                   context_ref=f"chatmsg:{b.get('msg_id', 0)}"))
+        cards.create(s, b.get("user", 1), languages.req_lang(b),
+                     item_type="pattern", item_id=0, card_type="recall",
+                     front=b.get("original", ""), back=b.get("rewrite", ""),
+                     context_ref=f"chatmsg:{b.get('msg_id', 0)}")
     return {"ok": True}
 
 

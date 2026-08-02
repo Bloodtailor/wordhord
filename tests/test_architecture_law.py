@@ -66,25 +66,20 @@ OWN_TABLES = {
 
 # Step 5a baseline, measured 2026-08-02. Shrink it; never extend it.
 SPINE_DEBT = {
-    "atlas": {"BlackBook", "Evidence", "KnowledgeState", "Lexeme",
-              "LexemeKanji", "Queue", "Sense"},
-    "basics_chat": {"ChatMessage", "KnowledgeState", "Lexeme"},
-    "black_book": {"BlackBook", "Evidence", "Lexeme"},
-    "chat": {"Card", "ChatMessage", "Profile"},
-    "dev": {"Celebration", "ChatMessage", "KnowledgeState", "Lexeme",
-            "Queue", "Sense"},
+    "atlas": {"BlackBook", "Evidence", "KnowledgeState"},
+    "basics_chat": {"ChatMessage", "KnowledgeState"},
+    "black_book": {"BlackBook", "Evidence"},
+    "chat": {"ChatMessage", "Profile"},
+    "dev": {"Celebration", "ChatMessage", "KnowledgeState"},
     "eavesdropper": {"GrammarPoint"},
-    "flashcards": {"Card", "Kanji", "Lexeme", "LexemeKanji", "Queue", "Sense"},
     "home": {"BlackBook", "Evidence", "KnowledgeState", "PlacementRecord",
              "Profile", "User"},
     "islands": {"ChatMessage"},
     "journal": {"Memory"},
-    "kanji_genesis": {"Card", "Lexeme"},
-    "media": {"Lexeme", "Sense"},
     "onboarding": {"Language", "Profile", "User"},
     "pimsleur": {"User"},
     "placement": {"Profile"},
-    "settings": {"Evidence", "Language", "Lexeme", "Profile", "User"},
+    "settings": {"Evidence", "Language", "Profile", "User"},
     "word_services": {"ChatMessage"},
 }
 

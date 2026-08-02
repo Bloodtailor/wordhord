@@ -7,11 +7,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse, Response
-from sqlalchemy import select
-
 from app.core.db import get_state, session_scope
-from app.core.models import Lexeme, Sense
-from app.services import media
+from app.services import lexicon, media
 from app.web import render
 
 router = APIRouter(prefix="/api/media")
@@ -31,12 +28,10 @@ MANIFEST = {
 @router.get("/word/{lexeme_id}")
 def word_image(lexeme_id: int, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
-        lx = s.get(Lexeme, lexeme_id)
+        lx = lexicon.get(s, lexeme_id)
         if lx is None:
             return Response(status_code=404)
-        sense = s.execute(select(Sense).where(Sense.lexeme == lx.id)
-                          .order_by(Sense.id)).scalars().first()
-        gloss = sense.gloss_native if sense else ""
+        gloss = lexicon.gloss(s, lx.id)
         pool = get_state(s, f"wing_pool:{lang}") or {}
         emoji = (pool.get("emoji") or {}).get(str(lx.id), "")
         lemma = lx.lemma

@@ -10,9 +10,9 @@ from sqlalchemy import func, select
 
 from app.core import estimator, evidence
 from app.core.db import session_scope
-from app.core.models import Evidence, KnowledgeState, Lexeme, Sense
+from app.core.models import Evidence, KnowledgeState
 from app.services import cards as cards_svc
-from app.services import languages, memories, spend
+from app.services import languages, lexicon, memories, spend
 from app.web import render
 
 router = APIRouter()
@@ -43,10 +43,8 @@ def page(request: Request):
 
 def _deliberate_sets(s, user: int, lang: str) -> tuple[set, set, set]:
     """(queued, carded, black-booked) lexeme ids — the learn list."""
-    from app.core.models import BlackBook, Queue
-    queued = set(s.execute(select(Queue.lexeme).where(
-        Queue.user == user, Queue.language == lang,
-        Queue.consumed == False)).scalars())  # noqa: E712
+    from app.core.models import BlackBook
+    queued = cards_svc.queued_item_ids(s, user, lang)
     carded = cards_svc.carded_item_ids(s, user, lang)
     booked = set(s.execute(select(BlackBook.lexeme).where(
         BlackBook.user == user, BlackBook.language == lang,
@@ -62,7 +60,6 @@ def words(status: str = "", q: str = "", lang: str = Depends(render.lang_param),
     as opposed to words merely encountered along the way. `q` searches the
     hoard: kanji characters match every word containing ALL of them (via
     the lexeme_kanji index); anything else matches lemma/reading/gloss."""
-    from app.core.models import LexemeKanji
     from app.engine.rulebook import HAS_KANJI
     q_text = (q or "").strip()[:40]
     kanji_q = [ch for ch in q_text if HAS_KANJI.match(ch)]
@@ -78,10 +75,10 @@ def words(status: str = "", q: str = "", lang: str = Depends(render.lang_param),
         elif status:
             qy = qy.where(KnowledgeState.status == status)
         if kanji_q:
+            from app.services import kanji_service
             match_ids: set[int] | None = None
             for ch in kanji_q:
-                ids = set(s.execute(select(LexemeKanji.lexeme).where(
-                    LexemeKanji.char == ch)).scalars())
+                ids = kanji_service.lexeme_ids_with(s, ch)
                 match_ids = ids if match_ids is None else (match_ids & ids)
             qy = qy.where(KnowledgeState.item_id.in_(match_ids or {-1}))
         # a text query filters in Python — scan wide, cap the output instead
@@ -91,14 +88,12 @@ def words(status: str = "", q: str = "", lang: str = Depends(render.lang_param),
         for ks in rows:
             if len(out) >= limit:
                 break
-            lx = s.get(Lexeme, ks.item_id)
+            lx = lexicon.get(s, ks.item_id)
             if lx is None or lx.is_function_word or lx.non_study:
                 continue
-            sense = s.execute(select(Sense).where(Sense.lexeme == lx.id)
-                              .order_by(Sense.id)).scalars().first()
+            gloss = lexicon.gloss(s, lx.id)
             if q_text and not kanji_q:
-                hay = f"{lx.lemma} {lx.lemma_reading} " + \
-                    (sense.gloss_native if sense else "")
+                hay = f"{lx.lemma} {lx.lemma_reading} " + gloss
                 if q_text.lower() not in hay.lower():
                     continue
             out.append({"lexeme_id": lx.id, "lemma": lx.lemma,
@@ -107,7 +102,7 @@ def words(status: str = "", q: str = "", lang: str = Depends(render.lang_param),
                         "queued": lx.id in queued,
                         "has_card": lx.id in carded,
                         "in_black_book": lx.id in booked,
-                        "gloss": sense.gloss_native if sense else ""})
+                        "gloss": gloss})
         counts = dict(s.execute(
             select(KnowledgeState.status, func.count()).where(
                 KnowledgeState.user == user, KnowledgeState.language == lang,
@@ -122,7 +117,7 @@ def words(status: str = "", q: str = "", lang: str = Depends(render.lang_param),
 def explain(lexeme_id: int, user: int = 1):
     with session_scope() as s:
         trail = evidence.explain(s, user, "lexeme", lexeme_id)
-        lx = s.get(Lexeme, lexeme_id)
+        lx = lexicon.get(s, lexeme_id)
         if lx:
             trail["lemma"] = lx.lemma
             trail["reading"] = lx.lemma_reading
@@ -169,7 +164,7 @@ def truth(lang: str = Depends(render.lang_param), user: int = 1):
         lex_band: dict[int, int] = {}
         for ev in rows:
             if ev.item_id not in lex_band:
-                lx = s.get(Lexeme, ev.item_id)
+                lx = lexicon.get(s, ev.item_id)
                 lex_band[ev.item_id] = lx.band if lx else 3
             band = lex_band[ev.item_id]
             slot = bands.setdefault(band, {"pos": 0, "neg": 0, "p_sum": 0.0,
@@ -185,7 +180,7 @@ def truth(lang: str = Depends(render.lang_param), user: int = 1):
         for ks in ks_rows:
             band = lex_band.get(ks.item_id)
             if band is None:
-                lx = s.get(Lexeme, ks.item_id)
+                lx = lexicon.get(s, ks.item_id)
                 band = lx.band if lx else 3
             slot = bands.setdefault(band, {"pos": 0, "neg": 0, "p_sum": 0.0,
                                            "p_n": 0})

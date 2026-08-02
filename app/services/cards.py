@@ -1,4 +1,5 @@
-"""The card deck — every room's way in to `Card`.
+"""The card deck — every room's way in to `Card` and to the `Queue` of
+intents that feeds it.
 
 Seven rooms reached past the services into this table and wrote the same
 queries by hand; Home and the Daily Set had byte-identical due-count
@@ -20,7 +21,7 @@ import datetime as dt
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as OrmSession
 
-from app.core.models import Card
+from app.core.models import Card, Queue
 
 COMPONENT = "component"
 
@@ -65,6 +66,19 @@ def due(s: OrmSession, user: int, language: str, limit: int = 50) -> list[Card]:
         Card.due <= _now()).order_by(Card.due).limit(limit)).scalars())
 
 
+def component_due(s: OrmSession, user: int, language: str,
+                  limit: int = 30) -> list[Card]:
+    """The Kanji wing's own review queue. It is counted by
+    `component_due_count`, so it is served by the same filters — the room
+    used to leave the language off and would have shown another language's
+    component cards the moment one existed."""
+    return list(s.execute(select(Card).where(
+        Card.user == user, Card.language == language,
+        Card.item_type == COMPONENT,
+        Card.suspended == False,  # noqa: E712
+        Card.due <= _now()).order_by(Card.due).limit(limit)).scalars())
+
+
 def get(s: OrmSession, card_id: int) -> Card | None:
     return s.get(Card, card_id or 0)
 
@@ -97,6 +111,40 @@ def create(s: OrmSession, user: int, language: str, *, item_type: str,
                 context_ref=context_ref, fsrs_state=state, due=first_due)
     s.add(card)
     return card
+
+
+def delete(s: OrmSession, card_id: int) -> bool:
+    """🗑 in review. The row goes; the review history already in the
+    evidence log stays — that is the invariant, not the card."""
+    card = get(s, card_id)
+    if card is None:
+        return False
+    s.delete(card)
+    return True
+
+
+# ----------------------------------------------------------- the queue
+# Queue holds *intent*: the learner claimed a word, and turning that into
+# a card is a separate, visible, cancellable step. It belongs with the
+# deck because nothing else consumes it.
+
+def pending(s: OrmSession, user: int, language: str) -> list[Queue]:
+    """Claimed words with no card yet — '{n} new cards ready to make'."""
+    return list(s.execute(select(Queue).where(
+        Queue.user == user, Queue.language == language,
+        Queue.consumed == False)).scalars())  # noqa: E712
+
+
+def queued_item_ids(s: OrmSession, user: int, language: str) -> set[int]:
+    """Which words are claimed but not yet carded — the Atlas's marker,
+    beside `carded_item_ids`."""
+    return {q.lexeme for q in pending(s, user, language)}
+
+
+def all_queued(s: OrmSession, user: int, language: str) -> list[Queue]:
+    """Every queue row, consumed or not — the dev room's blunt view."""
+    return list(s.execute(select(Queue).where(
+        Queue.user == user, Queue.language == language)).scalars())
 
 
 def all_for(s: OrmSession, user: int, language: str) -> list[Card]:

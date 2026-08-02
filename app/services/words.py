@@ -18,9 +18,10 @@ from sqlalchemy.orm import Session as OrmSession
 
 from app.core.db import session_scope
 from app.core.models import (BlackBook, Card, Evidence, KnowledgeState,
-                             Lexeme, Profile, Queue, Sense)
+                             Lexeme, Profile, Queue)
 from app.core import estimator, evidence
 from app.engine import rulebook
+from app.services import lexicon
 
 
 def _kanji_known(s: OrmSession, user: int, language: str, chars: set[str]) -> dict:
@@ -85,8 +86,7 @@ def popover(s: OrmSession, user: int, language: str, lexeme_id: int,
     lx = s.get(Lexeme, lexeme_id)
     if lx is None:
         return {"error": "unknown word"}
-    senses = s.execute(select(Sense).where(Sense.lexeme == lexeme_id)
-                       .order_by(Sense.id)).scalars().all()
+    senses = lexicon.senses(s, lexeme_id)
     sense = next((x for x in senses if x.id == sense_id), senses[0] if senses else None)
     seen = s.execute(select(func.count()).select_from(Evidence).where(
         Evidence.user == user, Evidence.item_type == "lexeme",
@@ -158,11 +158,9 @@ def black_book_entries(s: OrmSession, user: int, language: str,
         lx = s.get(Lexeme, b.lexeme)
         if not lx:
             continue
-        sense = s.execute(select(Sense).where(Sense.lexeme == lx.id)
-                          .order_by(Sense.id)).scalars().first()
         out.append({"id": b.id, "lexeme_id": lx.id, "lemma": lx.lemma,
                     "reading": lx.lemma_reading,
-                    "gloss": sense.gloss_native if sense else "",
+                    "gloss": lexicon.gloss(s, lx.id),
                     "note": b.note, "struck": b.struck_ts is not None,
                     "entered": b.entered.strftime("%Y-%m-%d")})
     return out
@@ -337,9 +335,8 @@ def tl_definition(user: int, language: str, lexeme_id: int,
         if lx is None:
             return {"error": "unknown word"}
         lemma, reading = lx.lemma, lx.lemma_reading
-        sense = s.execute(select(Sense).where(Sense.lexeme == lx.id)
-                          .order_by(Sense.occurrences.desc(), Sense.id)
-                          ).scalars().first()
+        # the meaning most actually met, not the first one recorded
+        sense = lexicon.commonest_sense(s, lx.id)
         gloss = sense.gloss_native if sense else ""
         known = "・".join(w.lemma for w in frontier.frontier(
             s, 80, "known-only", language, user))

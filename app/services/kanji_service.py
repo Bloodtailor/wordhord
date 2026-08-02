@@ -276,12 +276,37 @@ _STATUS_RANK = {"mastered": 0, "familiar": 1, "learning": 2,
                 "encountered": 3, "unseen": 4}
 
 
+def lexeme_ids_with(s: OrmSession, char: str) -> set[int]:
+    """Which words contain this kanji — the Atlas's kanji search. Lives
+    here, not in the Atlas, because `lexeme_kanji` is a ja-module table:
+    with the module gone, searching by kanji is simply not a thing the
+    language does."""
+    return set(s.execute(select(LexemeKanji.lexeme).where(
+        LexemeKanji.char == char).distinct()).scalars())
+
+
+def kanji_gloss_line(s: OrmSession, lexeme_id: int) -> str:
+    """`kanji: 食（eat）物（thing）` — the extra line on the back of a
+    kanji-intent flashcard, in word order. Empty for a word with no kanji,
+    which is also what a non-ja language gets."""
+    parts = []
+    for row in s.execute(select(LexemeKanji).where(
+            LexemeKanji.lexeme == lexeme_id)
+            .order_by(LexemeKanji.position)).scalars():
+        k = s.execute(select(Kanji).where(
+            Kanji.char == row.char)).scalars().first()
+        meanings = "・".join((k.core_meanings or [])[:2]) if k else ""
+        parts.append(f"{row.char}（{meanings}）" if meanings else row.char)
+    return "\nkanji: " + " ".join(parts) if parts else ""
+
+
 def words_with_kanji(char: str, lang: str, user: int = 1) -> list[dict]:
     """Every word in the hoard containing this kanji, with the learner's
     status — the detail card's 'seen in your words' section. Best-known
     words first: recognizing the kanji inside a mastered word is the hook."""
     from app.core import estimator
-    from app.core.models import KnowledgeState, Sense
+    from app.core.models import KnowledgeState
+    from app.services import lexicon
     out: list[dict] = []
     with session_scope() as s:
         lex_ids = list(s.execute(
@@ -300,11 +325,9 @@ def words_with_kanji(char: str, lang: str, user: int = 1) -> list[dict]:
                 Lexeme.language == lang)).scalars():
             if lx.is_function_word or lx.non_study:
                 continue
-            sense = s.execute(select(Sense).where(Sense.lexeme == lx.id)
-                              .order_by(Sense.id)).scalars().first()
             out.append({"lexeme_id": lx.id, "lemma": lx.lemma,
                         "reading": lx.lemma_reading,
-                        "gloss": sense.gloss_native if sense else "",
+                        "gloss": lexicon.gloss(s, lx.id),
                         "status": status_by.get(lx.id, "unseen")})
     out.sort(key=lambda w: (_STATUS_RANK.get(w["status"], 5), w["lemma"]))
     return out

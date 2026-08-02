@@ -13,10 +13,9 @@ from sqlalchemy import delete, select
 
 from app.core import estimator, evidence
 from app.core.db import session_scope, set_state
-from app.core.models import (ChatMessage, Celebration, KnowledgeState,
-                             Lexeme, Queue)
-from app.services import (cards, celebrations, languages, media, unlocks,
-                          wing_pool)
+from app.core.models import ChatMessage, Celebration, KnowledgeState
+from app.services import (cards, celebrations, languages, lexicon, media,
+                          unlocks, wing_pool)
 from app.web import registry, render
 
 router = APIRouter()
@@ -39,8 +38,7 @@ def dev_page(request: Request, user: int = 1, lang: str = Depends(render.lang_pa
         prof = render.get_profile(s, user, lang)
         fam = estimator.familiar_plus_count(s, user, lang)
         sym = estimator.familiar_plus_count(s, user, lang, item_type="symbol")
-        queued = s.execute(select(Queue).where(
-            Queue.user == user, Queue.language == lang)).scalars().all()
+        queued = cards.all_queued(s, user, lang)
         snap = (prof.trigger_snapshot or {}) if prof else {}
         return render.page(request, s, "dev.html", active="dev",
                            user=user, language=lang,
@@ -251,14 +249,11 @@ async def warm_media(req: Request):
         pool = wing_pool.ensure_pool(lang)
         with session_scope() as s:
             for lex_id in pool["ids"]:
-                lx = s.get(Lexeme, lex_id)
+                lx = lexicon.get(s, lex_id)
                 if lx is None:
                     continue
-                from app.core.models import Sense
-                sense = s.execute(select(Sense).where(Sense.lexeme == lx.id)
-                                  .order_by(Sense.id)).scalars().first()
                 media.word_image(lex_id, lang, lx.lemma,
-                                 sense.gloss_native if sense else "",
+                                 lexicon.gloss(s, lx.id),
                                  (pool.get("emoji") or {}).get(str(lex_id), ""))
     threading.Thread(target=img_worker, daemon=True).start()
     return {"ok": True, "note": "SFX + word images generating in background"}

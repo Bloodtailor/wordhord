@@ -11,8 +11,9 @@ from sqlalchemy import distinct, func, select
 
 from app.core import config
 from app.core.db import session_scope
-from app.core.models import BlackBook, Evidence, Lexeme
-from app.services import languages, words as words_svc
+from app.core.models import BlackBook, Evidence
+from app.services import languages, lexicon
+from app.services import words as words_svc
 from app.web import render
 
 router = APIRouter()
@@ -62,7 +63,7 @@ def _suggestions(s, user: int, lang: str) -> list[dict]:
         if item_id in in_book or fails < config.BLACK_BOOK_LEECH_FAILS \
                 or days < config.BLACK_BOOK_LEECH_DAYS:
             continue
-        lx = s.get(Lexeme, item_id)
+        lx = lexicon.get(s, item_id)
         if lx and not lx.non_study and not lx.is_function_word:
             out.append({"lexeme_id": lx.id, "lemma": lx.lemma,
                         "reading": lx.lemma_reading, "fails": fails})

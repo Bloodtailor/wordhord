@@ -8,15 +8,13 @@ mnemonics with a stale flag when a component was renamed, the component
 flashcard deck, and 🎓 ask for any character."""
 from __future__ import annotations
 
-import datetime as dt
-
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
 from app.core.db import session_scope
-from app.core.models import Card, Component, Kanji, Lexeme
-from app.services import kanji_service, languages
+from app.core.models import Component, Kanji
+from app.services import cards, kanji_service, languages, lexicon
 from app.web import render
 
 router = APIRouter()
@@ -64,7 +62,7 @@ async def breakdown(req: Request):
     word = (b.get("word") or "").strip()
     if not word and b.get("lexeme_id"):
         with session_scope() as s:
-            lx = s.get(Lexeme, int(b["lexeme_id"]))
+            lx = lexicon.get(s, int(b["lexeme_id"]))
             word = lx.lemma if lx else ""
     chars = kanji_service.kanji_chars(word)
     if not chars:
@@ -154,14 +152,9 @@ def component_cards(lang: str = Depends(render.lang_param), user: int = 1):
     guard = _ja_only(lang)
     if guard:
         return guard
-    now = dt.datetime.now(dt.timezone.utc)
     with session_scope() as s:
-        rows = s.execute(select(Card).where(
-            Card.user == user, Card.item_type == "component",
-            Card.suspended == False,  # noqa: E712
-            Card.due <= now).order_by(Card.due).limit(30)).scalars().all()
         out = []
-        for c in rows:
+        for c in cards.component_due(s, user, lang):
             comp = s.get(Component, c.item_id)
             if comp is None:
                 continue

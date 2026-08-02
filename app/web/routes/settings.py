@@ -153,13 +153,14 @@ def export_json(user: int = 1, lang: str = Depends(render.lang_param), download:
     """JSON export = the whole story (evidence + lexicon + state).
     Default response reports WHERE the file landed (pywebview has no
     download UI); ?download=1 streams the file itself."""
-    from app.core.models import Evidence, Lexeme
+    from app.core.models import Evidence
+    from app.services import lexicon
     out_path = config.DATA_DIR / f"wordhord-export-{lang}.json"
     with session_scope() as s:
         data = {
             "lexemes": [{"id": l.id, "lemma": l.lemma, "reading": l.lemma_reading,
                          "pos": l.pos_class, "band": l.band}
-                        for l in s.query(Lexeme).filter_by(language=lang)],
+                        for l in lexicon.all_for(s, lang)],
             "evidence": [{"ts": e.ts.isoformat(), "item": e.item_id,
                           "type": e.item_type, "channel": e.channel,
                           "signal": e.signal, "activity": e.activity}

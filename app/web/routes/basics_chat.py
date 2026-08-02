@@ -45,17 +45,15 @@ def _stage(prof) -> int:
 
 def _known_set(s, user, lang) -> set[str]:
     from app.core import estimator
-    from app.core.models import KnowledgeState, Lexeme
+    from app.core.models import KnowledgeState
+    from app.services import lexicon
     ids = s.execute(select(KnowledgeState.item_id).where(
         KnowledgeState.user == user, KnowledgeState.language == lang,
         KnowledgeState.item_type == "lexeme",
         KnowledgeState.channel == estimator.OVERALL,
         KnowledgeState.status != "unseen")).scalars().all()
-    if not ids:
-        return set()
-    rows = s.execute(select(Lexeme).where(Lexeme.id.in_(ids))).scalars().all()
     known = set()
-    for lx in rows:
+    for lx in lexicon.by_ids(s, ids):
         known.add(lx.lemma)
         if lx.lemma_reading:
             known.add(lx.lemma_reading)
