@@ -17,12 +17,11 @@ from app.core.models import Evidence, KnowledgeState
 
 def post(s: OrmSession, *, user: int, language: str, item_type: str,
          item_id: int, channel: str, signal: str, strength: float = 1.0,
-         activity: str = "", session: int | None = None,
-         context_ref: str = "") -> Evidence:
+         activity: str = "", context_ref: str = "") -> Evidence:
     """Append one evidence row and incrementally update beliefs."""
     if signal not in config.SIGNAL_WEIGHTS:
         raise ValueError(f"unknown evidence signal: {signal}")
-    ev = Evidence(user=user, language=language, session=session,
+    ev = Evidence(user=user, language=language,
                   activity=activity, item_type=item_type, item_id=item_id,
                   channel=channel, signal=signal, strength=strength,
                   context_ref=context_ref)

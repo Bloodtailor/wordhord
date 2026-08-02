@@ -172,7 +172,7 @@ never import each other (enforced). The distance to the vision is concentrated i
     retell + continue, a pimsleur episode + audio build on a real-DB copy); suite green; a small
     test covers single-flight and error surfacing.
 
-- [ ] **Step 3 — Bloat removal** *(size M)*
+- [x] **Step 3 — Bloat removal** *(size M)* — done 2026-08-02, see Session log
   - Schema **v8**: drop the never-written `Session` and `Interest` tables (migration per the
     documented pattern; auto-backup first; run against a copy of the real DB before the real
     one). Finish the `Memory` migration: `routes/games.py:185` (weather fact) writes to the
@@ -479,3 +479,47 @@ never import each other (enforced). The distance to the vision is concentrated i
   generates. That is invariant 8 broken across most of the rooms, it is a real responsiveness
   bug, and it is the reason double-clicks queue instead of overlapping. Recorded as an open item
   under Step 2a; it deserves its own step rather than being smuggled into Step 3.
+
+- **2026-08-02 · Step 3 · Bloat removal — SHIPPED.**
+  **The baseline was wrong in a way that mattered.** It called `Session` and `Interest` "dead
+  tables". Nothing *writes* them — but both had live **readers**, so both silently returned
+  nothing and their callers took a fallback path forever:
+  - Home's welcome-back line read `Session.started`. Zero rows, so it could never appear. It now
+    asks the evidence log (invariant 1: the source of truth). **It fires for the first time** —
+    visible on Aaron's data in the browser, since his last session was ~2 weeks ago.
+  - The eavesdropper and listening episodes read `Interest` for topics. Zero rows, so both always
+    used a hardcoded `日常のできごと、食べ物、旅行` — which was also being handed to Korean and German.
+    Topics now come from `memories.interest_topics()` (`kind="interest"`, so a topic still can
+    never leak a personal fact — the rule in `routes/AGENTS.md` is finally true), and the fallback
+    is English because the prompt around it is English.
+  **`Memory` is KEPT — A5 left this call to Step 3, and the data decided it.** It holds **79 real
+  rows** of Aaron's history (29 facts, 20 interests, 12 jokes, 18 summaries). It seeds the
+  student-facts document, feeds journal and episode topics, and is editable in the Atlas.
+  Deleting that to tidy a table would have been indefensible. Its last writer — the weather grid
+  in `games.py` — now appends to the student-facts document, so the table is **read-only legacy**,
+  documented as such on the model and in `app/core/AGENTS.md`.
+  **Schema v8 was bigger than "drop two tables."** *Two* tables carried foreign keys into
+  `session`: `memory.source_session` **and `evidence.session`** (with an index). SQLite keeps
+  foreign keys in the table DDL, so neither could be ALTERed away — both had to be rebuilt.
+  `evidence` is the source of truth, so the migration **row-counts the copy before dropping the
+  original** and aborts with the original intact if a single row went missing.
+  **Also gone:** `estimator.cefr_estimate`, `kanji_service.backfill_links`,
+  `memories.list_memories`, `script_service.total_first_group` (all confirmed unreferenced); the
+  empty `app/activities/` tree and its half of `test_architecture_law.py`; and `spike.py` — which
+  shipped an SSE probe, a mic probe, a self-reporting `/spike` page, `main.py --spike`, and a
+  `/dev/words` route that **imported the test suite into shipped app code**. What survives is
+  `routes/health.py`, holding `/api/health` and nothing else.
+  **Verification.** Suite 119 green · pyflakes clean · e2e 20/20 (it boots the schema fresh) ·
+  **v8 run against a copy of the real DB**: v7→v8, `session`/`interest` gone, no leftover `_v7`
+  tables, no FK violations, and every row preserved (evidence 2580, memory 79, knowledge_state
+  1267, lexeme 1244, content 531, card 494). Idempotent across repeat `init_db` runs, auto-backup
+  written. In the browser on that migrated DB: all 22 rooms 200, no console errors, the weather
+  answer verified landing in the facts document, and interest topics verified coming from Aaron's
+  real interests (chess, songwriting, *The Boyfriend*).
+  **Not done, deliberately.** The optional `fetch()` → `WS.api` migration: this step already
+  touched the schema and the evidence table, and mixing an unrelated 124-site JS sweep into that
+  commit would make it unreviewable. Step 10 owns it.
+  **For the next session (Step 4).** `config.UNLOCK_THRESHOLDS` is still the lowered testing
+  table with the real numbers in `# was N` comments — Step 4 restores them and adds
+  `DEV_UNLOCK_ALL`. Note `home.py` iterates `UNLOCK_THRESHOLDS` directly to build the tree, and
+  `render.FEATURE_LABELS` is the second declaration site; the registry replaces both.

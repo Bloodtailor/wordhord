@@ -122,11 +122,11 @@ def popover(s: OrmSession, user: int, language: str, lexeme_id: int,
 
 def reveal(s: OrmSession, user: int, language: str, lexeme_id: int,
            channel: str = "read_kanji_ctx", activity: str = "chat",
-           context_ref: str = "", session_id: int | None = None):
+           context_ref: str = ""):
     """The click IS the flag — a click is only evidence, never a card."""
     evidence.post(s, user=user, language=language, item_type="lexeme",
                   item_id=lexeme_id, channel=channel, signal="reveal_click",
-                  activity=activity, session=session_id, context_ref=context_ref)
+                  activity=activity, context_ref=context_ref)
 
 
 def learn_this(s: OrmSession, user: int, language: str, lexeme_id: int,

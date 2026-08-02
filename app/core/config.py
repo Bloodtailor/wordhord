@@ -28,7 +28,7 @@ RECORDINGS_DIR = DATA_DIR / "recordings"
 for _d in (DATA_DIR, AUDIO_CACHE_DIR, BACKUP_DIR, RECORDINGS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
-SCHEMA_VERSION = 7   # v7: hierarchical kanji components (parts, split_version)
+SCHEMA_VERSION = 8   # v8: dropped the never-written session + interest tables
 
 # ---------------------------------------------------------------- providers
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")

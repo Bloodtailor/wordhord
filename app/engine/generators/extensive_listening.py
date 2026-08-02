@@ -12,14 +12,12 @@ from app.engine import prompts
 
 
 def generate(lang: str, user: int = 1) -> int | None:
-    from sqlalchemy import select
-
-    from app.core.models import Interest
-    from app.services import content_pool, providers
+    from app.services import content_pool, memories, providers
     with session_scope() as s:
-        topics = [i.topic for i in s.execute(select(Interest).where(
-            Interest.user == user)).scalars()][:5]
-    topic_str = "、".join(topics) or "日常のできごと、食べ物、旅行"
+        topics = memories.interest_topics(s, user, lang)
+    # the fallback stays in English: the prompt around it is English, and a
+    # Japanese topic list was being handed to every language
+    topic_str = "、".join(topics) or "everyday life, food, travel"
     raw = providers.deepseek_chat(
         [{"role": "user", "content": prompts.load(
             lang, "generate_extensive_listening", TOPICS=topic_str)}],

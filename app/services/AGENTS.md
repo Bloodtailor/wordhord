@@ -40,7 +40,10 @@ rooms need the same behavior it lands here; when they need the same *constant*, 
   process must not wedge its key forever.
 
 **The living documents**
-- `memories.py` — two LLM-maintained documents in `app_state`, both editable in the Atlas:
+- `memories.py` — two LLM-maintained documents in `app_state`, both editable in the Atlas.
+  Also owns `interest_topics()`, the answer to "what is this student interested in" for the
+  eavesdropper and listening episodes — read from `kind="interest"` memories, so a topic can
+  never leak a personal fact. Documents:
   `student_facts` (who the learner is) and `learning_profile` (struggles, focus, habits, per-skill
   CEFR grades). Periodic single-flight passes; `dossier()` renders them for prompts; `log_ask`
   persists ask-teacher Q&A as profile evidence.
@@ -115,7 +118,7 @@ travels with the call rather than being assumed by the file that happens to be J
 components with *original* name candidates, and a story built only from ratified names),
 `decompose_component` (one cached call per component — recursive, so components dig into
 components), `breakdown`, `learn_kanji`, `combo_card`, `refresh_story`, `set_component_name`
-(ratify → dependent stories go stale), `ensure_component_card`, `backfill_links`,
+(ratify → dependent stories go stale), `ensure_component_card`,
 `missing_breakdowns` / `ensure_missing_kanji_data` (spend-guarded batches the scheduler calls).
 
 Splits are LLM judgment; the *mechanism* is what's guaranteed. `kanji.split_version = 0` marks

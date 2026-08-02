@@ -3,14 +3,10 @@
 Modes:
   python -m app.main                → windowed app (the product)
   python -m app.main --server-only  → dev server for browser verification
-  python -m app.main --spike        → stage-2 plumbing spike: opens the spike
-                                      page in the real WebView2 window, waits
-                                      for self-reported results, prints them.
 """
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 import threading
 import time
@@ -20,15 +16,15 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from app.core import config
-from app.core.db import init_db, session_scope, get_state, set_state
+from app.core.db import init_db
 
 
 def create_app() -> FastAPI:
     init_db()
     app = FastAPI(title="Wordhord")
 
-    from app.web.routes import spike
-    app.include_router(spike.router)
+    from app.web.routes import health
+    app.include_router(health.router)
 
     # Activity routers land per build stage; import guarded so a broken room
     # never takes the whole house down.
@@ -88,44 +84,14 @@ def open_window(path: str = "/"):
     webview.start()
 
 
-def spike_mode():
-    start_background_server()
-    with session_scope() as s:
-        set_state(s, "spike_results", {})
-
-    done = threading.Event()
-
-    def watch():
-        for _ in range(120):
-            time.sleep(1)
-            with session_scope() as s:
-                res = get_state(s, "spike_results", {})
-            if res.get("sse") and res.get("mic"):
-                break
-        done.set()
-        import webview
-        for w in webview.windows:
-            w.destroy()
-
-    threading.Thread(target=watch, daemon=True).start()
-    open_window("/spike")
-    done.wait(timeout=125)
-    with session_scope() as s:
-        res = get_state(s, "spike_results", {})
-    print("SPIKE RESULTS:", json.dumps(res, indent=2))
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--server-only", action="store_true")
-    ap.add_argument("--spike", action="store_true")
     ap.add_argument("--port", type=int, default=None)
     args = ap.parse_args()
     if args.port:
         config.PORT = args.port
-    if args.spike:
-        spike_mode()
-    elif args.server_only:
+    if args.server_only:
         run_server(create_app())
     else:
         start_background_server()

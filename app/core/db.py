@@ -117,6 +117,7 @@ def init_db():
         _migrate_v5()
         _migrate_v6()
         _migrate_v7()
+        _migrate_v8()
     with engine.connect() as conn:
         conn.execute(text(f"PRAGMA user_version={config.SCHEMA_VERSION}"))
         conn.commit()
@@ -198,6 +199,75 @@ def _migrate_v7():
         if "split_version" not in cols:
             conn.execute(text(
                 "ALTER TABLE kanji ADD COLUMN split_version INTEGER DEFAULT 0"))
+        conn.commit()
+
+
+def _migrate_v8():
+    """v7→v8: drop `session` and `interest`, which nothing ever wrote.
+
+    Both had live *readers* — Home's welcome-back check and the two episode
+    generators' topic lists — so both always saw an empty table and silently
+    took their fallback path. Those readers now use the evidence log and the
+    student's interest memories instead.
+
+    `memory` STAYS: it holds real learner history (facts, interests, jokes,
+    summaries) and still seeds the living documents. But two tables carried
+    a foreign key into `session` — `memory.source_session` and
+    `evidence.session` — and every value in both was NULL. SQLite keeps
+    foreign keys in the table DDL, so those columns can't be ALTERed away;
+    both tables are rebuilt without them.
+
+    `evidence` is the source of truth (invariant 1), so its rebuild is
+    row-counted before the old copy is dropped — a short copy aborts the
+    migration with the original still in place. `init_db` has already taken
+    a full backup by the time this runs.
+    """
+    with engine.connect() as conn:
+        if _user_version(conn) >= 8:
+            return
+        names = {r[0] for r in conn.execute(text(
+            "SELECT name FROM sqlite_master WHERE type='table'"))}
+
+        def points_at_session(table: str) -> bool:
+            sql = conn.execute(text(
+                "SELECT sql FROM sqlite_master WHERE type='table' "
+                f"AND name='{table}'")).scalar() or ""
+            return table in names and "REFERENCES session" in sql
+
+        rebuild = [t for t in ("memory", "evidence") if points_at_session(t)]
+        for t in rebuild:
+            conn.execute(text(f"ALTER TABLE {t} RENAME TO {t}_v7"))
+        # a rename drags named indexes with it — free the names for create_all
+        conn.execute(text("DROP INDEX IF EXISTS ix_evidence_item"))
+        conn.execute(text("DROP INDEX IF EXISTS ix_evidence_session"))
+        # drop the dead tables only once nothing points at them
+        for dead in ("session", "interest"):
+            if dead in names:
+                conn.execute(text(f"DROP TABLE IF EXISTS {dead}"))
+        conn.commit()
+    if not rebuild:
+        return
+    Base.metadata.create_all(engine)      # recreates them without the FK
+    columns = {
+        "memory": "id, user, language, kind, text, private, created, edited, "
+                  "deleted",
+        "evidence": "id, ts, user, language, activity, item_type, item_id, "
+                    "channel, signal, strength, context_ref",
+    }
+    with engine.connect() as conn:
+        for t in rebuild:
+            cols = columns[t]
+            conn.execute(text(
+                f"INSERT INTO {t} ({cols}) SELECT {cols} FROM {t}_v7"))
+            before = conn.execute(text(f"SELECT count(*) FROM {t}_v7")).scalar()
+            after = conn.execute(text(f"SELECT count(*) FROM {t}")).scalar()
+            if before != after:
+                conn.rollback()
+                raise RuntimeError(
+                    f"v8 migration would have lost {t} rows "
+                    f"({before} -> {after}); the original is untouched and a "
+                    f"backup is in {config.BACKUP_DIR}")
+            conn.execute(text(f"DROP TABLE {t}_v7"))
         conn.commit()
 
 

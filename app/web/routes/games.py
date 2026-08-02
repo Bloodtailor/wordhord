@@ -12,7 +12,6 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.core import config, evidence
 from app.core.db import get_state, session_scope, set_state
-from app.core.models import Memory
 from app.engine import envelope as eng_envelope
 from app.engine import identity, prompts
 from app.services import celebrations, content_pool, languages, providers, wing_pool
@@ -180,10 +179,13 @@ async def weather_answer(req: Request):
         if str(qi) not in day:
             day[str(qi)] = {"emoji": b.get("emoji", ""), "text": b.get("text", "")}
             set_state(s, f"weather:{user}:{lang}", state)
-            # ledger: weather answers are facts about the student — the one
-            # non-chat memory writer, by exception
-            s.add(Memory(user=user, language=lang, kind="fact",
-                         text=f"[{today}] {b.get('q', '')} → {b.get('text', '')}"))
+            # weather answers are facts about the student, so they go where
+            # every other fact lives now — the student-facts document. This
+            # was the last writer to the legacy `memory` table.
+            from app.services import memories
+            memories.append_facts(s, user, lang,
+                                  [f"[{today}] {b.get('q', '')} → "
+                                   f"{b.get('text', '')}"])
     return {"ok": True}
 
 

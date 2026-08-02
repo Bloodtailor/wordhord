@@ -24,7 +24,7 @@ exactly this reason.
 | `settings.py` | Keys, caps, voices, mic, prefs, backups, restart/restore, export. | Cap edits persist to `.env`; **the app must restart to pick them up.** Voices load async (`/api/settings/voices`, cached) — an inline call froze the page. |
 | `word_services.py` | Not a room, a verb: popover, reveal, furigana peek, learn intents, mine, learn-phrase, define, custom card, annotate, audio. | Every target-language surface in the app funnels here. Popover 🔊 must speak the *reading*, never bare kanji. |
 | `dev.py` | `/dev` control room — grant words/symbols, fire ceremonies, jump stages, reset placement, warm media. Writes real state through real services. | Keep it working; it is how sessions reach deep states cheaply. |
-| `spike.py` | `/api/health` plus the retained SSE and dev probes. | |
+| `health.py` | `/api/health`, and nothing else. `main.py` and the e2e poll it for readiness. | All that remains of the stage-2 spike; its SSE/mic probes, self-reporting page, `--spike` mode and a `/dev/words` check that imported the test suite into shipped code went in the v8 bloat pass. |
 | `media.py` | Serves generated word images, scene images, SFX. | |
 
 ### The core loop

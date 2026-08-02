@@ -66,17 +66,6 @@ class Profile(Base):
     __table_args__ = (Index("ix_profile_user_lang", "user", "language"),)
 
 
-class Interest(Base):
-    __tablename__ = "interest"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    user: Mapped[int] = mapped_column(ForeignKey("user.id"))
-    language: Mapped[str | None] = mapped_column(String(8), nullable=True)  # null = global
-    topic: Mapped[str] = mapped_column(String(120))
-    weight: Mapped[float] = mapped_column(Float, default=1.0)
-    notes: Mapped[str] = mapped_column(Text, default="")
-    specific_titles: Mapped[list] = mapped_column(JSON, default=list)
-
-
 # ------------------------------------------------------------------- lexicon
 
 class Lexeme(Base):
@@ -226,7 +215,6 @@ class Evidence(Base):
     ts: Mapped[dt.datetime] = mapped_column(DateTime, default=now)
     user: Mapped[int] = mapped_column(ForeignKey("user.id"))
     language: Mapped[str] = mapped_column(ForeignKey("language.code"))
-    session: Mapped[int | None] = mapped_column(ForeignKey("session.id"), nullable=True)
     activity: Mapped[str] = mapped_column(String(32))
     item_type: Mapped[str] = mapped_column(String(12))
     item_id: Mapped[int] = mapped_column(Integer)
@@ -236,7 +224,6 @@ class Evidence(Base):
     context_ref: Mapped[str] = mapped_column(String(120), default="")  # content:id:tok
     __table_args__ = (
         Index("ix_evidence_item", "user", "item_type", "item_id"),
-        Index("ix_evidence_session", "session"),
     )
 
 
@@ -309,18 +296,6 @@ class Content(Base):
                       Index("ix_content_story", "language", "story_id"))
 
 
-class Session(Base):
-    __tablename__ = "session"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    user: Mapped[int] = mapped_column(ForeignKey("user.id"))
-    language: Mapped[str] = mapped_column(ForeignKey("language.code"))
-    activity: Mapped[str] = mapped_column(String(32))
-    started: Mapped[dt.datetime] = mapped_column(DateTime, default=now)
-    ended: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
-    summary_for_persona: Mapped[str] = mapped_column(Text, default="")
-    spend: Mapped[dict] = mapped_column(JSON, default=dict)
-
-
 class ChatMessage(Base):
     """Chat transcript (main + basics). Envelope lands at annotate time."""
     __tablename__ = "chat_message"
@@ -341,13 +316,17 @@ class ChatMessage(Base):
 # ------------------------------------------------- memories / celebrations / ui
 
 class Memory(Base):
+    """LEGACY, read-only since v8 — kept because it holds real learner
+    history (facts, interests, jokes, summaries). It seeds the student-facts
+    document on first read, supplies journal and episode topics, and stays
+    editable in the Atlas. Nothing writes new rows: facts go to the living
+    documents now. Do not resurrect it as a write target."""
     __tablename__ = "memory"
     id: Mapped[int] = mapped_column(primary_key=True)
     user: Mapped[int] = mapped_column(ForeignKey("user.id"))
     language: Mapped[str] = mapped_column(ForeignKey("language.code"))
     kind: Mapped[str] = mapped_column(String(12))  # fact|interest|joke|summary
     text: Mapped[str] = mapped_column(Text)
-    source_session: Mapped[int | None] = mapped_column(ForeignKey("session.id"), nullable=True)
     private: Mapped[bool] = mapped_column(Boolean, default=False)  # journal opt-out
     created: Mapped[dt.datetime] = mapped_column(DateTime, default=now)
     edited: Mapped[bool] = mapped_column(Boolean, default=False)

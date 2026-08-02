@@ -43,8 +43,8 @@ content/{lang}/     seed content (only `content/ja/canon.json` is curated)
 data/               ALL runtime state, gitignored, portable
 ```
 
-`app/activities/` is a vestigial empty package still watched by
-`tests/test_architecture_law.py`. Do not put anything in it.
+`tests/test_architecture_law.py` enforces the rooms-never-import-rooms law over `app/web/routes/`.
+(A vestigial empty activities package was deleted in the v8 bloat pass.)
 
 ## Local Contracts
 

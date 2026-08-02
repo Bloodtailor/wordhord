@@ -506,24 +506,6 @@ def set_component_name(s: OrmSession, component_id: int, name: str,
     return True
 
 
-def backfill_links(lang: str) -> int:
-    """Every lexeme with kanji gets its LexemeKanji rows — repairs words
-    created before a registration path existed (MWEs skipped it pre-v8).
-    Returns how many lexemes were linked."""
-    from app.engine.identity import _register_kanji
-    fixed = 0
-    with session_scope() as s:
-        linked = {r for r in s.execute(
-            select(LexemeKanji.lexeme).distinct()).scalars()}
-        for lx in s.execute(select(Lexeme).where(
-                Lexeme.language == lang)).scalars().all():
-            if lx.id in linked or not HAS_KANJI.search(lx.lemma):
-                continue
-            _register_kanji(s, lx)
-            fixed += 1
-    return fixed
-
-
 def missing_breakdowns(lang: str) -> list[str]:
     """Kanji seen in the student's words but not yet decomposed, most-used
     first — the top-up queue for the scheduler and the backfill."""

@@ -83,6 +83,31 @@ def append_facts(s: OrmSession, user: int, language: str, lines: list[str]):
     set_facts_text(s, user, language, text)
 
 
+def interest_topics(s: OrmSession, user: int, language: str,
+                    limit: int = 5) -> list[str]:
+    """What the student is INTERESTED in — never facts about them.
+
+    The eavesdropper and the listening episodes are peopled by strangers,
+    so they may borrow a topic but must never touch a personal fact; `kind`
+    keeps that line. They used to read the `interest` table, which nothing
+    ever wrote, so both silently fell back to a fixed topic list.
+    """
+    rows = s.execute(select(Memory).where(
+        Memory.user == user, Memory.language == language,
+        Memory.kind == "interest",
+        Memory.private == False,  # noqa: E712
+        Memory.deleted == False)  # noqa: E712
+        .order_by(Memory.id.desc())).scalars().all()
+    seen: set[str] = set()
+    out = []
+    for m in rows:
+        t = (m.text or "").strip()
+        if t and t not in seen:
+            seen.add(t)
+            out.append(t)
+    return out[:limit]
+
+
 def dossier(s: OrmSession, user: int, language: str) -> str:
     """Prompt-ready block: the student as the teacher knows them."""
     u = s.get(User, user)
@@ -407,16 +432,6 @@ def extract_items(language: str, existing_dossier: str,
         return json.loads(raw).get("memories", [])
     except json.JSONDecodeError:
         return []
-
-
-def list_memories(s: OrmSession, user: int, language: str) -> list[dict]:
-    rows = s.execute(select(Memory).where(
-        Memory.user == user, Memory.language == language,
-        Memory.deleted == False)  # noqa: E712
-        .order_by(Memory.id.desc())).scalars().all()
-    return [{"id": m.id, "kind": m.kind, "text": m.text,
-             "created": m.created.isoformat() if m.created else "",
-             "private": m.private} for m in rows]
 
 
 def edit(s: OrmSession, memory_id: int, text: str | None = None,

@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from app.core import config, estimator
 from app.core.db import get_state, session_scope
 from app.core.models import (BlackBook, Card, Evidence, KnowledgeState,
-                             Profile, Session, User)
+                             Profile, User)
 from app.services import celebrations, languages, spend, unlocks
 from app.web import render
 
@@ -214,12 +214,16 @@ def _hoard_ctx(s, user, lang, prof) -> dict:
     bb_count = s.execute(select(func.count()).select_from(BlackBook).where(
         BlackBook.user == user, BlackBook.language == lang,
         BlackBook.struck_ts.is_(None))).scalar() or 0
-    # long absence?
-    last = s.execute(select(Session.started).where(
-        Session.user == user, Session.language == lang)
-        .order_by(Session.id.desc())).scalars().first()
+    # long absence? Asked of the evidence log — the source of truth for
+    # "when was this learner last here" (invariant 1). It used to ask the
+    # `session` table, which nothing ever wrote, so the welcome-back line
+    # could never appear.
+    last = s.execute(select(func.max(Evidence.ts)).where(
+        Evidence.user == user, Evidence.language == lang)).scalar()
+    # ts is written as UTC and read back naive, so compare against naive UTC
+    utc_now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     absent = last is not None and \
-        (dt.datetime.now() - last).days >= config.LONG_ABSENCE_DAYS
+        (utc_now - last).days >= config.LONG_ABSENCE_DAYS
     # unlock tree
     state = unlocks.unlocked(s, user, lang)
     v4_pass = bool((get_state(s, "audit_v4") or {}).get("pass"))

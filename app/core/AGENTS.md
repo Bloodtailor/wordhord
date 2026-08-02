@@ -12,7 +12,7 @@ Everything else in the app is a view over what lives here.
 | `config.py` | **Every** tunable: paths, provider models, price table, spend caps, `SIGNAL_WEIGHTS`, mastery gates, `UNLOCK_THRESHOLDS`, register knobs, `WING_GAMES`, `GRADUATION`, symbol id bases. Also `write_env_key`. |
 | `models.py` | The SQLAlchemy schema — 31 tables, one portable `data/compendium.db`. |
 | `db.py` | Engine, `session_scope`, `init_db`, the `_migrate_vN` chain, staged backup restore, and `get_state`/`set_state` over the `app_state` KV table. |
-| `estimator.py` | Beta-belief knowledge model: `p_known`, `apply_signal`, `derive_item_status`, `familiar_plus_count`, `mastered_count`, `cefr_estimate`. |
+| `estimator.py` | Beta-belief knowledge model: `p_known`, `apply_signal`, `derive_item_status`, `familiar_plus_count`, `mastered_count`. (CEFR is graded by the LLM into the learning profile — the old counting estimate went in v8.) |
 | `evidence.py` | The evidence bus: `post`, `refresh_item_status`, `recompute`, `explain`. |
 
 **Imports nothing from `app/engine/`, `app/services/`, or `app/web/`.** Ever.
@@ -81,10 +81,17 @@ required by invariant 3.
 ## Work Guidance
 
 Schema change procedure: bump `config.SCHEMA_VERSION`, add `_migrate_vN`, run it against a **copy**
-of the real database first. Current version is **7** (v4 put `language` in the `knowledge_state`
+of the real database first. Current version is **8** (v4 put `language` in the `knowledge_state`
 key; v5 added the kanji reading/story columns; v6 added `content.story_id` for reader chapter
 chaining; v7 added `component.parts` and `kanji.split_version` for hierarchical kanji components,
-where `split_version = 0` means legacy-flat and forces one regeneration on next touch).
+where `split_version = 0` means legacy-flat and forces one regeneration on next touch; v8 dropped
+the `session` and `interest` tables, which nothing ever wrote, and rebuilt `memory` and `evidence`
+without their foreign keys into `session`).
+
+**`memory` is legacy and read-only.** It holds real learner history (facts, interests, jokes,
+summaries), seeds the student-facts document, and stays editable in the Atlas — but nothing writes
+new rows: facts go to the living documents. Kept rather than dropped in v8 precisely because the
+rows are real. Do not resurrect it as a write target.
 
 New tunables go in `config.py`, never inline in a room or service — that is also how two rooms
 share a fact without importing each other.

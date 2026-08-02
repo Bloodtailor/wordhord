@@ -85,12 +85,6 @@ def first_group_symbols(language: str, n: int = 20) -> list[dict]:
     return groups[0]["symbols"][:n]
 
 
-def total_first_group(language: str) -> int:
-    script = ensure_script(language)
-    groups = script.get("groups") or []
-    return len(groups[0]["symbols"]) if groups else 0
-
-
 def learner_knows_script(language: str) -> bool:
     try:
         return bool(ensure_script(language).get("learner_knows_script"))

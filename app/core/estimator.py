@@ -169,36 +169,3 @@ CHANNEL_SKILLS = {
     "hear": "listening", "produce": "writing",
 }
 
-
-def cefr_estimate(s: OrmSession, user: int, language: str) -> dict:
-    """Per-skill CEFR from channel-weighted familiar+ counts. Honest about
-    being an estimate: returns confidence + calibrating flag."""
-    counts: dict[str, int] = {"reading": 0, "listening": 0, "writing": 0, "speaking": 0}
-    rows = s.execute(select(KnowledgeState.channel, func.count()).where(
-        KnowledgeState.user == user, KnowledgeState.language == language,
-        KnowledgeState.item_type == "lexeme",
-        KnowledgeState.channel != OVERALL,
-        (KnowledgeState.alpha / (KnowledgeState.alpha + KnowledgeState.beta))
-        >= config.FAMILIAR_P,
-    ).group_by(KnowledgeState.channel)).all()
-    for channel, n in rows:
-        skill = CHANNEL_SKILLS.get(channel)
-        if skill:
-            counts[skill] += n
-    counts["speaking"] = counts["writing"] // 2  # no voice evidence yet: shadow of produce
-
-    def level(n: int) -> str:
-        lvl = "A0"
-        for name, anchor in CEFR_ANCHORS:
-            if n >= anchor:
-                lvl = name
-        return lvl
-
-    total_obs = s.execute(select(func.count()).select_from(Evidence).where(
-        Evidence.user == user, Evidence.language == language)).scalar() or 0
-    return {
-        "skills": {k: level(v) for k, v in counts.items()},
-        "counts": counts,
-        "calibrating": total_obs < 200,
-        "confidence": min(1.0, total_obs / 1000),
-    }
