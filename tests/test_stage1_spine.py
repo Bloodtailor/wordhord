@@ -115,8 +115,23 @@ def test_d4_missing_joiners_mechanically_repaired():
 def test_reading_script_rule():
     env = copy.deepcopy(JA_ENV)
     env["tokens"][2]["reading"] = "ヤサイ"  # katakana reading on non-loanword
-    assert any("rule 1" in p for p in envelope.validate(env, "ja"))
+    problems = envelope.validate(env, "ja")
+    assert any("reading script" in p for p in problems)
+    # the retry feedback names the rulebook that rejected it
+    assert any("ja-0.1" in p for p in problems)
     # But katakana loanword keeping katakana is fine (token 0).
+
+
+def test_a_language_with_no_rulebook_does_not_fail_reading_validation():
+    """Core must not invent a script rule it was never taught: German
+    readings are the words themselves, and nothing may reject them."""
+    env = {"text": "der Hund läuft",
+           "tokens": [{"surface": "der Hund läuft", "joiner": "",
+                       "reading": "der Hund läuft", "lemma": "laufen",
+                       "lemma_reading": "laufen", "pos": "verb",
+                       "gloss_en": "the dog runs"}],
+           "meta": {"language": "de"}}
+    assert not [p for p in envelope.validate(env, "de") if "reading" in p]
 
 
 def test_retry_loop_converges():

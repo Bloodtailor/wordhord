@@ -10,7 +10,7 @@ from app.core import estimator, evidence
 from app.core.db import session_scope
 from app.services import cards as cards_svc
 from app.services import languages, lexicon, memories
-from app.platform import spend
+from app.platform import language_modules, spend
 from app.services import words as words_svc
 from app.web import render
 
@@ -56,20 +56,18 @@ def words(status: str = "", q: str = "", lang: str = Depends(render.lang_param),
     as opposed to words merely encountered along the way. `q` searches the
     hoard: kanji characters match every word containing ALL of them (via
     the lexeme_kanji index); anything else matches lemma/reading/gloss."""
-    from app.engine.rulebook import HAS_KANJI
     q_text = (q or "").strip()[:40]
-    kanji_q = [ch for ch in q_text if HAS_KANJI.match(ch)]
     with session_scope() as s:
         queued, carded, booked = _deliberate_sets(s, user, lang)
         learn_ids = queued | carded | booked
         ids: set[int] | None = learn_ids if status == "learn" else None
-        if kanji_q:
-            from app.services.kanji import study as kanji_study
-            match: set[int] | None = None
-            for ch in kanji_q:
-                found = kanji_study.lexeme_ids_with(s, ch)
-                match = found if match is None else (match & found)
-            ids = match if ids is None else (ids & (match or set()))
+        # The language may read the query in a way core cannot — Japanese
+        # takes its kanji and returns every word containing all of them.
+        # None means "nothing special here", and the text search below runs.
+        by_script = language_modules.hook(lang, "search_item_ids")
+        match = by_script(s, lang, q_text) if by_script else None
+        if match is not None:
+            ids = match if ids is None else (ids & match)
         # a text query filters in Python — scan wide, cap the output instead
         rows = estimator.browse(
             s, user, lang, status="" if status == "learn" else status,
@@ -82,7 +80,7 @@ def words(status: str = "", q: str = "", lang: str = Depends(render.lang_param),
             if lx is None or lx.is_function_word or lx.non_study:
                 continue
             gloss = lexicon.gloss(s, lx.id)
-            if q_text and not kanji_q:
+            if q_text and match is None:
                 hay = f"{lx.lemma} {lx.lemma_reading} " + gloss
                 if q_text.lower() not in hay.lower():
                     continue

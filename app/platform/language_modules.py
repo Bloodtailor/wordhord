@@ -28,6 +28,7 @@ seam makes a language module integrate seamlessly).
 """
 from __future__ import annotations
 
+import unicodedata
 from typing import Any, Callable, Protocol
 
 
@@ -65,6 +66,61 @@ class LanguageModule(Protocol):
         """The module's own budget-aware pre-generation pass, called by the
         scheduler. Fallback: nothing to pre-generate."""
 
+    # ------------------------------------------------ envelope conventions
+    # A language's rulebook: how its tokens canonicalize, what a valid
+    # reading looks like, which runs of tokens are really one word. Core
+    # applies whatever it is given and validates nothing it wasn't taught.
+
+    def canonicalize_token(self, tok: dict) -> dict:
+        """Apply the language's conventions to one token, in place (ja: the
+        いい lemma rule, function-word and proper-noun flags, counters).
+        Fallback: the token stands as the model wrote it."""
+
+    def conventions_version(self) -> str:
+        """Stamped on every envelope so a stored one says which rulebook
+        produced it. Fallback: `<lang>-0.0`, meaning "no conventions"."""
+
+    def reading_is_valid(self, tok: dict) -> bool:
+        """Whether a token's reading obeys the language's script rules
+        (ja rule 1: hiragana, except katakana and numeric surfaces).
+        Fallback: True — core does not invent script rules it wasn't given,
+        and a language with no rulebook must not fail validation."""
+
+    def multiword_spans(self, tokens: list[dict]) -> list[tuple[int, int]]:
+        """Index pairs that are really one word (ja rule 4: noun + する).
+        Fallback: none — every token stands alone."""
+
+    def index_lexeme(self, s: Any, lexeme: Any) -> None:
+        """A new lexeme was created; index it however the language needs
+        (ja: one row per kanji, which is what Kanji Genesis reads).
+        Fallback: nothing to index."""
+
+    def normalize_for_compare(self, text: str) -> str:
+        """Fold text into the space where two spellings of the same
+        utterance are equal — the Dojo's STT match, the Islands' answer
+        check. ja folds katakana onto hiragana. Fallback: NFKC + casefold."""
+
+    # ------------------------------------------------------ render policy
+
+    def furigana(self, s: Any, user: int, language: str, tokens: list[dict],
+                 default_on: bool) -> None:
+        """Set `furigana_show` on each token. ja shows a reading until the
+        word's kanji prove known. Fallback: no token gets furigana — a
+        language with no module has no reading layer to show."""
+
+    def popover_sections(self, s: Any, user: int, language: str,
+                         lexeme: Any) -> list[dict]:
+        """Extra actions the word popover should offer for this word
+        (ja: "the kanji ▸", when the word is written with any). Each is
+        `{"id": ..., "label": ...}` and the client renders what it is
+        given. Fallback: none — the popover is the same everywhere else."""
+
+    def search_item_ids(self, s: Any, language: str, query: str):
+        """Lexeme ids matching a query in a way only this language can
+        answer (ja: every word containing ALL the query's kanji, via the
+        `lexeme_kanji` index). Return None when the query says nothing
+        special. Fallback: None — the Atlas falls back to text search."""
+
 
 def _no_modules(_language: str) -> Any:
     return None
@@ -82,6 +138,21 @@ def set_provider(fn: Callable[[str], Any]) -> None:
 def for_language(language: str) -> Any:
     """The active language's module, or None if it isn't installed."""
     return _provider(language)
+
+
+def normalize_for_compare(language: str, text: str) -> str:
+    """Fold text into the space where two spellings of the same utterance
+    are equal — the Dojo's STT match, the Islands' answer check.
+
+    The one hook whose fallback is an algorithm rather than "skip a step",
+    which is why it is wrapped here instead of at each call site: two rooms
+    need the identical default, and a second copy of it is a second thing
+    to get wrong.
+    """
+    fn = hook(language, "normalize_for_compare")
+    if fn is not None:
+        return fn(text)
+    return unicodedata.normalize("NFKC", text or "").strip().casefold()
 
 
 def hook(language: str, name: str) -> Callable | None:

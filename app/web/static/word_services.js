@@ -13,7 +13,6 @@ const WS = (() => {
   let playGen = 0;         // race guard: only the latest play() wins
   const bufCache = {};     // url -> Promise<AudioBuffer>
 
-  const HAS_KANJI = /[一-鿿㐀-䶿々]/;
 
   /* The page's target language, stamped on <html data-tl> by base.html.
      Every call used to fall back to a literal "ja" when a caller forgot
@@ -151,15 +150,19 @@ const WS = (() => {
               };
               menu.append(b);
             });
-          // ja only: "the kanji" opens the Genesis view instead of queueing
-          if (L(opts) === "ja" && HAS_KANJI.test(data.lemma)) {
-            const kb = h("button", "ws-btn ws-intent", "the kanji ▸");
+          // Extra actions the LANGUAGE offers for this word — the server
+          // asks its module and sends what came back. This used to test
+          // `lang === "ja"` here, which put one language's rules inside the
+          // renderer every language shares.
+          (data.sections || []).forEach(sec => {
+            if (sec.id !== "kanji") return;
+            const kb = h("button", "ws-btn ws-intent", sec.label);
             kb.onclick = (ev) => {
               ev.stopPropagation();
               kanjiView(tok, opts);
             };
             menu.append(kb);
-          }
+          });
           learn.replaceWith(menu);
         };
         acts.append(learn);
@@ -353,8 +356,10 @@ const WS = (() => {
     }
     const el = h("span", "ws-tok st-" + (tok.status || "unseen"));
     el.dataset.lexemeId = tok.lexeme_id;
-    const hasKanji = HAS_KANJI.test(tok.surface);
-    if (hasKanji && tok.reading) {
+    // `ruby` comes from the language: the server's furigana hook says which
+    // tokens have a reading layer at all. The renderer used to test for
+    // kanji itself, which meant every language rendered through Japanese.
+    if (tok.ruby && tok.reading) {
       const ruby = h("ruby", "", tok.surface);
       const rt = h("rt", tok.furigana_show ? "" : "ws-furi-hidden", tok.reading);
       ruby.append(rt);

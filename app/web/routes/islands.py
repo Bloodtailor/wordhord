@@ -11,9 +11,8 @@ from sqlalchemy import select
 
 from app.core.db import session_scope
 from app.core.models import Island
-from app.engine import rulebook
 from app.services import languages, memories, transcript
-from app.platform import providers
+from app.platform import language_modules, providers
 from app.web import render
 
 router = APIRouter()
@@ -55,10 +54,10 @@ def _live_use(s, user, lang, isl) -> int:
     """Lemma-level match of island sentences in the student's own replies —
     cheap magic (ledger)."""
     msgs = transcript.student_turns(s, user, lang, 60)
-    student_text = rulebook.normalize_kana("".join(m.text for m in msgs))
+    student_text = language_modules.normalize_for_compare(lang, "".join(m.text for m in msgs))
     hits = 0
     for sent in isl.sentences or []:
-        key = rulebook.normalize_kana(sent.get("text", ""))[:12]
+        key = language_modules.normalize_for_compare(lang, sent.get("text", ""))[:12]
         if key and key in student_text:
             hits += 1
     return hits

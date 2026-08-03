@@ -65,7 +65,7 @@
   <div class="grid">
     {% for l in languages %}{% if l.code != 'en' %}
     <div class="tile" data-target="{{ l.code }}">{{ l.name }}
-      <div class="small dim">{{ 'fully supported' if l.code == 'ja' else 'generated content — first run builds its materials (~2 min)' }}</div>
+      <div class="small dim">{{ 'fully supported' if l.curated else 'generated content — first run builds its materials (~2 min)' }}</div>
     </div>
     {% endif %}{% endfor %}
   </div>

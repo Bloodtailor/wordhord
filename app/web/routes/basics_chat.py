@@ -58,12 +58,14 @@ def _known_set(s, user, lang) -> set[str]:
 
 
 def _tl_words(text: str, lang: str) -> list[str]:
-    """Target-language word candidates for the chip filter, per script."""
-    if lang == "ja":
-        return re.findall(r"[぀-ヿ一-鿿ー]+", text)
-    if lang == "ko":
-        return re.findall(r"[가-힣]+", text)
-    return re.findall(r"[A-Za-zÀ-ÿ]+", text)
+    """Target-language word candidates for the chip filter, per script.
+
+    `tl_regex` is a static fact about the writing system and already lives
+    in the language registry, where `tl_share` and `has_tl_text` read it —
+    this used to keep its own private copy with one branch per language,
+    which is how ja and ko got a rule and nothing else did."""
+    pattern = language_registry.features(lang).get("tl_regex")
+    return re.findall((pattern + "+") if pattern else r"[A-Za-zÀ-ÿ]+", text)
 
 
 def filter_chips(chips: list[dict], known: set[str], lang: str) -> list[dict]:

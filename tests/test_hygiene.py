@@ -87,6 +87,65 @@ def test_no_hardcoded_ja_language_defaults():
         + "\n".join(offenders))
 
 
+# ------------------------------------------------- no ja logic outside ja
+# Step 7 of the module plan: core never asks "is this Japanese?". It asks
+# the active language's module for a hook and falls back when there isn't
+# one. What is left is a short list of files that ARE the Japanese domain,
+# each with the reason it is allowed and where it goes.
+
+JA_COMPARISON = re.compile(r"""[=!]=\s*["']ja["']|["']ja["']\s*[=!]=""")
+
+# What this catches is BRANCHING on the language, which is the defect.
+# Naming a language is fine and stays uncaught on purpose: the registry
+# keys `LANGS` by code, `audits.py` measures what the models do in
+# Japanese, `core/db.py` seeds the first-run row, and `basics_chat`'s
+# always-ok chip list contains the German word "ja".
+JA_DOMAIN = {
+    # Japanese's own code, still under app/ — both move to modules/lang-ja/
+    # in Step 8 of the module plan, with the prompts and the tables.
+    "app/services/kanji/characters.py": "the ja kanji service (Step 8)",
+    "app/web/routes/kanji_genesis.py": "the ja room itself (Step 8)",
+}
+
+
+def _ja_comparisons() -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    for folder in ("app", "modules"):
+        for p in sorted((REPO / folder).rglob("*")):
+            if p.suffix not in (".py", ".js", ".html") or \
+                    "__pycache__" in p.as_posix():
+                continue
+            rel = p.relative_to(REPO).as_posix()
+            if rel.startswith("modules/lang-ja/"):
+                continue                      # the ja module IS Japanese
+            hits = [f"{i}: {line.strip()}"
+                    for i, line in enumerate(
+                        p.read_text(encoding="utf-8").splitlines(), 1)
+                    if not line.lstrip().startswith(("#", "*", "//"))
+                    and JA_COMPARISON.search(line)]
+            if hits:
+                found[rel] = hits
+    return found
+
+
+def test_no_language_is_special_cased_outside_its_own_domain():
+    offenders = {f: h for f, h in _ja_comparisons().items()
+                 if f not in JA_DOMAIN}
+    assert not offenders, (
+        "core asking 'is this Japanese?' instead of asking the language's "
+        f"module for a hook: {offenders}\n"
+        "Add the hook to app/platform/language_modules.py and implement it "
+        "in modules/lang-ja/hooks.py — never leave the special case (A3).")
+
+
+def test_the_ja_domain_list_does_not_rot():
+    """An allowlist nobody prunes is how a rule quietly loosens."""
+    stale = [f for f in JA_DOMAIN if f not in _ja_comparisons()]
+    assert not stale, (
+        f"these files no longer name Japanese — drop them from JA_DOMAIN: "
+        f"{stale}")
+
+
 # --------------------------------------------------------- the size ceiling
 # 500 lines, and no grandfather list: the two files that were over the line
 # when the rule landed (`static/games.js` at 837 and `services/kanji_service.py`

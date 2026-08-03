@@ -212,6 +212,134 @@ def test_gates_are_measured_only_when_a_room_asks(db_session, monkeypatch):
     assert calls == []
 
 
+# -------------------------------------------------- envelope conventions
+
+def test_the_envelope_is_stamped_with_the_rulebook_that_normalized_it():
+    from app.engine import envelope
+    ja = envelope.canonicalize({"tokens": []}, "ja")
+    assert ja["meta"]["rulebook_version"] == "ja-0.1"
+    de = envelope.canonicalize({"tokens": []}, "de")
+    assert de["meta"]["rulebook_version"] == "de-0.0"   # no conventions
+
+
+def test_canonicalization_is_the_languages_and_is_skipped_without_one():
+    from app.engine import envelope
+    def tok():
+        return {"surface": "田中", "lemma": "田中", "pos": "proper_noun",
+                "reading": "たなか"}
+
+    ja = envelope.canonicalize({"tokens": [tok()]}, "ja")
+    assert ja["tokens"][0]["non_study"] is True    # ja rule 6
+
+    de = envelope.canonicalize({"tokens": [tok()]}, "de")
+    assert "non_study" not in de["tokens"][0]      # nobody taught us that
+
+
+def test_multiword_spans_come_from_the_language(no_modules):
+    """する-compounds are a Japanese rule. Without a module every token
+    stands alone, which is right for a language that has no such rule."""
+    from app.engine import rulebook
+    toks = [{"lemma": "勉強", "pos": "noun", "mwe_id": 1},
+            {"lemma": "する", "pos": "verb", "mwe_id": 1}]
+    assert rulebook.suru_verb_mwe(toks) == [(0, 1)]
+    assert language_modules.hook("de", "multiword_spans") is None
+
+
+def test_comparison_folding_falls_back_to_casefold(no_modules):
+    assert language_modules.normalize_for_compare("de", "  Straße ") \
+        == "strasse"
+    assert language_modules.normalize_for_compare("ja", "ダメ") == "ダメ".lower()
+
+
+def test_japanese_folds_katakana_onto_hiragana():
+    """The Dojo compares what the learner said against the script, and an
+    IME may give either kana."""
+    assert language_modules.normalize_for_compare("ja", "タベル") == "たべる"
+
+
+# ------------------------------------------------------------ render policy
+
+def test_japanese_words_get_their_reading_layer(db_session):
+    """The headline feature, end to end through the hook: a kanji token
+    comes back with a ruby layer and its reading showing, a kana token with
+    neither. Nothing tested this before — disabling the hook entirely left
+    the whole suite green."""
+    from app.services import words
+    env = {"tokens": [{"surface": "公園", "reading": "こうえん"},
+                      {"surface": "で", "reading": "で"}]}
+    out = words.decorate_envelope(db_session, 1, env, "ja")
+    kanji, kana = out["tokens"]
+    assert kanji["ruby"] is True and kanji["furigana_show"] is True
+    assert kana["ruby"] is False and kana["furigana_show"] is False
+
+
+def test_a_new_japanese_word_joins_the_kanji_index(db_session):
+    """`index_lexeme` is what puts a word on the kanji map. The engine used
+    to write those rows itself, so it knew `kanji` was a table; now it asks
+    the language, and this is the test that the language still answers."""
+    from app.core.models import Kanji, LexemeKanji
+    from app.engine import identity
+    from sqlalchemy import select
+
+    tok = {"surface": "公園", "lemma": "公園", "lemma_reading": "こうえん",
+           "pos": "noun", "reading": "こうえん", "gloss_en": "park"}
+    lexeme_id = identity.resolve_token(db_session, "ja", tok)
+    assert lexeme_id is not None
+
+    chars = set(db_session.execute(select(Kanji.char)).scalars())
+    assert chars == {"公", "園"}
+    rows = db_session.execute(select(LexemeKanji).where(
+        LexemeKanji.lexeme == lexeme_id)).scalars().all()
+    assert sorted((r.char, r.position) for r in rows) == \
+        [("公", 0), ("園", 1)]
+
+
+def test_a_new_word_in_a_language_with_no_module_indexes_nothing(
+        db_session, no_modules):
+    from app.core.models import Kanji
+    from app.engine import identity
+    from sqlalchemy import select
+
+    identity.resolve_token(db_session, "de", {
+        "surface": "Hund", "lemma": "Hund", "lemma_reading": "Hund",
+        "pos": "noun", "reading": "Hund", "gloss_en": "dog"})
+    assert list(db_session.execute(select(Kanji.char)).scalars()) == []
+
+
+def test_the_popover_offers_the_kanji_view_only_where_there_is_kanji(db_session):
+    """The server tells the client which extra actions this word has. The
+    shared renderer used to decide by testing `lang === "ja"` itself, which
+    put one language's rules inside every language's popover."""
+    from app.engine import identity
+    from app.services import words
+
+    def sections(surface, reading, language="ja"):
+        lexeme_id = identity.resolve_token(db_session, language, {
+            "surface": surface, "lemma": surface, "lemma_reading": reading,
+            "pos": "noun", "reading": reading, "gloss_en": "x"})
+        return words.popover(db_session, 1, language, lexeme_id)["sections"]
+
+    assert [s["id"] for s in sections("公園", "こうえん")] == ["kanji"]
+    assert sections("ここ", "ここ") == []           # kana-only word
+    assert sections("Hund", "Hund", "de") == []    # no module, no sections
+
+
+def test_furigana_is_off_for_a_language_with_no_reading_layer(no_modules):
+    """Spanish has no ruby. Every token comes back explicitly not-furigana
+    rather than missing the field, so the renderer never has to guess."""
+    from app.services import words
+    env = {"tokens": [{"surface": "perro", "reading": "perro"}]}
+    out = words.decorate_envelope(_NoSession(), 1, env, "es")
+    assert out["tokens"][0]["furigana_show"] is False
+    assert out["tokens"][0].get("ruby") is None
+
+
+class _NoSession:
+    """decorate_envelope only queries when a token carries a lexeme_id."""
+    def execute(self, *a, **k):                        # pragma: no cover
+        raise AssertionError("should not query for tokens with no lexeme_id")
+
+
 # --------------------------------------------------------- the scheduler
 
 def test_the_module_gets_its_turn_on_the_top_up_pass(monkeypatch):

@@ -14,10 +14,9 @@ from typing import Callable
 from sqlalchemy import select
 from sqlalchemy.orm import Session as OrmSession
 
-from app.core.models import (GrammarPoint, Kanji, Lexeme, LexemeKanji, Sense,
-                             SurfaceMap)
+from app.core.models import GrammarPoint, Lexeme, Sense, SurfaceMap
 from app.engine.tokens import is_punct_token
-from app.engine import rulebook
+from app.platform import language_modules
 
 POS_MAP = {
     "verb": "verb", "v": "verb", "noun": "noun", "n": "noun",
@@ -157,21 +156,18 @@ def _insert_lexeme(s: OrmSession, language: str, tok: dict, pos: str,
         verified_status="unverified")
     s.add(lx)
     s.flush()
-    if HAS_KANJI_CACHE.search(tok["lemma"]):
-        _register_kanji(s, lx)
+    _index(s, language, lx)
     return lx
 
 
-HAS_KANJI_CACHE = rulebook.HAS_KANJI
-
-
-def _register_kanji(s: OrmSession, lx: Lexeme):
-    for pos_i, ch in enumerate(lx.lemma):
-        if rulebook.HAS_KANJI.match(ch):
-            k = s.execute(select(Kanji).where(Kanji.char == ch)).scalars().first()
-            if k is None:
-                s.add(Kanji(char=ch))
-            s.add(LexemeKanji(lexeme=lx.id, char=ch, position=pos_i))
+def _index(s: OrmSession, language: str, lx: Lexeme):
+    """A new word exists — let the language index it however it needs. For
+    Japanese that is one row per kanji, which is what Kanji Genesis reads;
+    a language with no module simply has nothing to index, and the engine
+    no longer knows that `kanji` is a table."""
+    fn = language_modules.hook(language, "index_lexeme")
+    if fn is not None:
+        fn(s, lx)
 
 
 def _first_gloss(s: OrmSession, lx: Lexeme) -> str:
@@ -282,7 +278,8 @@ def resolve_envelope(s: OrmSession, env: dict, language: str,
     tokens = env.get("tokens", [])
     for tok in tokens:
         resolve_token(s, language, tok, arbiter, count, context_ref)
-    for i, j in rulebook.suru_verb_mwe(tokens):
+    spans = language_modules.hook(language, "multiword_spans")
+    for i, j in (spans(tokens) if spans else []):
         _register_mwe(s, language, tokens[i], tokens[j], arbiter, count)
     for gp in env.get("grammar_points", []):
         _ensure_grammar(s, language, gp)
@@ -306,8 +303,7 @@ def _register_mwe(s: OrmSession, language: str, noun_tok: dict, suru_tok: dict,
                     spellings=[lemma], verified_status="unverified")
         s.add(lx)
         s.flush()
-        if HAS_KANJI_CACHE.search(lemma):
-            _register_kanji(s, lx)  # MWEs join Kanji Genesis like any word
+        _index(s, language, lx)   # MWEs join Kanji Genesis like any word
     if count:
         lx.occurrences += 1
     noun_tok["mwe_lexeme_id"] = suru_tok["mwe_lexeme_id"] = lx.id

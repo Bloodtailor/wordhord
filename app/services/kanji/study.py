@@ -29,6 +29,41 @@ def lexeme_ids_with(s: OrmSession, char: str) -> set[int]:
         LexemeKanji.char == char).distinct()).scalars())
 
 
+def index_kanji(s: OrmSession, lexeme) -> None:
+    """One `lexeme_kanji` row per kanji in the lemma, minting the `kanji`
+    row if this is the character's first sighting. Called from the module's
+    `index_lexeme` hook at word creation — `engine/identity.py` used to do
+    this itself, which meant the engine knew `kanji` was a table."""
+    from app.engine.rulebook import HAS_KANJI
+    for position, ch in enumerate(lexeme.lemma):
+        if not HAS_KANJI.match(ch):
+            continue
+        if s.execute(select(Kanji).where(Kanji.char == ch)).scalars().first() \
+                is None:
+            s.add(Kanji(char=ch))
+        s.add(LexemeKanji(lexeme=lexeme.id, char=ch, position=position))
+
+
+def read_probability(s: OrmSession, user: int, chars) -> dict:
+    """P(read) per kanji character — what the furigana policy asks before
+    deciding whether a word still needs its reading shown."""
+    from app.core.models import KnowledgeState
+    chars = set(chars)
+    if not chars:
+        return {}
+    by_char = {k.char: k.id for k in s.execute(
+        select(Kanji).where(Kanji.char.in_(chars))).scalars()}
+    if not by_char:
+        return {c: 0.0 for c in chars}
+    from app.core import estimator
+    rows = s.execute(select(KnowledgeState).where(
+        KnowledgeState.user == user, KnowledgeState.item_type == "kanji",
+        KnowledgeState.item_id.in_(list(by_char.values())),
+        KnowledgeState.channel == "read_kanji_ctx")).scalars().all()
+    p_by_id = {k.item_id: estimator.p_known(k.alpha, k.beta) for k in rows}
+    return {c: p_by_id.get(by_char.get(c), 0.0) for c in chars}
+
+
 def kanji_bearing_count(s: OrmSession, lexeme_ids) -> int:
     """How many of these words are written with kanji — Kanji Genesis's
     own unlock gate, measured through the ja module's `unlock_gates` hook.

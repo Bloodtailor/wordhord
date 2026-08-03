@@ -68,3 +68,74 @@ def top_up(language: str) -> None:
     gets decomposed without waiting to be tapped (Aaron, 2026-07-13)."""
     from app.services.kanji import characters as kanji_characters
     kanji_characters.ensure_missing_kanji_data(language, limit=24)
+
+
+# ---------------------------------------------------- envelope conventions
+
+canonicalize_token = rulebook.canonicalize_token
+reading_is_valid = rulebook.valid_reading_script
+multiword_spans = rulebook.suru_verb_mwe
+normalize_for_compare = rulebook.normalize_kana
+
+
+def conventions_version() -> str:
+    return rulebook.RULEBOOK_VERSION
+
+
+def index_lexeme(s: OrmSession, lexeme) -> None:
+    """One row per kanji in the lemma — the index Kanji Genesis reads and
+    the Atlas searches. Written at creation, so a word joins the kanji map
+    the moment it is first met."""
+    from app.services.kanji import study as kanji_study
+    if rulebook.HAS_KANJI.search(lexeme.lemma):
+        kanji_study.index_kanji(s, lexeme)
+
+
+# --------------------------------------------------------- render policy
+
+def furigana(s: OrmSession, user: int, language: str, tokens: list[dict],
+             default_on: bool) -> None:
+    """Ruby readings over kanji, shown until the learner's kanji prove
+    known. D3=on: furigana until every kanji in the word reads p ≥ .8.
+    D3=off: it appears only where a reveal already showed one is unknown."""
+    from app.services.kanji import study as kanji_study
+    chars = {ch for t in tokens for ch in t.get("surface", "")
+             if rulebook.HAS_KANJI.match(ch)}
+    p = kanji_study.read_probability(s, user, chars)
+    for t in tokens:
+        in_word = [ch for ch in t.get("surface", "")
+                   if rulebook.HAS_KANJI.match(ch)]
+        # `ruby` says the token HAS a reading layer, `furigana_show` says
+        # whether it starts visible — the ruby element must exist either
+        # way, because tapping it is how the learner peeks at the reading.
+        t["ruby"] = bool(in_word)
+        if not in_word:
+            t["furigana_show"] = False
+        elif default_on:
+            t["furigana_show"] = not all(p.get(c, 0) >= 0.8 for c in in_word)
+        else:
+            t["furigana_show"] = any(0 < p.get(c, 0) < 0.5 for c in in_word)
+
+
+def popover_sections(s: OrmSession, user: int, language: str,
+                     lexeme) -> list[dict]:
+    """"the kanji ▸" opens the Genesis breakdown instead of queueing —
+    offered only for a word actually written with kanji."""
+    if not rulebook.HAS_KANJI.search(lexeme.lemma or ""):
+        return []
+    return [{"id": "kanji", "label": "the kanji ▸"}]
+
+
+def search_item_ids(s: OrmSession, language: str, query: str):
+    """Kanji in the query mean "every word containing ALL of them" — the
+    Atlas's hoard search. None when the query holds no kanji, which is the
+    Atlas's signal to search text instead."""
+    from app.services.kanji import study as kanji_study
+    chars = [ch for ch in query if rulebook.HAS_KANJI.match(ch)]
+    if not chars:
+        return None
+    match: set | None = None
+    for ch in chars:
+        found = kanji_study.lexeme_ids_with(s, ch)
+        match = found if match is None else (match & found)
+    return match or set()

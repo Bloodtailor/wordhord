@@ -16,7 +16,7 @@ import json
 from typing import Callable
 
 from app.engine.tokens import is_content_word, is_punct_token
-from app.engine import rulebook
+from app.platform import language_modules
 
 REQUIRED_TOKEN_FIELDS = ("surface", "reading", "lemma", "lemma_reading",
                          "pos", "gloss_en")
@@ -88,10 +88,13 @@ def validate(env: dict, language: str) -> list[str]:
             if not tok.get(f):
                 problems.append(f"token {i} ({tok.get('surface', '?')}): missing {f}")
                 break
-        if language == "ja" and tok.get("reading") and \
-                not rulebook.valid_reading_script(tok):
+        if tok.get("reading") and not _reading_ok(language, tok):
+            # The message goes back to the model as retry feedback, so it
+            # names the rulebook the reading broke rather than "rule 1",
+            # which is a Japanese numbering core has no business knowing.
             problems.append(
-                f"token {i} ({tok.get('surface')}): reading script violates rule 1")
+                f"token {i} ({tok.get('surface')}): reading script violates "
+                f"the {_version(language)} reading rule")
 
     for gp in env.get("grammar_points", []):
         if not gp.get("id"):
@@ -99,15 +102,29 @@ def validate(env: dict, language: str) -> list[str]:
     return problems
 
 
+def _version(language: str) -> str:
+    fn = language_modules.hook(language, "conventions_version")
+    return fn() if fn else f"{language}-0.0"
+
+
+def _reading_ok(language: str, tok: dict) -> bool:
+    """A language with no rulebook must not fail validation over a script
+    rule nobody taught us — the fallback is that any reading is legal."""
+    fn = language_modules.hook(language, "reading_is_valid")
+    return True if fn is None else bool(fn(tok))
+
+
 def canonicalize(env: dict, language: str) -> dict:
-    """Apply the language rulebook to every token; tag the envelope."""
-    if language == "ja":
+    """Apply the language's own conventions to every token; tag the
+    envelope with which rulebook did it, so a stored envelope says how it
+    was normalized."""
+    fn = language_modules.hook(language, "canonicalize_token")
+    if fn is not None:
         for tok in env.get("tokens", []):
-            rulebook.canonicalize_token(tok)
+            fn(tok)
     meta = env.setdefault("meta", {})
     meta.setdefault("language", language)
-    meta["rulebook_version"] = rulebook.RULEBOOK_VERSION if language == "ja" \
-        else f"{language}-0.0"
+    meta["rulebook_version"] = _version(language)
     return env
 
 

@@ -14,9 +14,8 @@ from app.core import config, evidence
 from app.core.db import get_state, session_scope, set_state
 from app.core.models import PronArchive
 from app.engine.tokens import is_content_word
-from app.engine import rulebook
 from app.services import content_pool, languages
-from app.platform import providers
+from app.platform import language_modules, providers
 from app.web import render
 
 router = APIRouter()
@@ -105,10 +104,10 @@ async def wizard(user: int = Form(1), lang: str = Form(""),
             continue
         try:
             stt = providers.elevenlabs_stt(open(p, "rb").read())
-            heard = rulebook.normalize_kana(stt.get("text", ""))
+            heard = language_modules.normalize_for_compare(lang, stt.get("text", ""))
             want_words = [w for w in script.replace("。", "").split() if w]
             hits = sum(1 for w in want_words
-                       if rulebook.normalize_kana(w) in heard)
+                       if language_modules.normalize_for_compare(lang, w) in heard)
             results.append(hits / max(1, len(want_words)))
         except Exception:
             results.append(0.0)
@@ -174,11 +173,11 @@ async def attempt(user: int = Form(1), lang: str = Form(""),
             heard_text = stt.get("text", "")
         except Exception:
             heard_text = ""
-    heard_norm = rulebook.normalize_kana(heard_text)
+    heard_norm = language_modules.normalize_for_compare(lang, heard_text)
     words = [w for w in line.replace("。", "").replace("、", " ").split() if w] \
         or [line.strip("。")]
     matches = [{"word": w,
-                "hit": rulebook.normalize_kana(w) in heard_norm}
+                "hit": language_modules.normalize_for_compare(lang, w) in heard_norm}
                for w in words]
     hit_rate = sum(1 for m in matches if m["hit"]) / max(1, len(matches))
     observations = []

@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse
 from app.core import config
 from app.core.db import session_scope
 
+from app.platform import language_modules
 from app.services import localization, profiles
 from app.web import render
 
@@ -44,9 +45,21 @@ def onboarding_page(request: Request):
         langs = profiles.language_rows(s)
         have = {p: bool(getattr(config, v)) for p, v in KEY_VARS.items()}
         return render.templates.TemplateResponse(request, "onboarding.html", {
-            "languages": [{"code": l.code, "name": l.name} for l in langs],
+            # `curated` is what "fully supported" actually means: the
+            # language has hand-tuned prompts of its own, or a module that
+            # teaches core how to handle it. The screen used to say
+            # `code == 'ja'`, which would have gone on lying the day a
+            # second language earned it.
+            "languages": [{"code": l.code, "name": l.name,
+                           "curated": _curated(l.code)} for l in langs],
             "have_keys": have,
         })
+
+
+def _curated(code: str) -> bool:
+    from app.engine import prompts
+    return (prompts.PROMPTS_DIR / code).is_dir() or \
+        language_modules.for_language(code) is not None
 
 
 @router.post("/api/onboarding/key")

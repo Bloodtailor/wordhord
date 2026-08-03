@@ -16,45 +16,21 @@ from typing import Callable
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as OrmSession
 
-from app.platform import language_registry
+from app.platform import language_modules, language_registry
 from app.core.db import session_scope
 from app.core.models import (BlackBook, Card, Evidence, KnowledgeState,
                              Lexeme, Queue)
 from app.core import estimator, evidence
-from app.engine import rulebook
 from app.services import lexicon, profiles
-
-
-def _kanji_known(s: OrmSession, user: int, language: str, chars: set[str]) -> dict:
-    """P(read) per kanji char for furigana policy."""
-    from app.core.models import Kanji
-    out = {}
-    if not chars:
-        return out
-    rows = s.execute(select(Kanji).where(Kanji.char.in_(chars))).scalars().all()
-    by_char = {k.char: k.id for k in rows}
-    if not by_char:
-        return {c: 0.0 for c in chars}
-    ks = s.execute(select(KnowledgeState).where(
-        KnowledgeState.user == user, KnowledgeState.item_type == "kanji",
-        KnowledgeState.item_id.in_(list(by_char.values())),
-        KnowledgeState.channel == "read_kanji_ctx")).scalars().all()
-    p_by_id = {k.item_id: estimator.p_known(k.alpha, k.beta) for k in ks}
-    for c in chars:
-        out[c] = p_by_id.get(by_char.get(c, -1), 0.0)
-    return out
 
 
 def decorate_envelope(s: OrmSession, user: int, env: dict,
                       language: str) -> dict:
-    """Add render policy to each token: furigana_show, status, function_word."""
-    prof = profiles.active(s, user, language)
-    default_on = prof.furigana_default_on if prof else True
+    """Add render policy to each token: status, then whatever reading layer
+    the language has. Status is the same question everywhere; furigana is
+    not — a language with no reading layer gets none, which is exactly what
+    Spanish should get."""
     tokens = env.get("tokens", [])
-    chars = {ch for t in tokens for ch in t.get("surface", "")
-             if rulebook.HAS_KANJI.match(ch)}
-    kanji_p = _kanji_known(s, user, language, chars)
-
     lex_ids = [t.get("lexeme_id") for t in tokens if t.get("lexeme_id")]
     statuses = {}
     if lex_ids:
@@ -65,18 +41,12 @@ def decorate_envelope(s: OrmSession, user: int, env: dict,
         statuses = {r.item_id: r.status for r in rows}
     for t in tokens:
         t["status"] = statuses.get(t.get("lexeme_id"), "unseen")
-        surf_kanji = [ch for ch in t.get("surface", "")
-                      if rulebook.HAS_KANJI.match(ch)]
-        if not surf_kanji:
-            t["furigana_show"] = False
-        elif default_on:
-            # D3=on: furigana until the word's kanji prove known (p >= .8 all)
-            t["furigana_show"] = not all(kanji_p.get(c, 0) >= 0.8
-                                         for c in surf_kanji)
-        else:
-            # D3=off: appears only after a reveal showed a kanji is unknown
-            t["furigana_show"] = any(0 < kanji_p.get(c, 0) < 0.5
-                                     for c in surf_kanji)
+        t["furigana_show"] = False
+    fn = language_modules.hook(language, "furigana")
+    if fn is not None:
+        prof = profiles.active(s, user, language)
+        fn(s, user, language, tokens,
+           prof.furigana_default_on if prof else True)
     return env
 
 
@@ -116,7 +86,16 @@ def popover(s: OrmSession, user: int, language: str, lexeme_id: int,
         "seen": seen, "status": overall.status if overall else "unseen",
         "queued": queued, "in_black_book": in_bb,
         "band": lx.band, "non_study": lx.non_study,
+        # extra actions only this language has (ja: "the kanji ▸"). The
+        # client renders what it is given — it used to test the language
+        # itself, which put a `=== "ja"` in the shared renderer.
+        "sections": _sections(s, user, language, lx),
     }
+
+
+def _sections(s: OrmSession, user: int, language: str, lx) -> list[dict]:
+    fn = language_modules.hook(language, "popover_sections")
+    return fn(s, user, language, lx) if fn is not None else []
 
 
 def reveal(s: OrmSession, user: int, language: str, lexeme_id: int,
