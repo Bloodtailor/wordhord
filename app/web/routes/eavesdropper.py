@@ -111,9 +111,9 @@ async def finished(req: Request):
     with session_scope() as s:
         c = content_pool.get(s, b["content_id"])
         if c:
-            from app.engine import rulebook
+            from app.engine.tokens import is_content_word
             for tok in c.envelope.get("tokens", [])[:60]:
-                if tok.get("lexeme_id") and rulebook.is_content_word(tok):
+                if tok.get("lexeme_id") and is_content_word(tok):
                     evidence.post(s, user=user, language=lang,
                                   item_type="lexeme", item_id=tok["lexeme_id"],
                                   channel="hear", signal="listen_understood",

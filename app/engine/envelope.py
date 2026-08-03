@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 from typing import Callable
 
+from app.engine.tokens import is_content_word, is_punct_token
 from app.engine import rulebook
 
 REQUIRED_TOKEN_FIELDS = ("surface", "reading", "lemma", "lemma_reading",
@@ -79,7 +80,7 @@ def validate(env: dict, language: str) -> list[str]:
             % (i, text[max(0, i - 5):i + 8], rebuilt[max(0, i - 5):i + 8]))
 
     for i, tok in enumerate(tokens):
-        if rulebook.is_punct_token(tok):
+        if is_punct_token(tok):
             continue
         if (tok.get("pos") or "").lower() == "foreign":
             continue  # learner-mixed non-target words: surface + gloss only
@@ -112,7 +113,7 @@ def canonicalize(env: dict, language: str) -> dict:
 
 def known_rate(env: dict, known_check: Callable[[dict], bool]) -> float:
     """Realized known-rate over content words only (rule 5)."""
-    content = [t for t in env.get("tokens", []) if rulebook.is_content_word(t)]
+    content = [t for t in env.get("tokens", []) if is_content_word(t)]
     if not content:
         return 1.0
     return sum(1 for t in content if known_check(t)) / len(content)

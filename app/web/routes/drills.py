@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse
 
 from app.core import evidence
 from app.core.db import get_state, session_scope, set_state
-from app.engine import rulebook
+from app.engine.tokens import is_content_word
 from app.services import content_pool, languages
 from app.web import render
 
@@ -212,7 +212,7 @@ async def advice_answer(req: Request):
             for tok in (row.envelope.get("tokens") or []):
                 if posted >= 15:
                     break
-                if tok.get("lexeme_id") and rulebook.is_content_word(tok):
+                if tok.get("lexeme_id") and is_content_word(tok):
                     evidence.post(
                         s, user=user, language=lang, item_type="lexeme",
                         item_id=tok["lexeme_id"], channel="hear",

@@ -11,7 +11,8 @@ import json
 import sys
 
 from app.core.db import init_db, session_scope, set_state
-from app.engine import envelope, prompts, rulebook
+from app.engine.tokens import is_punct_token
+from app.engine import envelope, prompts
 from app.platform import providers, spend
 
 TOPICS = ["買い物と料理", "旅行の思い出", "友達との会話", "季節と天気",
@@ -35,7 +36,7 @@ def _gen_paragraph(topic: str, difficulty: str) -> tuple[dict, int]:
 
 
 def _referee(env: dict) -> list[dict]:
-    toks = [t for t in env["tokens"] if not rulebook.is_punct_token(t)]
+    toks = [t for t in env["tokens"] if not is_punct_token(t)]
     lines = "\n".join(f"{i} · {t['surface']} · {t.get('reading','')} · "
                       f"{t.get('lemma','')} · {t.get('gloss_en','')}"
                       for i, t in enumerate(toks))
@@ -67,7 +68,7 @@ def v5(paragraphs: int = 10) -> dict:
     referee_notes = []
     for env in envs:
         errs = [e for e in _referee(env) if e.get("field") == "reading"]
-        n = len([t for t in env["tokens"] if not rulebook.is_punct_token(t)])
+        n = len([t for t in env["tokens"] if not is_punct_token(t)])
         checked += n
         flagged += len(errs)
         for e in errs[:3]:
@@ -92,7 +93,7 @@ def v1(sample_size: int = 200) -> dict:
     for i in range(envs_needed):
         env, _ = _gen_paragraph(TOPICS[(i + 3) % len(TOPICS)], "N4")
         errs = [e for e in _referee(env) if e.get("field") == "gloss"]
-        toks = [t for t in env["tokens"] if not rulebook.is_punct_token(t)]
+        toks = [t for t in env["tokens"] if not is_punct_token(t)]
         checked += len(toks)
         gloss_errors += len(errs)
         if checked >= sample_size:

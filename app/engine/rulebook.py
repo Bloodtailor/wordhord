@@ -1,5 +1,15 @@
 """Canonicalization rulebook — ja-0.1 (doc 03 §4), enforced in code.
 
+**This is Japanese's rulebook, and only Japanese's.** The version string
+says so. Core reaches it through the hooks in
+`app/platform/language_modules.py`; the generic token predicates that used
+to sit in here — is this punctuation, is this a content word — moved to
+`app/engine/tokens.py`, because eight rooms were importing the Japanese
+rulebook to ask questions that have nothing to do with Japanese.
+
+It still lives under `app/engine/` and moves into `modules/lang-ja/` in
+Step 8 of the module plan, with the kanji service and the ja prompts.
+
 Convention gaps found in audits become new rules here, never silent
 judgment calls. The rulebook is embedded in prompts AND enforced by this
 post-processor; the prompt text version lives in prompts/ja/_rulebook.md.
@@ -9,13 +19,14 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from app.engine.tokens import is_punct_token
+from app.engine.tokens import is_function_word as _closed_class
+
 RULEBOOK_VERSION = "ja-0.1"
 
 HIRAGANA = re.compile(r"^[぀-ゟー]+$")
 KATAKANA = re.compile(r"^[゠-ヿー・]+$")
 HAS_KANJI = re.compile(r"[一-鿿㐀-䶿々]")
-PUNCT_POS = {"punct", "punctuation", "symbol", "sym"}
-FUNCTION_POS = {"particle", "auxiliary", "aux", "copula", "conjunction"}
 CONJUNCTIONS = {"それから", "でも", "だから", "しかし", "そして", "また",
                 "けど", "けれど", "けれども", "が", "のに", "ので"}
 II_VARIANTS = {"良い", "よい"}
@@ -32,31 +43,12 @@ def normalize_kana(text: str) -> str:
     return kata_to_hira(unicodedata.normalize("NFKC", text or "").strip())
 
 
-def is_punct_token(tok: dict) -> bool:
-    pos = (tok.get("pos") or "").lower()
-    if pos in PUNCT_POS:
-        return True
-    surface = tok.get("surface", "")
-    return all(not ch.isalnum() and not (
-        "぀" <= ch <= "ヿ" or "一" <= ch <= "鿿") for ch in surface)
-
-
 def is_function_word(tok: dict) -> bool:
-    """Rules 3+5: closed-class POS and named conjunctions are function words."""
-    if tok.get("function_word"):
-        return True
-    pos = (tok.get("pos") or "").lower()
-    if pos in FUNCTION_POS:
-        return True
-    return tok.get("lemma", "") in CONJUNCTIONS
-
-
-def is_content_word(tok: dict) -> bool:
-    """Known-rate is computed over content words only (rule 5 — counting
-    particles fakes comprehension). Learner-mixed foreign words don't count."""
-    return not is_punct_token(tok) and not is_function_word(tok) \
-        and not tok.get("non_study", False) \
-        and (tok.get("pos") or "").lower() != "foreign"
+    """Rules 3+5: closed-class POS and named conjunctions are function
+    words. The named list is the Japanese half — `canonicalize_token`
+    stamps `function_word` from it, which is how the generic predicate in
+    `engine/tokens.py` sees the verdict without knowing the language."""
+    return _closed_class(tok) or tok.get("lemma", "") in CONJUNCTIONS
 
 
 KANA_ONLY = re.compile(r"^[぀-ゟ゠-ヿー・]+$")

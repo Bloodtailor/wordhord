@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse
 from app.core import config, evidence
 from app.core.db import get_state, session_scope, set_state
 from app.core.models import PronArchive
+from app.engine.tokens import is_content_word
 from app.engine import rulebook
 from app.services import content_pool, languages
 from app.platform import providers
@@ -203,7 +204,7 @@ async def attempt(user: int = Form(1), lang: str = Form(""),
             row = content_pool.by_text(s, lang, line)
             if row:
                 for tok in row.envelope.get("tokens", [])[:20]:
-                    if tok.get("lexeme_id") and rulebook.is_content_word(tok):
+                    if tok.get("lexeme_id") and is_content_word(tok):
                         evidence.post(s, user=user, language=lang,
                                       item_type="lexeme", item_id=tok["lexeme_id"],
                                       channel="produce", signal="shadow_pass",

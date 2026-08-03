@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse
 from app.platform import language_registry
 from app.core import evidence
 from app.core.db import session_scope
-from app.engine import rulebook
+from app.engine.tokens import is_content_word
 from app.services import content_pool, jobs, languages, tts_cache
 from app.platform import providers
 from app.web import render
@@ -154,7 +154,7 @@ async def finished(req: Request):
         if c is None:
             return {"error": "not found"}
         for tok in c.envelope.get("tokens", [])[:80]:
-            if tok.get("lexeme_id") and rulebook.is_content_word(tok):
+            if tok.get("lexeme_id") and is_content_word(tok):
                 evidence.post(s, user=user, language=lang, item_type="lexeme",
                               item_id=tok["lexeme_id"], channel="hear",
                               signal=sig, strength=strength,

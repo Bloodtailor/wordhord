@@ -75,9 +75,9 @@ async def judge(req: Request):
     with session_scope() as s:
         c = content_pool.get(s, b.get("content_id"))
         if c:
-            from app.engine import rulebook
+            from app.engine.tokens import is_content_word
             for tok in c.envelope.get("tokens", [])[:20]:
-                if tok.get("lexeme_id") and rulebook.is_content_word(tok):
+                if tok.get("lexeme_id") and is_content_word(tok):
                     evidence.post(s, user=user, language=lang,
                                   item_type="lexeme", item_id=tok["lexeme_id"],
                                   channel="produce" if direction == "l1l2" else "read_kanji_ctx",

@@ -26,7 +26,8 @@ from sqlalchemy.orm import Session as OrmSession
 from app.core import estimator, evidence
 from app.core.db import session_scope
 from app.core.models import Profile
-from app.engine import identity, rulebook, twopass
+from app.engine.tokens import is_content_word
+from app.engine import identity, twopass
 from app.engine.context import TurnContext
 from app.services import (content_pool, frontier, languages, memories,
                           profiles, transcript, unlocks, words)
@@ -115,7 +116,7 @@ def annotate_teacher_turn(user: int, language: str, msg_id: int) -> dict:
         msg.envelope = env
         msg.chips = chips
         for tok in env.get("tokens", []):
-            if tok.get("lexeme_id") and rulebook.is_content_word(tok):
+            if tok.get("lexeme_id") and is_content_word(tok):
                 evidence.post(s, user=user, language=language,
                               item_type="lexeme", item_id=tok["lexeme_id"],
                               channel="read_kanji_ctx", signal="exposure",
@@ -179,7 +180,7 @@ def _credit_production(s: OrmSession, user: int, language: str, chat: str,
                        msg_id: int, env: dict):
     """Produce-channel credit for target language the student wrote."""
     for tok in env.get("tokens", []):
-        if tok.get("lexeme_id") and rulebook.is_content_word(tok) \
+        if tok.get("lexeme_id") and is_content_word(tok) \
                 and tok.get("pos") != "foreign":
             evidence.post(s, user=user, language=language, item_type="lexeme",
                           item_id=tok["lexeme_id"], channel="produce",
@@ -200,7 +201,7 @@ def _credit_comprehension(s: OrmSession, user: int, language: str, chat: str,
     revealed = evidence.revealed_item_ids(s, user)
     for tok in prev.envelope.get("tokens", []):
         lid = tok.get("lexeme_id")
-        if lid and rulebook.is_content_word(tok) and lid not in revealed:
+        if lid and is_content_word(tok) and lid not in revealed:
             evidence.post(s, user=user, language=language, item_type="lexeme",
                           item_id=lid, channel="read_kanji_ctx",
                           signal="unclicked_comprehended",

@@ -21,6 +21,47 @@ def no_modules(monkeypatch):
     monkeypatch.setattr(language_modules, "_provider", lambda _lang: None)
 
 
+# ------------------------------------- the generic / Japanese token split
+
+def test_punctuation_needs_no_script_ranges():
+    """`is_punct_token` used to carry kana and kanji ranges. `isalnum()` is
+    Unicode-aware and already covers every script we support, so the ranges
+    were dead weight that made a generic predicate look Japanese."""
+    from app.engine.tokens import is_punct_token
+    for surface in ("。", "、", "「", "!", "…"):
+        assert is_punct_token({"surface": surface, "pos": ""}), surface
+    for surface in ("あ", "一", "가", "é", "word", "７"):
+        assert not is_punct_token({"surface": surface, "pos": "noun"}), surface
+    assert is_punct_token({"surface": "x", "pos": "punct"})
+
+
+def test_a_japanese_conjunction_is_a_function_word_only_after_ja_says_so():
+    """The mechanism the split rests on. `でも` is a function word by rule 5,
+    but that is a Japanese fact — the generic predicate cannot know it. The
+    ja rulebook stamps `function_word` during canonicalization, and every
+    reader downstream sees the verdict without knowing the language."""
+    from app.engine import rulebook
+    from app.engine.tokens import is_content_word, is_function_word
+
+    tok = {"surface": "でも", "lemma": "でも", "pos": "adverb", "reading": "でも"}
+    assert is_function_word(tok) is False          # core cannot know
+    assert rulebook.is_function_word(tok) is True  # Japanese can
+
+    rulebook.canonicalize_token(tok)
+    assert tok["function_word"] is True
+    assert is_function_word(tok) is True           # now core can see it
+    assert is_content_word(tok) is False           # and known-rate skips it
+
+
+def test_content_words_exclude_foreign_and_non_study():
+    from app.engine.tokens import is_content_word
+    assert is_content_word({"surface": "犬", "pos": "noun"}) is True
+    assert is_content_word({"surface": "dog", "pos": "foreign"}) is False
+    assert is_content_word({"surface": "田中", "pos": "noun",
+                            "non_study": True}) is False
+    assert is_content_word({"surface": "を", "pos": "particle"}) is False
+
+
 # ------------------------------------------------------- ja is installed
 
 def test_the_ja_module_is_wired_in_this_test_run():

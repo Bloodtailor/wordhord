@@ -20,7 +20,7 @@ from app.core.models import Lexeme, Sense, SurfaceMap
 from app.engine import envelope as eng_envelope
 from app.engine import localtok, prompts
 from app.engine.identity import _find_lexeme, normalize_pos
-from app.engine.rulebook import is_punct_token
+from app.engine.tokens import is_punct_token
 
 Llm = Callable[[list[dict]], str]  # messages -> raw JSON text
 

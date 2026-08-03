@@ -78,13 +78,14 @@ async def write(req: Request):
         with session_scope() as s2:
             e = s2.get(JournalEntry, entry_id)
             if envs and envs[0]:
-                from app.engine import identity, rulebook
+                from app.engine.tokens import is_content_word
+                from app.engine import identity
                 from app.core import evidence
                 identity.resolve_envelope(s2, envs[0], lang,
                                           context_ref=f"journal:{entry_id}")
                 e.envelope = envs[0]
                 for tok in envs[0].get("tokens", []):
-                    if tok.get("lexeme_id") and rulebook.is_content_word(tok) \
+                    if tok.get("lexeme_id") and is_content_word(tok) \
                             and tok.get("pos") != "foreign":
                         evidence.post(s2, user=user, language=lang,
                                       item_type="lexeme",

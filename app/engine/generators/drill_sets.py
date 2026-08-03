@@ -66,10 +66,10 @@ def _annotate(texts: list[str], lang: str) -> list[dict | None]:
 def _tiles(text: str, lang: str) -> list[dict]:
     """Clickable tiles: localtok tokens ({t, punct}); whitespace-split
     fallback for languages without a tokenizer."""
-    from app.engine import rulebook
+    from app.engine.tokens import is_punct_token
     toks = localtok.tokenize(text, lang)
     if toks:
-        return [{"t": t["surface"], "punct": rulebook.is_punct_token(t)}
+        return [{"t": t["surface"], "punct": is_punct_token(t)}
                 for t in toks if t.get("surface")]
     return [{"t": w, "punct": False} for w in text.split()]
 

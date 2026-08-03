@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session as OrmSession
 
 from app.core.models import (GrammarPoint, Kanji, Lexeme, LexemeKanji, Sense,
                              SurfaceMap)
+from app.engine.tokens import is_punct_token
 from app.engine import rulebook
 
 POS_MAP = {
@@ -223,7 +224,7 @@ def resolve_token(s: OrmSession, language: str, tok: dict,
                   context_ref: str = "") -> int | None:
     """Steps 0–3 for one token. Attaches tok['lexeme_id']/tok['sense_id'];
     returns the lexeme id (None for punctuation)."""
-    if rulebook.is_punct_token(tok) or (tok.get("pos") or "").lower() == "foreign":
+    if is_punct_token(tok) or (tok.get("pos") or "").lower() == "foreign":
         return None  # punctuation and learner-mixed foreign words: no lexeme
     arbiter = arbiter or default_arbiter
     surface, reading = tok["surface"], tok.get("reading", "")
