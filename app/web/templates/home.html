@@ -188,16 +188,19 @@
   const cel = {{ celebrations | tojson }};
   const box = document.getElementById('celebrate-box');
   const wrap = document.getElementById('celebrate');
+  // The blurb only. The room's NAME and its link come with the celebration
+  // (home.py:_celebration reads the manifest), so nothing here has to be
+  // kept in step with a folder that can be deleted.
   const INTRO = {
-    flashcards: ["Flashcards", "Words you chose to learn come back at the right moment.", "A round takes about a minute.", "Spaced review is what makes a young word stick."],
-    cloze: ["Cloze", "Sentences from your own conversations, with one word missing.", "A round takes about a minute — words you're learning appear when they're ready.", "Filling the blank is what moves a word from familiar to yours."],
-    reorder: ["Reorder", "A sentence, scrambled. Put it back in order.", "Tap the words in sequence.", "Word order is grammar you can feel."],
-    stranger: ["Spot the Stranger", "One word in the sentence doesn't belong.", "Find it.", "Noticing what's wrong proves how much is right."],
-    dictation: ["The Advice Line", "A friend needs advice — listen, then pick the reply that actually helps.", "Two replays and one slow one before you answer.", "Understanding what you hear is the whole game; the silly options keep it honest."],
-    reader: ["The Reader", "Stories at your level — famous ones, and yours.", "Tap any word, always.", "Reading is where words become friends."],
-    dojo: ["Shadowing Dojo", "Hear it, say it, compare.", "Your own voice is the model you chase.", "Speaking out loud is the last mile."],
-    eavesdropper: ["The Eavesdropper", "Two voices, talking naturally — you listen in.", "Decode what real speech does to words.", "Understanding fast, casual talk is a superpower."],
-    kanji_genesis: ["Kanji Genesis", "Characters, taken apart and named by you.", "Meet the components; ratify their names.", "A kanji you can explain is a kanji you own."]
+    flashcards: ["Words you chose to learn come back at the right moment.", "A round takes about a minute.", "Spaced review is what makes a young word stick."],
+    cloze: ["Sentences from your own conversations, with one word missing.", "A round takes about a minute — words you're learning appear when they're ready.", "Filling the blank is what moves a word from familiar to yours."],
+    reorder: ["A sentence, scrambled. Put it back in order.", "Tap the words in sequence.", "Word order is grammar you can feel."],
+    stranger: ["One word in the sentence doesn't belong.", "Find it.", "Noticing what's wrong proves how much is right."],
+    dictation: ["A friend needs advice — listen, then pick the reply that actually helps.", "Two replays and one slow one before you answer.", "Understanding what you hear is the whole game; the silly options keep it honest."],
+    reader: ["Stories at your level — famous ones, and yours.", "Tap any word, always.", "Reading is where words become friends."],
+    dojo: ["Hear it, say it, compare.", "Your own voice is the model you chase.", "Speaking out loud is the last mile."],
+    eavesdropper: ["Two voices, talking naturally — you listen in.", "Decode what real speech does to words.", "Understanding fast, casual talk is a superpower."],
+    kanji_genesis: ["Characters, taken apart and named by you.", "Meet the components; ratify their names.", "A kanji you can explain is a kanji you own."]
   };
   function fireNext() {
     if (!cel || !cel.length) { if (wrap) wrap.remove(); return; }
@@ -206,10 +209,9 @@
     const h3 = document.createElement('h2');
     if (c.kind === 'unlock') {
       const f = c.payload.feature;
-      const intro = INTRO[f] || [f, "", "", ""];
-      h3.textContent = '🎉 Unlocked: ' + intro[0] + '.';
+      h3.textContent = '🎉 Unlocked: ' + (c.title || f) + '.';
       box.append(h3);
-      intro.slice(1).forEach(t => { const p = document.createElement('p'); p.textContent = t; box.append(p); });
+      (INTRO[f] || []).forEach(t => { const p = document.createElement('p'); p.textContent = t; box.append(p); });
     } else if (c.kind === 'graduation') {
       h3.textContent = 'You did it — ジョージ先生 is switching to Japanese.';
       box.append(h3);
@@ -233,11 +235,10 @@
     const done = async (navigate) => {
       await fetch('/api/home/celebration_fired', {method:'POST',
         headers:{'Content-Type':'application/json'}, body: JSON.stringify({id: c.id})});
-      if (navigate && c.kind === 'unlock') {
-        const HREF = {flashcards:'/flashcards', cloze:'/drills/cloze', reorder:'/drills/reorder',
-          stranger:'/drills/stranger', dictation:'/drills/dictation', reader:'/reader',
-          dojo:'/dojo', eavesdropper:'/eavesdropper', kanji_genesis:'/kanji'};
-        if (HREF[c.payload.feature]) { location.href = HREF[c.payload.feature]; return; }
+      // the room's own href, from its manifest — an uninstalled room has
+      // none and the ceremony simply closes instead of leading nowhere
+      if (navigate && c.kind === 'unlock' && c.href) {
+        location.href = c.href; return;
       }
       if (navigate && c.kind === 'graduation') { location.reload(); return; }
       fireNext();

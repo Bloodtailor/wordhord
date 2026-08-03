@@ -3,11 +3,17 @@ versioned, layered: task card + rulebook layer + learner context + persona.
 {{INCLUDE:path}} pulls shared blocks; {{VAR}} placeholders fill at call time.
 
 A drop-in module brings its own prompts in `modules/<id>/prompts/`, laid out
-the same way. The search runs core first, then each module: **a module ADDS
-tasks, it never shadows a core one** — silent shadowing is how a prompt
-change stops taking effect for no visible reason, so the collision is a
-failing test (`tests/test_modules.py`) rather than a precedence rule to
-remember.
+the same way. Two rules decide which file answers, and they are on different
+axes:
+
+- **`{lang}/` beats `shared/`, wherever either lives.** That layering IS
+  multi-language support and it predates modules — a language module ships
+  its language's pack (`modules/lang-ja/prompts/ja/`), and the generic
+  `prompts/shared/` file is the fallback for every language without one.
+- **Within a tier, core is searched first, and a module may not shadow.**
+  A module ADDS tasks; a same-tier collision would mean a prompt change
+  silently stops taking effect, so it is a failing test
+  (`tests/test_modules.py`) rather than a precedence rule to remember.
 """
 from __future__ import annotations
 
@@ -27,12 +33,26 @@ def roots() -> list[Path]:
 
 
 def _find(lang: str, task: str) -> Path | None:
-    for root in roots():
-        for sub in (lang, "shared"):
+    """The language's own file first — from ANY root — then the generic one.
+
+    The loop used to run roots outermost, which was right while every
+    `{lang}/` pack lived in core. Once Japanese's pack moved into its
+    module, that order made `prompts/shared/converse.md` beat
+    `modules/lang-ja/prompts/ja/converse.md`: every ja task with a generic
+    fallback would have quietly started using the generic one.
+    """
+    for sub in (lang, "shared"):
+        for root in roots():
             p = root / sub / f"{task}.md"
             if p.exists():
                 return p
     return None
+
+
+def language_pack(lang: str) -> Path | None:
+    """The directory holding this language's own prompts, if any language
+    module or core ships one."""
+    return next((r / lang for r in roots() if (r / lang).is_dir()), None)
 
 
 @lru_cache(maxsize=64)
@@ -57,7 +77,7 @@ def _raw(lang: str, task: str) -> str:
 def pack_exists(lang: str) -> bool:
     """A language is startable when it has its own prompt pack OR the
     generic shared pack covers it (Bootstrap Protocol: config away)."""
-    if (PROMPTS_DIR / lang).is_dir():
+    if language_pack(lang) is not None:
         return True
     return lang in language_registry.LANGS and \
         (PROMPTS_DIR / "shared" / "generate_placement.md").exists()

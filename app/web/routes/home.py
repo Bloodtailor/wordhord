@@ -49,8 +49,7 @@ def home(request: Request, user: int = 1, lang: str = ""):
             if eng_prompts.pack_exists(lang):
                 return RedirectResponse("/placement")  # resume where they left off
             return RedirectResponse("/onboarding")
-        pend = [{"id": c.id, "kind": c.kind, "payload": c.payload}
-                for c in celebrations.pending(s, user, lang)]
+        pend = [_celebration(c) for c in celebrations.pending(s, user, lang)]
         # both views render on one dashboard (Basics/Hoard toggle) — the
         # default follows wing_stage; graduation flips it, never walls it
         ctx = {"celebrations": pend, "state": prof.wing_stage or "graduated",
@@ -246,6 +245,22 @@ def _hoard_ctx(s, user, lang, prof) -> dict:
             "spend": spend.summary()}
 
 
+def _celebration(c) -> dict:
+    """A pending celebration, carrying the room's own name and href.
+
+    The client used to hold two maps from feature id to title and to URL —
+    a third and fourth declaration of what the manifest already says, and a
+    dead link the day a module's folder is deleted. It gets told instead;
+    an uninstalled room simply has no href and the toast does not navigate.
+    """
+    from app.web import registry
+    out = {"id": c.id, "kind": c.kind, "payload": c.payload}
+    room = registry.by_id((c.payload or {}).get("feature") or "") or {}
+    out["title"] = room.get("title", "")
+    out["href"] = room.get("href", "")
+    return out
+
+
 @router.get("/api/notifications")
 def notifications(user: int = 1, lang: str = Depends(render.lang_param)):
     """Pending celebrations for the toast layer (read-only — Home's ceremony
@@ -254,8 +269,7 @@ def notifications(user: int = 1, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
         pend = celebrations.pending(s, user, lang)
         summary = spend.summary()
-        return {"celebrations": [{"id": c.id, "kind": c.kind,
-                                  "payload": c.payload} for c in pend],
+        return {"celebrations": [_celebration(c) for c in pend],
                 "audio_degraded": summary["total_usd"] >= summary["soft_cap"],
                 "spend_total": round(summary["total_usd"], 2),
                 "soft_cap": summary["soft_cap"]}

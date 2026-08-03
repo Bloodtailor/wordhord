@@ -3,16 +3,13 @@
 **This is Japanese's rulebook, and only Japanese's.** The version string
 says so. Core reaches it through the hooks in
 `app/platform/language_modules.py`; the generic token predicates that used
-to sit in here — is this punctuation, is this a content word — moved to
+to sit in here — is this punctuation, is this a content word — are
 `app/engine/tokens.py`, because eight rooms were importing the Japanese
 rulebook to ask questions that have nothing to do with Japanese.
 
-It still lives under `app/engine/` and moves into `modules/lang-ja/` in
-Step 8 of the module plan, with the kanji service and the ja prompts.
-
 Convention gaps found in audits become new rules here, never silent
 judgment calls. The rulebook is embedded in prompts AND enforced by this
-post-processor; the prompt text version lives in prompts/ja/_rulebook.md.
+post-processor; the prompt text version is this module's prompts/ja/_rulebook.md.
 """
 from __future__ import annotations
 

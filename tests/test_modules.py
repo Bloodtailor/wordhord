@@ -10,6 +10,7 @@ package (or of `modules/`) rather than deleting Aaron's files.
 """
 from __future__ import annotations
 
+import importlib
 import shutil
 import sys
 from pathlib import Path
@@ -134,25 +135,34 @@ def _registry_without_room(tmp_path, monkeypatch, drop: str):
 
 
 def _registry_without_module(tmp_path, monkeypatch, drop: str):
-    """Point the registry at a copy of modules/ with one folder deleted —
-    which is exactly how a module is uninstalled (Aaron, A6)."""
-    root = tmp_path / "modules_copy"
-    shutil.copytree(MODULES, root,
-                    ignore=shutil.ignore_patterns("__pycache__"))
-    shutil.rmtree(root / drop)
-    (root / "__init__.py").write_text("", encoding="utf-8")
-    monkeypatch.syspath_prepend(str(tmp_path))
-    for name in list(sys.modules):
-        if name.startswith(("modules.", "modules_copy")) or name == "modules":
-            del sys.modules[name]
+    """Discovery with one module's folder gone — which is exactly how a
+    module is uninstalled (Aaron, A6).
+
+    It hides the folder from discovery rather than copying `modules/` to a
+    temp tree, and that changed in Step 8 for a reason worth keeping: a
+    module may own tables, and a copied tree gets imported under a second
+    dotted name, so its models declare `kanji` on the metadata a second
+    time and SQLAlchemy refuses. One install, one declaration — the copy
+    was simulating something that cannot happen. The globs that back
+    templates, static and prompts always pointed at the real `modules/`
+    anyway, so the copy never covered them either.
+    """
+    from app.web import render
 
     def sources():
-        return [(p.name, f"modules_copy.{p.name}.manifest",
-                 f"modules_copy.{p.name}.router")
-                for p in sorted(root.iterdir())
-                if (p / "manifest.py").exists()]
+        return [(p.name, f"modules.{p.name}.manifest",
+                 f"modules.{p.name}.router")
+                for p in sorted(MODULES.iterdir())
+                if (p / "manifest.py").exists() and p.name != drop]
 
     monkeypatch.setattr(registry, "_module_sources", sources)
+    # The one seam that is a filesystem glob rather than discovery: with the
+    # folder really gone there is no `client.js` to find, so `base.html`
+    # renders no tag. Reproduced here, because a dangling <script> is a dead
+    # link with a different shape.
+    monkeypatch.setitem(
+        render.templates.env.globals, "module_client",
+        [u for u in render.MODULE_CLIENT if f"/modules/{drop}/" not in u])
     registry.reset()
     return registry
 
@@ -211,14 +221,27 @@ def test_deleting_the_module_folder_removes_the_room(tmp_path, monkeypatch):
     assert {"chat", "atlas", "home"} <= ids
 
 
-def test_a_language_module_is_not_a_room():
-    """`lang-ja` has no tile, no href and no unlock, and must not turn up
-    in any of the room lists — it is reached only through the seam."""
+def test_a_language_declaration_is_not_a_room():
+    """The `kind: "language"` entry has no tile, no href and no unlock, and
+    must not turn up in any room list — it is reached only through the seam.
+
+    `lang-ja` also SERVES a room (Kanji Genesis, since Step 8): one folder,
+    two declarations. What must never happen is the language declaration
+    itself being treated as a room, which is what this pins."""
     assert registry.by_id("lang-ja") is None
-    assert "lang-ja" not in {m["module"] for m in registry.manifests()}
-    assert "lang-ja" not in dict(registry.routers())
     assert registry.language_module("ja") is not None
     assert registry.language_module("de") is None
+
+
+def test_a_language_module_may_also_serve_a_room():
+    """Kanji Genesis is declared exactly like any other room and lives in
+    the module of the only language that can have it. Home shows it, the
+    unlock rules carry it, and its router is mounted."""
+    genesis = registry.by_id("kanji_genesis")
+    assert genesis is not None and genesis["module"] == "lang-ja"
+    assert genesis["href"] == "/kanji" and genesis["home"] is True
+    assert registry.unlock_rules()["kanji_genesis"]["kanji_bearing"] == 25
+    assert dict(registry.routers())["lang-ja"] is not None
 
 
 def test_deleting_the_language_module_leaves_the_language_working(
@@ -239,9 +262,40 @@ def test_deleting_the_language_module_leaves_the_language_working(
     client = TestClient(create_app())     # rewires the provider from `reg`
     assert language_modules.for_language("ja") is None
     assert localtok.available("ja") is False      # falls back to the LLM
-    for path in ("/", "/chat", "/garden", "/atlas"):
+    assert "kanji_genesis" not in reg.unlock_rules()
+    assert client.get("/kanji").status_code == 404
+    for path in ("/", "/chat", "/garden", "/atlas", "/flashcards"):
         r = client.get(path, follow_redirects=False)
         assert r.status_code in (200, 302, 307), f"{path} → {r.status_code}"
+        if r.status_code == 200:
+            # no dead tile, no dead link, and no dangling <script> for the
+            # popover view that left with the folder
+            assert "/kanji" not in r.text, f"{path} still links to /kanji"
+            assert "lang-ja" not in r.text, f"{path} still loads lang-ja"
+
+
+def test_a_module_adds_its_own_client_code_to_every_page():
+    """The popover is a shared surface. Japanese's Genesis view used to be
+    150 lines inside `word_services.js` behind a `sec.id !== "kanji"` test;
+    it is the module's `static/client.js` now, loaded by name."""
+    from fastapi.testclient import TestClient
+
+    from app.core.db import init_db
+    from app.main import create_app
+    from app.web import render
+
+    assert "/modules/lang-ja/static/client.js" in render.MODULE_CLIENT
+    assert "/modules/lang-ja/static/client.css" in render.MODULE_CLIENT
+
+    init_db()
+    client = TestClient(create_app())
+    page = client.get("/chat")
+    assert "/modules/lang-ja/static/client.js" in page.text
+    assert client.get("/modules/lang-ja/static/client.js").status_code == 200
+    # and core carries none of it
+    core_js = (REPO / "app" / "web" / "static" / "word_services.js").read_text(
+        encoding="utf-8")
+    assert "kanjiView" not in core_js and "componentRow" not in core_js
 
 
 def test_a_missing_module_is_never_pre_generated_for(tmp_path, monkeypatch):
@@ -283,6 +337,53 @@ def test_the_app_serves_every_page_without_the_module(tmp_path, monkeypatch):
             assert "/reader" not in r.text, f"{path} still links to /reader"
 
 
+# ------------------------------------------- the module owns its tables
+
+def test_core_does_not_create_a_modules_tables(tmp_path):
+    """A4, made real rather than promised. `init_db` creates exactly the
+    tables `app/core/models.py` declares. A module's would otherwise ride in
+    on core's `create_all` merely because something imported them first, and
+    core's schema version would silently be covering them."""
+    from sqlalchemy import create_engine, inspect
+
+    import app.core.db as core_db
+    from app.core.models import CORE_TABLES
+
+    ja_models = importlib.import_module("modules.lang-ja.models")
+    for m in ja_models.TABLES:
+        assert m.__tablename__ not in CORE_TABLES
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'x.db'}")
+    original, core_db.engine = core_db.engine, engine
+    try:
+        core_db.create_core_tables()
+        made = set(inspect(engine).get_table_names())
+    finally:
+        core_db.engine = original
+    assert "lexeme" in made and "evidence" in made
+    assert {"kanji", "component", "lexeme_kanji"} & made == set()
+
+
+def test_the_module_creates_its_own_tables_and_records_its_own_version():
+    """`ensure_tables` is the door, and it is additive: it never drops or
+    rewrites, so installing the module over a database that already holds
+    Aaron's 500 kanji rows leaves every one of them alone."""
+    from sqlalchemy import inspect
+
+    from app.core.db import engine, get_state, init_db, session_scope
+
+    ja_models = importlib.import_module("modules.lang-ja.models")
+    init_db()
+    ja_models.ensure_tables()
+    ja_models.ensure_tables()          # idempotent
+
+    assert {"kanji", "component", "lexeme_kanji"} <= \
+        set(inspect(engine).get_table_names())
+    with session_scope() as s:
+        assert get_state(s, ja_models.STATE_KEY) == \
+            {"version": ja_models.SCHEMA_VERSION}
+
+
 # ------------------------------------- the seams a module folder needs
 
 def test_a_module_template_resolves_by_plain_name():
@@ -315,13 +416,38 @@ def test_a_module_prompt_loads():
 
 
 def test_no_module_prompt_shadows_a_core_one():
-    """Core is searched first, so a module prompt with a core prompt's name
-    would silently never load. Fail loudly instead."""
-    core = {p.stem for p in (REPO / "prompts").rglob("*.md")}
-    clashes = {p.stem for p in MODULES.rglob("prompts/**/*.md")} & core
+    """Core is searched first WITHIN A TIER, so a module prompt sitting at
+    the same `<tier>/<task>.md` as a core one would silently never load.
+    Fail loudly instead.
+
+    The tier is part of the identity: `modules/lang-ja/prompts/ja/converse.md`
+    and `prompts/shared/converse.md` are not a collision, they are the
+    language layer doing its job (see the next test). Comparing bare stems,
+    as this did while every `{lang}/` pack was still in core, calls that a
+    collision and would forbid a language module from shipping its
+    language.
+    """
+    core = {p.relative_to(REPO / "prompts").as_posix()
+            for p in (REPO / "prompts").rglob("*.md")}
+    clashes = {p.relative_to(d).as_posix()
+               for d in MODULES.glob("*/prompts")
+               for p in d.rglob("*.md")} & core
     assert not clashes, (
-        f"module prompts shadowed by core prompts of the same name: "
+        f"module prompts shadowed by core prompts at the same path: "
         f"{sorted(clashes)} — a module ADDS tasks, it does not override them")
+
+
+def test_a_language_pack_beats_the_generic_prompt_wherever_it_lives():
+    """`{lang}/` over `shared/` IS multi-language support, and it has to
+    keep working now that Japanese's pack lives in its module. Searching
+    root-by-root instead of tier-by-tier made `prompts/shared/converse.md`
+    answer for ja — every ja task with a generic fallback would quietly
+    have started using the generic one."""
+    from app.engine import prompts
+    ja = prompts._find("ja", "converse")
+    assert ja is not None and MODULES.as_posix() in ja.as_posix()
+    ko = prompts._find("ko", "converse")
+    assert ko is not None and ko.parent.name == "shared"
 
 
 # ------------------------------------------------- the card deck is shared

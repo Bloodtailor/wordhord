@@ -13,29 +13,28 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
 from app.core.db import session_scope
-from app.core.models import Component, Kanji
 from app.services import cards, languages, lexicon
-from app.services.kanji import characters as kanji_characters
-from app.services.kanji import components as kanji_components
-from app.services.kanji import study as kanji_study
 from app.web import render
+
+from .kanji import characters as kanji_characters
+from .kanji import components as kanji_components
+from .kanji import study as kanji_study
+from .manifest import MANIFEST as _MANIFEST
+from .models import Component, Kanji
 
 router = APIRouter()
 
-MANIFEST = {
-    "id": "kanji_genesis",
-    "title": "Kanji Genesis",
-    "emoji": "㊙️",
-    "href": "/kanji",
-    "kind": "room",
-    "wing": "main",
-    "unlock": {"familiar_plus": 75, "kanji_bearing": 25},
-    "home": True,
-}
+# The room's declaration lives in `manifest.py` beside the language's, so
+# this folder has ONE place that says what it provides.
+LANGUAGE = next(m["language"] for m in _MANIFEST if m["kind"] == "language")
 
 
 def _ja_only(lang: str) -> dict | None:
-    if lang != "ja":
+    """Genesis is about kanji; there is nothing to show for another
+    language. This is not core branching on a language — the room IS the
+    language module, and the check is what keeps a stale `?lang=` from
+    rendering one learner's kanji under another's profile."""
+    if lang != LANGUAGE:
         return {"error": "Kanji Genesis is a Japanese thing — "
                          "switch to 日本語 to use it."}
     return None

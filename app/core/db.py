@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session as OrmSession
 from sqlalchemy.orm import sessionmaker
 
 from app.core import config
-from app.core.models import Base, Language, User
+from app.core.models import CORE_TABLES, Base, Language, User
 
 # Staged backup restore: Settings can't swap the live database while the
 # engine holds it, so it stages a copy; the swap happens here, before the
@@ -96,6 +96,19 @@ def _user_version(conn) -> int:
     return conn.execute(text("PRAGMA user_version")).scalar() or 0
 
 
+def create_core_tables():
+    """Create the tables CORE owns, and only those.
+
+    A drop-in module puts its tables on the same `Base` so they can carry
+    real foreign keys into the spine — but they are the module's, not
+    core's (A4). Scoping this to `CORE_TABLES` is what stops a module's
+    schema from being created by core's migration path merely because
+    something imported it first; `module_tables.ensure` is its door.
+    """
+    Base.metadata.create_all(
+        engine, tables=[Base.metadata.tables[n] for n in CORE_TABLES])
+
+
 def _backup():
     if config.DB_PATH.exists():
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -111,7 +124,7 @@ def init_db():
         if ver < config.SCHEMA_VERSION and not fresh:
             conn.close()
             _backup()
-    Base.metadata.create_all(engine)
+    create_core_tables()
     if not fresh:
         _migrate_v4()
         _migrate_v5()
@@ -144,7 +157,7 @@ def _migrate_v4():
         # the rename drags named indexes along — free the names for create_all
         conn.execute(text("DROP INDEX IF EXISTS ix_knowledge_user_lang"))
         conn.commit()
-    Base.metadata.create_all(engine)   # recreates knowledge_state at v4
+    create_core_tables()               # recreates knowledge_state at v4
     with engine.connect() as conn:
         conn.execute(text(
             "INSERT INTO knowledge_state (id, user, language, item_type, "
@@ -155,11 +168,26 @@ def _migrate_v4():
         conn.commit()
 
 
+def _has_table(conn, name: str) -> bool:
+    return bool(conn.execute(text(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=:n"),
+        {"n": name}).first())
+
+
 def _migrate_v5():
     """v4→v5: kanji gains kun/on readings, the saved mnemonic (story), a
     stroke note, and story_stale (set when a component is renamed).
-    Purely additive — create_all doesn't ALTER existing tables."""
+    Purely additive — create_all doesn't ALTER existing tables.
+
+    `kanji` belongs to `modules/lang-ja/` now (A4). This stays here because
+    it is core's own upgrade history — every database written before the
+    split has the table — but it must not run against a database that never
+    had the module installed, so it skips when the table is absent. From
+    here on the module's `ensure_tables` owns that schema.
+    """
     with engine.connect() as conn:
+        if not _has_table(conn, "kanji"):
+            return
         cols = {r[1] for r in conn.execute(text("PRAGMA table_info(kanji)"))}
         for name, ddl in (("kun_readings", "TEXT DEFAULT '[]'"),
                           ("on_readings", "TEXT DEFAULT '[]'"),
@@ -191,8 +219,13 @@ def _migrate_v7():
     component's own immediate split (null = unknown, [] = atomic);
     kanji.split_version marks rows whose component list is top-level-only
     (0 = legacy flat lists, which regenerate on next touch).
-    Purely additive — create_all doesn't ALTER existing tables."""
+    Purely additive — create_all doesn't ALTER existing tables.
+
+    Both tables are `modules/lang-ja/`'s now; see `_migrate_v5` for why this
+    stayed in core and why it skips a database that never had them."""
     with engine.connect() as conn:
+        if not _has_table(conn, "kanji"):
+            return
         cols = {r[1] for r in conn.execute(text("PRAGMA table_info(component)"))}
         if "parts" not in cols:
             conn.execute(text("ALTER TABLE component ADD COLUMN parts TEXT"))
@@ -248,7 +281,7 @@ def _migrate_v8():
         conn.commit()
     if not rebuild:
         return
-    Base.metadata.create_all(engine)      # recreates them without the FK
+    create_core_tables()                  # recreates them without the FK
     columns = {
         "memory": "id, user, language, kind, text, private, created, edited, "
                   "deleted",

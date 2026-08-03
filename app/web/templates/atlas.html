@@ -54,9 +54,10 @@
         b.onclick = () => words(st);
         filters.append(b);
       });
-    // search the hoard — kanji find every word built with them
+    // search the hoard — what it can be searched BY is the language's
+    // business (ja: kanji find every word built with them)
     const search = h('input');
-    search.placeholder = '🔎 kanji / word / meaning…';
+    search.placeholder = '🔎 ' + {{ search_hint | tojson }};
     search.value = wordsQuery;
     search.style.cssText = 'margin-left:auto;min-width:170px';
     let debounce;

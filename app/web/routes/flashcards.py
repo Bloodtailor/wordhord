@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse
 
 from app.core import estimator, evidence
 from app.core.db import session_scope
+from app.platform import language_modules
 from app.services import cards, fsrs_adapter, languages, lexicon
 from app.web import render
 
@@ -65,19 +66,20 @@ async def make(req: Request):
             #   kanji       see the word  → meaning + its kanji, named
             #   reading     see the word  → recall ONLY the reading
             #   collocation see the phrase you met it in → recall the word
-            kanji_line = ""
-            if q.intent == "kanji":
-                from app.services.kanji import study as kanji_study
-                kanji_line = kanji_study.kanji_gloss_line(s, lx.id)
             fronts = {
                 "whole-word": (lx.lemma, f"{lx.lemma_reading} — {gloss}"),
-                "kanji": (lx.lemma,
-                          f"{lx.lemma_reading} — {gloss}{kanji_line}"),
+                "kanji": (lx.lemma, f"{lx.lemma_reading} — {gloss}"),
                 "reading": (lx.lemma, lx.lemma_reading),
                 "collocation": (q.intent_context or lx.lemma,
                                 f"{lx.lemma}（{lx.lemma_reading}）— {gloss}"),
             }
             front, back = fronts.get(q.intent, fronts["whole-word"])
+            # Whatever the language wants to add to this back — ja puts the
+            # word's kanji and their meanings on the `kanji` intent. Core
+            # used to call the ja service by name and know what a kanji
+            # line was; now it appends what it is handed.
+            extra = language_modules.hook(lang, "card_back_extra")
+            back += extra(s, user, lang, lx, q.intent) if extra else ""
             if cards.exists(s, user, "lexeme", lx.id, q.intent):
                 continue  # duplicate intent merges into the existing card
             cards.create(s, user, lang, item_type="lexeme", item_id=lx.id,

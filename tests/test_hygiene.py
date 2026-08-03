@@ -100,12 +100,13 @@ JA_COMPARISON = re.compile(r"""[=!]=\s*["']ja["']|["']ja["']\s*[=!]=""")
 # keys `LANGS` by code, `audits.py` measures what the models do in
 # Japanese, `core/db.py` seeds the first-run row, and `basics_chat`'s
 # always-ok chip list contains the German word "ja".
-JA_DOMAIN = {
-    # Japanese's own code, still under app/ — both move to modules/lang-ja/
-    # in Step 8 of the module plan, with the prompts and the tables.
-    "app/services/kanji/characters.py": "the ja kanji service (Step 8)",
-    "app/web/routes/kanji_genesis.py": "the ja room itself (Step 8)",
-}
+# **This list is EMPTY, and that is the point.** Step 7b left two entries on
+# it — the kanji service and the Kanji Genesis room — with "Step 8" written
+# beside each. Step 8 moved both into `modules/lang-ja/`, which the scan
+# skips because that folder IS Japanese. Nothing under `app/` asks whether a
+# language is Japanese any more. Adding an entry here means a hook was not
+# designed; design the hook instead (A3).
+JA_DOMAIN: dict[str, str] = {}
 
 
 def _ja_comparisons() -> dict[str, list[str]]:

@@ -27,6 +27,13 @@ def create_app() -> FastAPI:
     # module that carries a MANIFEST, so deleting a room's file removes it
     # from the app entirely — no tile, no threshold, no dead link.
     from app.web import registry
+
+    # A module owns its tables (A4): `init_db` created core's, each module
+    # creates its own, additively, and keeps its own version key. With the
+    # folder gone the tables simply stay in the database with their rows.
+    for models in registry.module_models():
+        models.ensure_tables()
+
     for _name, router in registry.routers():
         app.include_router(router)
 

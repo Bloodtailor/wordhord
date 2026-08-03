@@ -8,6 +8,8 @@ breaking (Aaron, A3).
 """
 from __future__ import annotations
 
+import importlib
+
 import pytest
 
 from app.engine import localtok
@@ -40,8 +42,9 @@ def test_a_japanese_conjunction_is_a_function_word_only_after_ja_says_so():
     but that is a Japanese fact — the generic predicate cannot know it. The
     ja rulebook stamps `function_word` during canonicalization, and every
     reader downstream sees the verdict without knowing the language."""
-    from app.engine import rulebook
     from app.engine.tokens import is_content_word, is_function_word
+
+    rulebook = importlib.import_module("modules.lang-ja.rulebook")
 
     tok = {"surface": "でも", "lemma": "でも", "pos": "adverb", "reading": "でも"}
     assert is_function_word(tok) is False          # core cannot know
@@ -238,7 +241,7 @@ def test_canonicalization_is_the_languages_and_is_skipped_without_one():
 def test_multiword_spans_come_from_the_language(no_modules):
     """する-compounds are a Japanese rule. Without a module every token
     stands alone, which is right for a language that has no such rule."""
-    from app.engine import rulebook
+    rulebook = importlib.import_module("modules.lang-ja.rulebook")
     toks = [{"lemma": "勉強", "pos": "noun", "mwe_id": 1},
             {"lemma": "する", "pos": "verb", "mwe_id": 1}]
     assert rulebook.suru_verb_mwe(toks) == [(0, 1)]
@@ -277,9 +280,11 @@ def test_a_new_japanese_word_joins_the_kanji_index(db_session):
     """`index_lexeme` is what puts a word on the kanji map. The engine used
     to write those rows itself, so it knew `kanji` was a table; now it asks
     the language, and this is the test that the language still answers."""
-    from app.core.models import Kanji, LexemeKanji
     from app.engine import identity
     from sqlalchemy import select
+
+    ja_models = importlib.import_module("modules.lang-ja.models")
+    Kanji, LexemeKanji = ja_models.Kanji, ja_models.LexemeKanji
 
     tok = {"surface": "公園", "lemma": "公園", "lemma_reading": "こうえん",
            "pos": "noun", "reading": "こうえん", "gloss_en": "park"}
@@ -296,9 +301,10 @@ def test_a_new_japanese_word_joins_the_kanji_index(db_session):
 
 def test_a_new_word_in_a_language_with_no_module_indexes_nothing(
         db_session, no_modules):
-    from app.core.models import Kanji
     from app.engine import identity
     from sqlalchemy import select
+
+    Kanji = importlib.import_module("modules.lang-ja.models").Kanji
 
     identity.resolve_token(db_session, "de", {
         "surface": "Hund", "lemma": "Hund", "lemma_reading": "Hund",

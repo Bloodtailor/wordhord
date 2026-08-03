@@ -43,6 +43,18 @@ def all_for(s: OrmSession, language: str) -> list[Lexeme]:
         Lexeme.language == language)).scalars())
 
 
+def ids_for(s: OrmSession, language: str) -> set[int]:
+    """Which word ids belong to this language.
+
+    A module with its own index into the lexicon (`lang-ja`'s kanji map)
+    used to reach it with a join onto `Lexeme`. It gets the id set and
+    intersects — the module keeps its own table and never names the
+    spine's.
+    """
+    return set(s.execute(select(Lexeme.id).where(
+        Lexeme.language == language)).scalars())
+
+
 def senses(s: OrmSession, lexeme_id: int) -> list[Sense]:
     """All senses, oldest first — the popover shows the whole list."""
     return list(s.execute(select(Sense).where(Sense.lexeme == lexeme_id)

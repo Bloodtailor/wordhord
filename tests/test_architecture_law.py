@@ -137,16 +137,22 @@ def test_a_module_never_imports_a_room_or_another_module():
     moved into its own folder."""
     offenders = []
     for py in _module_files():
-        own = py.relative_to(MODULES).parts[0]
+        parts = py.relative_to(MODULES).parts
+        own = parts[0]
         rel = py.relative_to(REPO).as_posix()
         for mod in _imports(py):
             if mod.startswith("app.web.routes"):
                 offenders.append(f"{rel} -> {mod}")
             if mod.startswith("modules.") and mod.split(".")[1] != own:
                 offenders.append(f"{rel} -> {mod}")
-        # `from ..other import x` is the same reach with a shorter spelling
+        # `from ..other import x` is the same reach with a shorter spelling.
+        # A module may be several packages deep (lang-ja carries a `kanji/`
+        # package), so what counts is whether the dots CLIMB OUT of the
+        # module folder: from `modules/<id>/a/b.py`, level 2 reaches
+        # `modules/<id>` and is fine; level 3 reaches `modules/` and is not.
+        inside = len(parts) - 1        # packages between the module and here
         for node in ast.walk(ast.parse(py.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.ImportFrom) and node.level > 1:
+            if isinstance(node, ast.ImportFrom) and node.level > inside:
                 offenders.append(f"{rel} -> {'.' * node.level}"
                                  f"{node.module or ''}")
     assert not offenders, "modules talking to rooms or to each other: " + \
@@ -177,9 +183,17 @@ OWN_TABLES = {
     "roleplay": {"SceneRecord"},
     "dojo": {"PronArchive"},
     "placement": {"PlacementRecord"},
-    # ja-module tables; they move with the room in Step 8 of the module plan
-    "kanji_genesis": {"Kanji", "Component"},
 }
+# `kanji`, `component` and `lexeme_kanji` used to be listed above as Kanji
+# Genesis's own. Step 8 moved them out of `app/core/models.py` entirely, into
+# `modules/lang-ja/models.py` (A4) — so there is nothing to allow: this check
+# reads names imported from the SPINE, and a module's own tables are not
+# there to be named. That is a stronger answer than an allowlist entry.
+
+# `Base` is the declarative base, not a table. A module declares its own
+# tables on it, which is the whole of A4 — but only from its `models.py`,
+# so a room cannot use it as a side door back into the spine.
+BASE_IMPORTERS = {"models.py"}
 
 
 def _model_names(tree: ast.AST) -> set[str]:
@@ -215,6 +229,8 @@ def _spine_tables() -> dict[str, set[str]]:
     for room, py in rooms:
         tables = _model_names(ast.parse(py.read_text(encoding="utf-8")))
         tables -= OWN_TABLES.get(room, set())
+        if py.name in BASE_IMPORTERS and MODULES in py.parents:
+            tables -= {"Base"}
         if tables:
             found.setdefault(py.relative_to(REPO).as_posix(), set())
             found[py.relative_to(REPO).as_posix()] |= tables
@@ -235,9 +251,13 @@ def test_every_own_table_is_still_owned():
     using one, the entry goes, or the law quietly loosens."""
     stale = {}
     for room, tables in OWN_TABLES.items():
-        py = ROUTES / f"{room}.py"
-        used = _model_names(ast.parse(py.read_text(encoding="utf-8"))) \
-            if py.exists() else set()
+        files = [ROUTES / f"{room}.py"] + \
+            [p for p in _module_files()
+             if p.relative_to(MODULES).parts[0] == room]
+        used: set[str] = set()
+        for py in files:
+            if py.exists():
+                used |= _model_names(ast.parse(py.read_text(encoding="utf-8")))
         if tables - used:
             stale[room] = sorted(tables - used)
     assert not stale, (

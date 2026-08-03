@@ -7,7 +7,8 @@ One file per room. Each owns its page, its API surface, and its own evidence wri
 **Rooms are moving out.** The core rooms — Home, Chat, Basics Chat, Flashcards, the Black Book,
 the Atlas, Word Services, and the plumbing (onboarding, placement, settings, dev, media, health) —
 stay here forever. Everything else becomes a folder in [`modules/`](../../../modules/AGENTS.md),
-starting with the Reader; the rules below apply there unchanged. `PLAN.md` has the running order.
+starting with the Reader and then Kanji Genesis, which went with the language it belongs to
+(`modules/lang-ja/`). The rules below apply there unchanged; `PLAN.md` has the running order.
 
 This replaces what were 27 separate activity specs; the pedagogy behind them is
 [`docs/01-assessment-design.md`](../../../docs/01-assessment-design.md) and
@@ -71,7 +72,6 @@ exactly this reason.
 | `roleplay.py` | Transactional scenes against a stranger whose patience dials. | A thin layer over the chat engine. |
 | `bidirectional.py` | Both-directions translation of material already comprehended. | The judge's uncertainty **counts as a pass** — false negatives sour production practice. |
 | `goldlist.py` | Anti-SRS by design, offered honestly as an optional mode. | Striking writes one *light* `self_assessed_known` row that does not move the mastery gate. |
-| `kanji_genesis.py` | JA only. Kanji map · Component Congress · component card deck. Components are a **tree** — every piece digs into its own pieces. | Ratified names are canon forever, with authorship recorded; renaming marks dependent stories stale. Component cards are a separate deck excluded from `/api/cards/due`. The room is absent entirely for non-JA. |
 
 ## Local Contracts
 
@@ -114,7 +114,7 @@ none of them through tests.
 ## Verification
 
 `tests/test_architecture_law.py` (the import law and the copy voice-check) ·
-`tests/test_wing_rules.py` · `tests/test_drill_sets.py` · `tests/test_kanji_genesis.py` ·
+`tests/test_wing_rules.py` · `tests/test_drill_sets.py` ·
 `tests/e2e_synthetic.py` drives two scripted students through the whole ladder.
 
 ## Child DOX Index

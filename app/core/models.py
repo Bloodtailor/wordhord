@@ -143,46 +143,11 @@ class GrammarPoint(Base):
     __table_args__ = (UniqueConstraint("language", "canonical_id", name="uq_grammar"),)
 
 
-# --------------------------------------------------------------- JA module
-
-class Kanji(Base):
-    __tablename__ = "kanji"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    char: Mapped[str] = mapped_column(String(4), unique=True)
-    core_meanings: Mapped[list] = mapped_column(JSON, default=list)
-    components: Mapped[list] = mapped_column(JSON, default=list)
-    kun_readings: Mapped[list] = mapped_column(JSON, default=list)
-    on_readings: Mapped[list] = mapped_column(JSON, default=list)
-    story: Mapped[str] = mapped_column(Text, default="")        # the mnemonic
-    stroke_note: Mapped[str] = mapped_column(Text, default="")
-    # a component rename makes dependent stories stale (schema v5)
-    story_stale: Mapped[bool] = mapped_column(Boolean, default=False)
-    # v7: 0 = legacy flat component list (every nesting level mixed in);
-    # 1 = top-level-only split — legacy rows regenerate on next touch
-    split_version: Mapped[int] = mapped_column(Integer, default=0)
-    verified: Mapped[bool] = mapped_column(Boolean, default=False)
-
-
-class Component(Base):
-    __tablename__ = "component"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    glyph: Mapped[str] = mapped_column(String(4), unique=True)
-    ratified_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    candidates: Mapped[list] = mapped_column(JSON, default=list)  # {name, author, note}
-    phonetic_hint: Mapped[str] = mapped_column(String(80), default="")
-    canon_notes: Mapped[str] = mapped_column(Text, default="")
-    # v7: this component's own immediate split (list of glyphs) —
-    # null = never computed, [] = atomic (splits no further)
-    parts: Mapped[list | None] = mapped_column(JSON, nullable=True)
-
-
-class LexemeKanji(Base):
-    __tablename__ = "lexeme_kanji"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    lexeme: Mapped[int] = mapped_column(ForeignKey("lexeme.id"))
-    char: Mapped[str] = mapped_column(String(4))
-    position: Mapped[int] = mapped_column(Integer, default=0)
-    __table_args__ = (Index("ix_lexkanji_char", "char"),)
+# The `kanji`, `component` and `lexeme_kanji` tables used to sit here. They
+# belong to `modules/lang-ja/models.py` now — a module owns its own tables
+# (Aaron, A4), keeps its own version key, and leaves them dormant in the
+# database when its folder is deleted. `CORE_TABLES` below is what makes
+# that ownership real rather than a comment.
 
 
 # ------------------------------------------------------- knowledge & evidence
@@ -452,3 +417,18 @@ class SpendRow(Base):
     provider: Mapped[str] = mapped_column(String(24))
     usd: Mapped[float] = mapped_column(Float)
     detail: Mapped[str] = mapped_column(String(80), default="")
+
+
+# ------------------------------------------------------- table ownership
+# The tables CORE defines, snapshotted while this file's own body runs.
+#
+# A drop-in module declares its tables on this same `Base` (they need real
+# foreign keys into the spine), so `Base.metadata` ends up holding both.
+# `init_db` creates exactly the names below and the module creates its own
+# — that is what makes A4 true in code rather than in a comment: core's
+# schema version stops covering module tables, and a module cannot ride in
+# on core's `create_all` just because something imported it first.
+#
+# Nothing can register a table ahead of this line: a module's `models.py`
+# has to import `Base` from here, and importing runs this file to the end.
+CORE_TABLES = tuple(Base.metadata.tables)

@@ -213,14 +213,9 @@ const UI = (() => {
 
   // Unlock watcher: new pending celebrations become toasts everywhere
   // except Home (Home plays the full ceremony itself).
-  const FEATURE_NAMES = {flashcards: "Flashcards", black_book: "Black Book",
-    cloze: "Cloze", reorder: "Reorder", stranger: "Spot the Stranger",
-    dictation: "The Advice Line", reader: "The Reader",
-    extensive_listening: "Listening",
-    kanji_genesis: "Kanji Genesis", dojo: "Shadowing Dojo", pimsleur:
-    "Audio Sessions", eavesdropper: "The Eavesdropper", islands: "Islands",
-    journal: "Journal", roleplay: "Roleplay", bidirectional: "Translation",
-    goldlist: "Goldlist", daily_set: "Daily Set", pitch: "Pitch"};
+  // A room's name comes WITH the celebration (home.py:_celebration reads
+  // the manifest). The map that used to live here was a second copy of
+  // twenty titles, and it named rooms whose folders can be deleted.
   // system-health banner: a silent audio blackout looks like the app broke
   function healthBanner(d) {
     let bar = document.getElementById("ui-health-bar");
@@ -250,8 +245,7 @@ const UI = (() => {
         seen.push(c.id);
         let title = "🎉 Something new", body = "See what's waiting on Home.";
         if (c.kind === "unlock") {
-          title = "🎉 Unlocked: " + (FEATURE_NAMES[c.payload.feature] ||
-            c.payload.feature);
+          title = "🎉 Unlocked: " + (c.title || c.payload.feature);
           body = "A new activity just opened. Tap to see it.";
           SFX.play("unlock");
         } else if (c.kind === "graduation") {

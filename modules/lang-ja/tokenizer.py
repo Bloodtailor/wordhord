@@ -16,7 +16,7 @@ import re
 import threading
 from functools import lru_cache
 
-from app.engine import rulebook
+from . import rulebook
 
 _HAS_KANA = re.compile(r"[぀-ヿ]")
 _HAS_LATIN = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]")

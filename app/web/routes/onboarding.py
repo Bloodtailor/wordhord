@@ -58,7 +58,7 @@ def onboarding_page(request: Request):
 
 def _curated(code: str) -> bool:
     from app.engine import prompts
-    return (prompts.PROMPTS_DIR / code).is_dir() or \
+    return prompts.language_pack(code) is not None or \
         language_modules.for_language(code) is not None
 
 

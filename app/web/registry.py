@@ -49,6 +49,7 @@ from app.core import config
 _cache: list[dict] | None = None
 _routers: list[tuple[str, object]] | None = None
 _languages: dict[str, str] | None = None      # language code -> hooks module
+_model_modules: dict[str, object] = {}        # module id -> its models.py
 
 REQUIRED = ("id", "title", "emoji", "href", "kind", "wing", "unlock")
 
@@ -140,6 +141,32 @@ def language_module(language: str):
     _discover()
     dotted = (_languages or {}).get(language)
     return _import(dotted) if dotted else None
+
+
+def module_models() -> list:
+    """Every installed module's `models.py`, imported by name.
+
+    A module may own tables (Aaron, A4): additive, versioned by the module
+    itself, and left dormant in the database when the folder goes. Core's
+    `init_db` creates `models.CORE_TABLES` and nothing else, so this is the
+    only path by which a module's schema comes into existence — `main.py`
+    calls `ensure_tables()` on each of these right after `init_db()`.
+
+    Kept per module id rather than per dotted path, because **a table can
+    only be declared once on the metadata**: `registry.reset()` and the
+    tests that point discovery at a copy of `modules/` would otherwise
+    import a second declaration of the same tables and SQLAlchemy would
+    refuse. In the running app the two are the same thing.
+    """
+    out = []
+    for name, manifest_at, _router_at in _module_sources():
+        if name not in _model_modules:
+            _model_modules[name] = \
+                _import(f"{manifest_at.rsplit('.', 1)[0]}.models")
+        mod = _model_modules[name]
+        if mod is not None and hasattr(mod, "ensure_tables"):
+            out.append(mod)
+    return out
 
 
 def manifests() -> list[dict]:

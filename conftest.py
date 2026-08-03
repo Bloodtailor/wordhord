@@ -39,6 +39,12 @@ from app.web import registry                                     # noqa: E402
 # "sudachipy not installed" the first time this seam landed.
 language_modules.set_provider(registry.language_module)
 
+# The other half of the composition root: importing each module's `models.py`
+# registers its tables on `Base`, which is what puts them in the `db_session`
+# fixture's `create_all`. `app/main.py` does the same and then calls
+# `ensure_tables()`; a test's database is built from the metadata directly.
+_MODULE_MODELS = registry.module_models()
+
 
 @pytest.fixture(autouse=True, scope="session")
 def never_the_real_database():

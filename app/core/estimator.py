@@ -167,6 +167,27 @@ def p_known_for(s: OrmSession, user: int, language: str, item_type: str,
     return p_known(ks.alpha, ks.beta) if ks else None
 
 
+def p_known_by_item(s: OrmSession, user: int, language: str, item_type: str,
+                    item_ids, channel: str) -> dict[int, float]:
+    """P(known) per item on ONE channel, for a batch.
+
+    `p_known_for` answers the overall belief for a single item; this is the
+    per-channel form the render policies need — Japanese's furigana asks
+    "can he read this character in context?" (`read_kanji_ctx`) about every
+    kanji on screen at once, and one query is what makes that affordable.
+    Items with no belief yet are simply absent.
+    """
+    ids = list(item_ids)
+    if not ids:
+        return {}
+    return {k.item_id: p_known(k.alpha, k.beta) for k in s.execute(
+        select(KnowledgeState).where(
+            KnowledgeState.user == user, KnowledgeState.language == language,
+            KnowledgeState.item_type == item_type,
+            KnowledgeState.item_id.in_(ids),
+            KnowledgeState.channel == channel)).scalars()}
+
+
 def item_ids_with_status(s: OrmSession, user: int, language: str, statuses,
                          item_type: str = "lexeme") -> set[int]:
     """Which items sit at one of these statuses — the wing's known-word

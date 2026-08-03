@@ -150,16 +150,19 @@ const WS = (() => {
               };
               menu.append(b);
             });
-          // Extra actions the LANGUAGE offers for this word — the server
-          // asks its module and sends what came back. This used to test
-          // `lang === "ja"` here, which put one language's rules inside the
-          // renderer every language shares.
+          // Extra actions the LANGUAGE offers for this word. The server
+          // asks its module which sections this word has; the module's own
+          // client.js registered how to draw each one. Core knows neither
+          // — it used to test `lang === "ja"` here AND carry the Genesis
+          // view itself, which put one language inside the renderer every
+          // language shares.
           (data.sections || []).forEach(sec => {
-            if (sec.id !== "kanji") return;
+            const draw = sections[sec.id];
+            if (!draw) return;      // no installed module draws this one
             const kb = h("button", "ws-btn ws-intent", sec.label);
             kb.onclick = (ev) => {
               ev.stopPropagation();
-              kanjiView(tok, opts);
+              draw(pop, tok, opts);
             };
             menu.append(kb);
           });
@@ -227,124 +230,20 @@ const WS = (() => {
     pop.style.top = (r.bottom + window.scrollY + 6) + "px";
   }
 
-  /* One component line, recursively diggable: a component that splits
-     further (罙 → 穴 + 木) grows an indented sub-list on demand; a known-
-     atomic one (parts === []) offers no dig. */
-  function componentRow(c, opts) {
-    const wrap = h("div", "");
-    const line = h("div", "small");
-    line.append(h("span", "",
-      `${c.glyph}　` + (c.name ? `「${c.name}」`
-        : "(unnamed — name it in Kanji Genesis)")
-      + (c.role ? ` · ${c.role}` : "")));
-    wrap.append(line);
-    const kids = h("div", "kj-parts");
-    wrap.append(kids);
-    const renderParts = (parts) => {
-      kids.innerHTML = "";
-      parts.forEach(p => kids.append(componentRow(p, opts)));
-    };
-    if (Array.isArray(c.parts) && c.parts.length && c.parts[0] &&
-        typeof c.parts[0] === "object") {
-      renderParts(c.parts);          // already-expanded payloads
-    } else if (!Array.isArray(c.parts) || c.parts.length) {
-      // parts unknown (null) or known-splittable (list of glyphs): diggable
-      const dig = h("button", "ws-btn", "▸ dig");
-      dig.onclick = async (e) => {
-        e.stopPropagation();
-        dig.disabled = true;
-        const r = await api("/api/kanji/decompose",
-          {glyph: c.glyph, lang: L(opts)});
-        if (!r || r.error) {
-          dig.disabled = false;
-          dig.textContent = (r && r.error) || "try again";
-          return;
-        }
-        dig.remove();
-        if (r.atomic) {
-          line.append(h("span", "dim small", " · splits no further"));
-        } else {
-          renderParts(r.parts || []);
-        }
-      };
-      line.append(dig);
-    }
-    return wrap;
-  }
+  /* ------------------------------------------------- language sections
+     A language module draws its own popover section. `modules/<id>/
+     static/client.js` calls WS.registerSection("kanji", draw) and the
+     server's `popover_sections` hook decides when it is offered; the
+     renderer is handed the live popover element, the token and the opts.
+     Nothing here knows what a kanji is. */
+  const sections = {};
 
-  /* ja-only kanji view: keeps the popover header (word/reading/🔊),
-     swaps everything under it for the per-character Genesis breakdown —
-     readings, meanings, learn, take-apart, and the combination card. */
-  async function kanjiView(tok, opts) {
-    if (!pop) return;
-    [...pop.children].slice(1).forEach(el => el.remove());  // keep the head
-    const wait = h("div", "dim small", "taking the kanji apart…");
-    pop.append(wait);
-    const d = await api("/api/kanji/breakdown",
-      {lexeme_id: tok.lexeme_id, lang: L(opts)});
-    if (!pop) return;
-    wait.remove();
-    if (!d || d.error || !(d.kanji || []).length) {
-      pop.append(h("div", "dim small",
-        (d && d.error) || "couldn't take this word apart — try again"));
-      return;
-    }
-    d.kanji.forEach(k => {
-      const row = h("div", "kj-row");
-      const head = h("div", "kj-row-head");
-      head.append(h("span", "kj-char", k.char));
-      const info = h("div", "");
-      info.append(h("div", "", (k.meanings || []).join("・")));
-      if ((k.kun || []).length)
-        info.append(h("div", "dim small", "kun: " + k.kun.join("・")));
-      if ((k.on || []).length)
-        info.append(h("div", "dim small", "on: " + k.on.join("・")));
-      head.append(info);
-      row.append(head);
-      const acts = h("div", "ws-acts");
-      const learnB = h("button", "ws-btn",
-        k.has_card ? "in Genesis ✓" : "learn");
-      if (!k.has_card) learnB.onclick = async (e) => {
-        e.stopPropagation();
-        learnB.disabled = true;
-        const r = await api("/api/kanji/learn",
-          {char: k.char, lang: L(opts)});
-        learnB.textContent = (r && r.ok) ? "in Genesis ✓" : "try again";
-        learnB.disabled = !!(r && r.ok);
-      };
-      const exp = h("button", "ws-btn", "▾ take apart");
-      exp.onclick = (e) => {
-        e.stopPropagation();
-        exp.remove();
-        const box = h("div", "kj-genesis");
-        (k.components || []).forEach(c => box.append(componentRow(c, opts)));
-        if (k.story)
-          box.append(h("div", "ws-bridge",
-            (k.story_stale ? "⚠ " : "") + k.story));
-        if (k.story_stale)
-          box.append(h("div", "dim small",
-            "⚠ a component was renamed — rewrite this story in Kanji Genesis"));
-        row.append(box);
-      };
-      acts.append(learnB, exp);
-      row.append(acts);
-      pop.append(row);
-    });
-    const foot = h("div", "ws-acts");
-    const comboB = h("button", "ws-btn", "🗂 card for this combination");
-    comboB.onclick = async (e) => {
-      e.stopPropagation();
-      comboB.disabled = true;
-      const r = await api("/api/kanji/combo_card",
-        {lexeme_id: tok.lexeme_id, lang: L(opts)});
-      comboB.textContent = (r && r.ok)
-        ? (r.duplicate ? "already carded ✓" : "carded ✓") : "failed — retry";
-      comboB.disabled = !!(r && r.ok);
-    };
-    const wingLink = h("a", "ws-why", "open Kanji Genesis →");
-    wingLink.href = "/kanji";
-    foot.append(comboB, wingLink);
-    pop.append(foot);
+  function registerSection(id, draw) { sections[id] = draw; }
+
+  /* Everything below the popover header, cleared — what a section renderer
+     calls before drawing itself in place. */
+  function clearPopoverBody(popEl) {
+    [...popEl.children].slice(1).forEach(el => el.remove());
   }
 
   function renderToken(tok, opts) {
@@ -420,6 +319,6 @@ const WS = (() => {
     return container;
   }
 
-  return {renderEnvelope, renderAnnotated, playAudio, closePopover, api,
-          componentRow};
+  return {renderEnvelope, renderAnnotated, playAudio, closePopover, api, h,
+          registerSection, clearPopoverBody};
 })();

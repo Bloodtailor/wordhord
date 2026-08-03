@@ -37,7 +37,13 @@ NEGATIVE = {"reveal_click", "produce_fail", "cloze_wrong", "teacher_check_fail",
 @router.get("/atlas", response_class=HTMLResponse)
 def page(request: Request):
     with session_scope() as s:
-        return render.page(request, s, "atlas.html", active="atlas")
+        lang = languages.active_language(s, 1)
+        # the search box says what this language can be searched BY; the
+        # placeholder used to read "kanji / word / meaning" for a Korean
+        # learner, which is the same leak as the search itself had.
+        hint = language_modules.hook(lang, "search_hint")
+        return render.page(request, s, "atlas.html", active="atlas",
+                           search_hint=hint() if hint else "word / meaning…")
 
 
 def _deliberate_sets(s, user: int, lang: str) -> tuple[set, set, set]:

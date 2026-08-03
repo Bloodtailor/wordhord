@@ -33,6 +33,18 @@ STATIC_VERSION = str(int(max(
     default=0)))
 templates.env.globals["static_v"] = STATIC_VERSION
 
+# A module that adds to a SHARED surface — the popover, the toast layer —
+# ships `static/client.js` (and optionally `client.css`), and `base.html`
+# loads them on every page after core's. By convention, not by declaration:
+# discovery is by name here exactly as it is for manifests, templates and
+# prompts, so core still holds no list of modules. lang-ja's is the Kanji
+# Genesis view that used to live inside `word_services.js`.
+MODULE_CLIENT = [
+    f"/modules/{p.parent.parent.name}/static/{p.name}"
+    for suffix in ("client.js", "client.css")
+    for p in sorted(_MODULES_DIR.glob(f"*/static/{suffix}"))]
+templates.env.globals["module_client"] = MODULE_CLIENT
+
 def lang_param(lang: str = "", user: int = 1) -> str:
     """THE language query parameter for every API route.
 

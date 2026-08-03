@@ -12,16 +12,36 @@ from __future__ import annotations
 from sqlalchemy import func, select
 
 from app.core.db import session_scope
-from app.core.models import Card, Component, Kanji, Lexeme, LexemeKanji
 from app.engine import envelope as eng_envelope
-from app.engine.rulebook import HAS_KANJI
-from app.services.kanji._llm import Llm, default_llm
-from app.services.kanji.components import (_ratified_names,
-                                           ensure_component_card)
+
+from ..models import Component, Kanji, LexemeKanji
+from ..rulebook import HAS_KANJI
+from ._llm import Llm, default_llm
+from .components import _ratified_names, ensure_component_card
+
+
 def kanji_chars(text: str) -> list[str]:
     seen: set[str] = set()
     return [c for c in text if HAS_KANJI.match(c)
             and not (c in seen or seen.add(c))]
+
+
+def char_counts(s, lang: str, lexeme_ids) -> dict[str, int]:
+    """How often each kanji turns up across the learner's words.
+
+    `lexeme_kanji` is this module's own table, but *which* words belong to
+    the language is the spine's answer — so the filter arrives as a set of
+    ids from `services/lexicon.ids_for` instead of the join onto `Lexeme`
+    this used to write by hand. `lang` is carried for the reader's sake:
+    the ids already encode it.
+    """
+    ids = list(lexeme_ids)
+    if not ids:
+        return {}
+    return dict(s.execute(
+        select(LexemeKanji.char, func.count())
+        .where(LexemeKanji.lexeme.in_(ids))
+        .group_by(LexemeKanji.char)).all())
 
 
 def _complete(k: Kanji | None) -> bool:
@@ -108,41 +128,35 @@ def ensure_kanji_data(chars: list[str], lang: str, user: int = 1,
                         s.add(comp)
                         s.flush()
                     ensure_component_card(s, comp, lang, user=user)
-    return breakdown(chars, user)
+    return breakdown(chars, lang, user)
 
 
-def breakdown(chars: list[str], user: int = 1) -> dict[str, dict]:
+def breakdown(chars: list[str], lang: str, user: int = 1) -> dict[str, dict]:
     """Read-only per-character payload (no LLM)."""
     from app.core import estimator
-    from app.core.models import KnowledgeState
+    from app.services import cards
     out: dict[str, dict] = {}
     with session_scope() as s:
         names = _ratified_names(s)
         comp_rows = {c.glyph: c for c in
                      s.execute(select(Component)).scalars()}
         comp_ids = {g: c.id for g, c in comp_rows.items()}
+        status_by_id = {r.item_id: r.status for r in
+                        estimator.states(s, user, lang, item_type="kanji")}
+        carded = cards.carded_item_ids(s, user, lang, item_type="kanji")
         for c in chars:
             k = s.execute(select(Kanji).where(
                 Kanji.char == c)).scalars().first()
             if k is None:
                 continue
-            ks = s.execute(select(KnowledgeState).where(
-                KnowledgeState.user == user, KnowledgeState.language == "ja",
-                KnowledgeState.item_type == "kanji",
-                KnowledgeState.item_id == k.id,
-                KnowledgeState.channel == estimator.OVERALL)).scalars().first()
-            has_card = s.execute(select(Card.id).where(
-                Card.user == user, Card.item_type == "kanji",
-                Card.item_id == k.id,
-                Card.suspended == False)).first() is not None  # noqa: E712
             out[c] = {
                 "char": c, "kanji_id": k.id,
                 "meanings": k.core_meanings or [],
                 "kun": k.kun_readings or [], "on": k.on_readings or [],
                 "story": k.story or "", "story_stale": bool(k.story_stale),
                 "stroke_note": k.stroke_note or "",
-                "status": ks.status if ks else "unseen",
-                "has_card": has_card,
+                "status": status_by_id.get(k.id, "unseen"),
+                "has_card": k.id in carded,
                 "components": [
                     {"glyph": c2.get("glyph", ""),
                      "role": c2.get("role", ""),
@@ -201,12 +215,9 @@ def refresh_story(char: str, lang: str, user: int = 1,
 def missing_breakdowns(lang: str) -> list[str]:
     """Kanji seen in the student's words but not yet decomposed, most-used
     first — the top-up queue for the scheduler and the backfill."""
+    from app.services import lexicon
     with session_scope() as s:
-        counts = dict(s.execute(
-            select(LexemeKanji.char, func.count())
-            .join(Lexeme, Lexeme.id == LexemeKanji.lexeme)
-            .where(Lexeme.language == lang)
-            .group_by(LexemeKanji.char)).all())
+        counts = char_counts(s, lang, lexicon.ids_for(s, lang))
         done = {k.char for k in s.execute(select(Kanji)).scalars()
                 if _complete(k)}
     todo = [c for c in counts if c not in done and HAS_KANJI.match(c)]

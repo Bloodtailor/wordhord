@@ -52,9 +52,11 @@ rooms reuse", which they never were; Step 5c of the module plan moved them.
   hook** rather than leaving the special case (Aaron, A3).
 - **Every hook has a documented fallback, written where it is called.** The absence of a module
   must degrade the language, never break it: no tokenizer means the LLM annotates, no rulebook
-  means `<lang>-0.0` and no validation, no furigana means no reading layer.
+  means `<lang>-0.0` and no validation, no furigana means no reading layer, no `card_back_extra`
+  means the card back is the reading and the gloss, no `search_hint` means the Atlas invites
+  "word / meaning".
   `tests/test_hygiene.py::test_no_language_is_special_cased_outside_its_own_domain` fails if a
-  `== "ja"` reappears in core.
+  `== "ja"` reappears in core, and its allowlist is empty.
 
 ## Work Guidance
 

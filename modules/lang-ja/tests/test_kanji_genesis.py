@@ -1,16 +1,28 @@
-"""Kanji Genesis service — breakdown, learn, combo cards, the Congress
-rename→stale-story chain, and the auto component deck. No network."""
+"""Kanji Genesis — breakdown, learn, combo cards, the Congress
+rename→stale-story chain, and the auto component deck. No network.
+
+Moved here with the room in Step 8: it tests this module’s own behaviour
+and goes when the folder does. `Kanji`, `Component` and `LexemeKanji` come
+from the module now; `Card`, `Lexeme`, `Sense` and `Evidence` are the
+spine’s, and the code under test only reaches them through services.
+"""
 from __future__ import annotations
 
+import importlib
 import json
 from contextlib import contextmanager
 
 import pytest
 from sqlalchemy import select
 
-from app.core.models import (Card, Component, Evidence, Kanji, Lexeme,
-                             LexemeKanji, Sense)
-from app.services.kanji import characters, components, study
+from app.core.models import Card, Evidence, Lexeme, Sense
+
+ja_models = importlib.import_module("modules.lang-ja.models")
+characters = importlib.import_module("modules.lang-ja.kanji.characters")
+components = importlib.import_module("modules.lang-ja.kanji.components")
+study = importlib.import_module("modules.lang-ja.kanji.study")
+Kanji, Component, LexemeKanji = (ja_models.Kanji, ja_models.Component,
+                                 ja_models.LexemeKanji)
 
 KANJI_MODULES = (characters, components, study)
 

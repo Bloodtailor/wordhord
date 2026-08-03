@@ -1,0 +1,14 @@
+/* The Genesis view's own styling, loaded with `client.js` on every page.
+
+   These rules were in `app/web/static/app.css` under the comment "the
+   popover's ja-only kanji (Genesis) view" — which is a note saying the
+   rules were in the wrong file. They style what `client.js` draws, in the
+   popover and in the wing, and they go when the folder does. */
+.kj-row { border-top: 1px dashed var(--border); margin-top: 8px;
+  padding-top: 8px; }
+.kj-row-head { display: flex; gap: 12px; align-items: center; }
+.kj-char { font-size: 36px; line-height: 1.1; }
+.kj-genesis { margin-top: 6px; padding-left: 6px;
+  border-left: 2px solid var(--border); }
+.kj-parts { margin: 2px 0 2px 14px; padding-left: 8px;
+  border-left: 2px solid var(--border-soft); }

@@ -100,6 +100,20 @@ def exists(s: OrmSession, user: int, item_type: str, item_id: int,
         Card.card_type == card_type)).first() is not None
 
 
+def for_item(s: OrmSession, user: int, item_type: str,
+             item_id: int) -> Card | None:
+    """The card standing for one item, if there is one.
+
+    Wanted where a card's face has to follow the thing it describes: the
+    Component Congress ratifies a name and the component's own card must
+    say the new one. The room holds the row and edits it; it still does not
+    know the table.
+    """
+    return s.execute(select(Card).where(
+        Card.user == user, Card.item_type == item_type,
+        Card.item_id == item_id)).scalars().first()
+
+
 def create(s: OrmSession, user: int, language: str, *, item_type: str,
            item_id: int, card_type: str, front: str, back: str,
            context_ref: str = "") -> Card:

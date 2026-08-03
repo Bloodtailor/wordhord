@@ -14,15 +14,18 @@ The full plan and its remaining steps are [`PLAN.md`](../PLAN.md).
 | Path | What it is | Status |
 |---|---|---|
 | `reader/` | The Reader — the pilot **room** module. Has its own rail. | Live |
-| `lang-ja/` | Japanese — the pilot **language** module: hooks, no room. Has its own rail. | Live |
+| `lang-ja/` | Japanese — the pilot **language** module: the hooks, the rulebook, the kanji tables, AND the Kanji Genesis room. Has its own rail. | Live |
 
 ### Two kinds of module
 
 A **room module** serves screens: `kind: "room"`, a manifest with a tile and an unlock, a
 `router.py`. A **language module** serves one language's behaviour: `kind: "language"` plus
-`language: "<code>"`, a `hooks.py`, and no room at all — it never appears in the registry's room
-list, and `app/main.py` hands it to `app/platform/language_modules.py` at the composition root.
-One folder may eventually be both (lang-ja gains Kanji Genesis in Step 8).
+`language: "<code>"`, a `hooks.py`, and no room of its own — the language declaration never
+appears in the registry's room list, and `app/main.py` hands the module's `hooks.py` to
+`app/platform/language_modules.py` at the composition root.
+
+**One folder can be both**, and `lang-ja` is: its `manifest.py` declares a LIST — the language,
+and Kanji Genesis, which is a room like any other that only Japanese can have.
 
 ### Module anatomy
 
@@ -31,11 +34,16 @@ modules/<id>/                 the folder name IS the module id
   manifest.py    MANIFEST — the ONLY required file. id, title, emoji, href,
                  kind ("room"|"language"), wing, unlock, home, optional gate.
                  A language manifest needs only id, kind, language, title.
-  router.py      the FastAPI `router`. Optional: a language module has none.
+                 A LIST when the folder declares more than one thing.
+  router.py      the FastAPI `router`. Optional: a pure language module
+                 has none.
   hooks.py       language modules: the LanguageModule implementation
+  models.py      optional: the module's own tables + `ensure_tables()`
   templates/     Jinja, found by plain name through render.py's ChoiceLoader
   static/        JS/CSS, served at /modules/<id>/static, versioned by the
-                 same ?v= cache-buster as core static
+                 same ?v= cache-buster as core static. `client.js` and
+                 `client.css` are special: base.html loads them on EVERY
+                 page, which is how a module adds to a shared surface.
   prompts/       laid out like prompts/ — {lang}/ then shared/
   content/       the module's own seed data
   tests/         collected by a bare `pytest` (pytest.ini: testpaths)
@@ -64,9 +72,19 @@ beside its router, which is where its behaviour lives.
   falls back when there isn't one — and **every absence has a documented fallback** (A3). When a
   leak site fits no existing hook, **add the hook to core**; never leave a special case behind.
   `app/platform/language_modules.py` is the protocol and the list of fallbacks.
-- **A module ADDS prompts; it never shadows a core one.** Core is searched first, so a same-named
-  module prompt would silently never load. A collision is a failing test, not a precedence rule.
+- **A module owns its tables** (A4), declared in `models.py` on core's `Base` and created only by
+  its own `ensure_tables()`. `init_db` creates `models.CORE_TABLES` and nothing else, so core's
+  schema version never silently covers a module's schema. Deleting the folder leaves the tables
+  dormant with their rows, so reinstalling keeps the data.
+- **A module ADDS prompts; it never shadows a core one at the same tier.** Core is searched first
+  within a tier, so a module prompt at the same tier-and-task path would silently never load, and
+  that is a failing test. Across tiers is different and intended: `{lang}/` beats `shared/`
+  wherever either lives, which is how a language module ships its language's pack.
 - **A module adds templates; core is searched first**, so `base.html` cannot be shadowed either.
+- **A module adds to a shared surface through a seam, never by patching core.** `static/client.js`
+  is loaded on every page and registers what it draws — lang-ja's registers the popover's Kanji
+  Genesis view against the section id its own `popover_sections` hook offers. Core renders the
+  sections the server sends and knows none of them by name.
 - **Module static must stay inside the cache-buster scan.** WebView2 caches hard; a module left out
   of `render.STATIC_VERSION` ships its fixes into a cache that never expires. The scan already
   globs `modules/*/static`, and a test asserts it.
@@ -96,5 +114,5 @@ against a copy of the real database — route-200s have repeatedly lied in this 
 ## Child DOX Index
 
 - [`reader/AGENTS.md`](reader/AGENTS.md) — the Reader: canon shelf, chapter chains, karaoke.
-- [`lang-ja/AGENTS.md`](lang-ja/AGENTS.md) — Japanese: the tokenizer, the respell, the kana
-  curriculum, the kanji-bearing gate.
+- [`lang-ja/AGENTS.md`](lang-ja/AGENTS.md) — Japanese: the hooks, the ja-0.1 rulebook, the kanji
+  tables and map, and Kanji Genesis.

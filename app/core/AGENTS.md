@@ -31,6 +31,23 @@ When a room needs a new question answered, add the function here or in the ownin
 answer is then the same everywhere, which is how four copies of "the first sense of this word"
 stopped meaning two different things.
 
+### Who owns which table
+
+`models.CORE_TABLES` is a snapshot of the tables **this file** declares, taken while its own body
+runs, and `db.create_core_tables()` creates exactly those. A drop-in module may declare tables of
+its own on the same `Base` — it has to, so they can carry real foreign keys into the spine — and
+creates them itself through its `ensure_tables()`, with its own version key in `app_state`
+(`module_schema:<id>`). Aaron, A4.
+
+So **core's `SCHEMA_VERSION` does not cover module tables.** `kanji`, `component` and
+`lexeme_kanji` were core's until Step 8 and are `modules/lang-ja/models.py`'s now; deleting that
+folder leaves them in the database, dormant, with every row. `_migrate_v5` and `_migrate_v7` still
+add columns to them because that is core's own upgrade history for every database written before
+the split — both skip a database that never had the table.
+
+Nothing can register a table ahead of the snapshot: a module's `models.py` must import `Base` from
+here, and importing runs this file to the end first.
+
 ### Identity and knowledge
 
 - **Lexeme identity** = (language, lemma, pos_class, disambiguator), where the disambiguator is
@@ -89,7 +106,7 @@ required by invariant 3.
 
 Schema change procedure: bump `config.SCHEMA_VERSION`, add `_migrate_vN`, run it against a **copy**
 of the real database first. Current version is **9** (v4 put `language` in the `knowledge_state`
-key; v5 added the kanji reading/story columns; v6 added `content.story_id` for reader chapter
+key; v5 added the kanji reading/story columns (to what are now module tables); v6 added `content.story_id` for reader chapter
 chaining; v7 added `component.parts` and `kanji.split_version` for hierarchical kanji components,
 where `split_version = 0` means legacy-flat and forces one regeneration on next touch; v8 dropped
 the `session` and `interest` tables, which nothing ever wrote, and rebuilt `memory` and `evidence`

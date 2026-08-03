@@ -1,5 +1,11 @@
-"""Stage 1 DONE tests: envelope (incl. D4 whitespace), rulebook ja-0.1,
-identity steps 0–3 + arbitration, evidence determinism (recompute==incremental).
+"""Stage 1 DONE tests: envelope (incl. D4 whitespace), identity steps
+0–3 + arbitration, evidence determinism (recompute==incremental).
+
+The ja-0.1 rulebook cases that used to live here are
+`modules/lang-ja/tests/test_rulebook.py` — they belong to the language, and
+they are deleted with its folder. What stays is the seam: an envelope is
+stamped with whichever conventions normalized it, and a language with none
+still validates.
 """
 from __future__ import annotations
 
@@ -8,7 +14,7 @@ import copy
 from app.core import evidence
 from app.core.estimator import OVERALL, familiar_plus_count, p_known
 from app.core.models import KnowledgeState, Lexeme, Sense, SurfaceMap
-from app.engine import envelope, identity, rulebook
+from app.engine import envelope, identity, tokens
 
 JA_ENV = {
     "text": "スーパーで野菜を買って、それから公園で散歩する予定だ。",
@@ -161,42 +167,13 @@ def test_retry_loop_converges():
     assert len(set(sent)) == len(sent), f"a retry reused its prompt: {sent}"
 
 
-# ---------------------------------------------------------------- rulebook
-
-def test_rule2_ii_lemma():
-    tok = {"surface": "良かった", "reading": "よかった", "lemma": "良い",
-           "lemma_reading": "よい", "pos": "adjective", "gloss_en": "good"}
-    rulebook.canonicalize_token(tok)
-    assert tok["lemma"] == "いい" and tok["lemma_reading"] == "いい"
-
-
-def test_rule3_conjunction_function_word():
-    tok = {"surface": "それから", "lemma": "それから", "pos": "conjunction",
-           "reading": "それから", "lemma_reading": "それから", "gloss_en": "then"}
-    assert rulebook.is_function_word(tok)
-
+# ------------------------------------------------- generic token reading
 
 def test_rule5_known_rate_content_words_only():
     env = copy.deepcopy(JA_ENV)
     rate = envelope.known_rate(env, lambda t: t["surface"] != "予定")
     # content words: スーパー 野菜 買って 公園 散歩 する 予定 → 6/7
     assert abs(rate - 6 / 7) < 1e-6
-
-
-def test_rule6_proper_noun():
-    tok = {"surface": "アーロン", "reading": "アーロン", "lemma": "アーロン",
-           "lemma_reading": "アーロン", "pos": "proper_noun", "gloss_en": "Aaron"}
-    rulebook.canonicalize_token(tok)
-    assert tok["non_study"]
-
-
-def test_rule7_decontract():
-    assert rulebook.decontract("食べちゃった") == "てしまう-past"
-
-
-def test_kana_normalization():
-    assert rulebook.normalize_kana("ヤサイ") == "やさい"
-    assert rulebook.normalize_kana("ｶﾞｯｺｳ") == "がっこう"
 
 
 # ---------------------------------------------------------------- identity
@@ -208,7 +185,7 @@ def test_identity_pipeline(db_session, stub_arbiter):
     s.commit()
     # every non-punct token got a lexeme id
     for tok in env["tokens"]:
-        if not rulebook.is_punct_token(tok):
+        if not tokens.is_punct_token(tok):
             assert tok.get("lexeme_id"), tok["surface"]
     # step 1 memo now warm: same envelope resolves to same ids
     env2 = envelope.canonicalize(copy.deepcopy(JA_ENV), "ja")

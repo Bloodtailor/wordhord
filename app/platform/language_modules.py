@@ -108,12 +108,25 @@ class LanguageModule(Protocol):
         word's kanji prove known. Fallback: no token gets furigana — a
         language with no module has no reading layer to show."""
 
+    def card_back_extra(self, s: Any, user: int, language: str, lexeme: Any,
+                        intent: str) -> str:
+        """Extra text appended to a new flashcard's back for this intent
+        (ja: `kanji: 食（eat）物（thing）` on the `kanji` intent). Returns ""
+        when the language has nothing to add. Fallback: nothing appended —
+        the card back is the reading and the gloss, everywhere."""
+
     def popover_sections(self, s: Any, user: int, language: str,
                          lexeme: Any) -> list[dict]:
         """Extra actions the word popover should offer for this word
         (ja: "the kanji ▸", when the word is written with any). Each is
         `{"id": ..., "label": ...}` and the client renders what it is
         given. Fallback: none — the popover is the same everywhere else."""
+
+    def search_hint(self) -> str:
+        """What the Atlas's search box invites the learner to type — the
+        label for `search_item_ids` (ja: kanji, because typing one finds
+        every word built with it). Fallback: "word / meaning…", which is
+        all a language without the hook can actually do."""
 
     def search_item_ids(self, s: Any, language: str, query: str):
         """Lexeme ids matching a query in a way only this language can

@@ -52,11 +52,13 @@ app/services/       capabilities— the behaviours rooms share, the only way
 app/web/            delivery    — routes, templates, JS. Sits on top; rooms
                                   never import rooms, never name a spine
                                   table, and stay thin.
-modules/<id>/       DROP-INS    — a room, or a language's own behaviour, in
-                                  a folder you can delete. Sits where a room
-                                  sits. Nothing in app/ imports one; core
-                                  finds them by name on disk.
-prompts/            versioned prompt artifacts, {lang}/ over shared/
+modules/<id>/       DROP-INS    — a room, or a language's own behaviour, or
+                                  both, in a folder you can delete. Sits
+                                  where a room sits. Nothing in app/ imports
+                                  one; core finds them by name on disk, and
+                                  a module may own its own tables (A4).
+prompts/            versioned prompt artifacts, {lang}/ over shared/ — the
+                    CORE set; a language's own pack ships in its module
 data/               ALL runtime state, gitignored, portable
 ```
 
@@ -67,7 +69,8 @@ never import rooms, and rooms never name a spine table. A room may name its **ow
 allowlist is `OWN_TABLES`); everything else — lexicon, evidence, knowledge, content, cards, queues,
 chat, profiles — is reached through `app/services/` (or `core/estimator.py` and `core/evidence.py`, where
 the writes already live). That is what lets a room be lifted into its own module folder without dragging
-the schema with it. And **the module law**: nothing in `app/` imports `modules/`, and no module imports
+the schema with it — and when the tables really are the module's, as Japanese's kanji map is, they
+leave `app/core/models.py` altogether. And **the module law**: nothing in `app/` imports `modules/`, and no module imports
 another module or a room — the two directions that would break "delete the folder and the app is fine".
 
 ## Local Contracts

@@ -14,7 +14,9 @@ bundler. Imports `app/services/`, `app/engine/`, `app/core/`.
   query parameter, and `STATIC_VERSION`, computed at import from the newest mtime in `static/`
   **and every `modules/*/static`**. The template loader is a `ChoiceLoader` over `templates/`
   then every `modules/*/templates`, so a room's page is found by plain name wherever the room
-  lives — **core first**, so a module cannot shadow `base.html`.
+  lives — **core first**, so a module cannot shadow `base.html`. And `MODULE_CLIENT`: every
+  `modules/*/static/client.js` (and `client.css`), which `base.html` loads on every page — the
+  seam by which a module adds to a shared surface, found by name like everything else.
 - `templates/` — 28 Jinja templates. `base.html` is the shell: sidebar, language switcher, toasts,
   the `？` help overlay, and the health banner. `_hoard_guide.html` is a partial.
 - `static/` — `word_services.js`, `chat.js`, `ui.js`, `app.css`, and the wing games in four
@@ -34,7 +36,11 @@ bundler. Imports `app/services/`, `app/engine/`, `app/core/`.
   required and `router.py` optional. Discovery there is by **name off the filesystem**, never an
   import in `app/` — that is what makes a folder deletable. A manifest with `kind: "language"` is
   not a room at all: it declares the language it serves and is reached through
-  `language_module(code)`, which `main.py` hands to `platform/language_modules.py`.
+  `language_module(code)`, which `main.py` hands to `platform/language_modules.py`. One folder may
+  declare both: `modules/lang-ja/manifest.py` is a list holding the language AND Kanji Genesis.
+  `module_models()` is the same discovery for a module's own tables — `main.py` calls
+  `ensure_tables()` on each right after `init_db()` (A4), keyed by module id because a table can
+  only be declared once on the metadata.
 - `routes/` — one file per room. Has its own rail.
 
 ## Local Contracts
@@ -71,13 +77,21 @@ declares `lang: str = Depends(render.lang_param)`.
   **`furigana_show`** says whether the `<rt>` starts visible — both must exist, because the first
   tap on a hidden reading reveals it and the second opens the popover. And the popover's
   **`sections`** are the extra actions the *language* offers for that word (ja: "the kanji ▸"),
-  decided server-side by `words.popover` asking the language module.
+  decided server-side by `words.popover` asking the language module — and **drawn** by whichever
+  module registered a renderer for that section id through `WS.registerSection`. Core knows no
+  section by name: the 150-line Genesis view that used to sit inside `word_services.js` behind a
+  `sec.id !== "kanji"` test is `modules/lang-ja/static/client.js` now.
 - **`word_services.js` exports `WS`** — the renderer everything consumes:
   `renderEnvelope(el, envelope, opts)` for annotated content, `renderAnnotated(el, text, opts)`
-  for plain strings (annotates once ever via the `ui_text` content-pool cache), `renderToken`,
-  `componentRow` for recursive kanji digs, `playAudio`, `closePopover`, `api`.
+  for plain strings (annotates once ever via the `ui_text` content-pool cache), `playAudio`,
+  `closePopover`, `api`, `h`, and the section seam — `registerSection(id, draw)` plus
+  `clearPopoverBody(pop)`, which is all a module needs to draw inside the popover.
   **Any surface that shows target-language text goes through `WS`** — that is how popover,
   furigana, mining, and evidence come for free.
+- **A room's name and href reach the client from the manifest**, never from a map in the JS.
+  `home.py:_celebration` attaches them to every pending celebration; `home.html` and `ui.js` had
+  three separate id→title/URL tables between them, which is a dead link waiting for the day a
+  module folder is deleted.
 - **`ui.js` exports `UI`** — toasts, the `？` overlays, `SFX`, `askAbout`, the health banner, the
   shared highlight tools (`data-hl` gives any element the 🎓 ask and 📇 learn-phrase floats), and
   the silent WebAudio keep-alive.

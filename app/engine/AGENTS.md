@@ -26,10 +26,9 @@ produces a working prompt.
 
 | File | Owns |
 |---|---|
-| `prompts.py` | `load(task, lang)` — reads `prompts/{lang}/{task}.md`, **falls back to `prompts/shared/`**, auto-fills `LANGUAGE_NAME` / `READING_HELP`. `roots()` is the search path: core first, then each `modules/*/prompts` — a module adds tasks, it never shadows a core one. |
+| `prompts.py` | `load(task, lang)` — the language's own file first, from any root, then the generic `shared/` one. `roots()` is the search path: core, then each `modules/*/prompts`. Two rules on two axes: **`{lang}/` beats `shared/` wherever either lives** (that layering IS multi-language support, and Japanese's pack is `modules/lang-ja/prompts/ja/`), and **within a tier core wins and a module may not shadow** (a failing test, not a precedence rule). `language_pack(lang)` answers whether a language has a pack at all. |
 | `envelope.py` | The envelope contract: `validate`, `canonicalize`, `known_rate`, `parse_llm_json`, `generate_validated`. Each takes `language` as a **required** argument — the engine is below the language layer and must never guess. |
 | `tokens.py` | The token predicates that are **not** any language's business: `is_punct_token`, `is_function_word`, `is_content_word`. They read `pos` and `function_word`, fields the envelope schema defines, so they mean the same thing everywhere. Twelve files used to import the Japanese rulebook to ask these. |
-| `rulebook.py` | **Japanese's conventions, and only Japanese's** (`RULEBOOK_VERSION = "ja-0.1"`). Mirrors `prompts/ja/_rulebook.md`. Core no longer imports it — it arrives through the `canonicalize_token` / `reading_is_valid` / `multiword_spans` / `normalize_for_compare` hooks. Moves into `modules/lang-ja/` in Step 8. |
 | `context.py` | The handovers between a service and the engine: `LearnerContext` (generators), `DrillContext` (drill sets, which need the whole hoard by status), `TurnContext` (a chat turn). Frozen, defaulted, plain data. |
 | `identity.py` | Token → lexeme resolution, steps 0–3, near-miss arbitration, MWE registration. A new lexeme is handed to the language's `index_lexeme` hook — ja writes one `lexeme_kanji` row per character there. The engine used to write those rows itself, so it knew a Japanese table by name. `ensure_grammar(s, language, canonical_id, …)` is the one place grammar-point identity is decided — the Eavesdropper's decoder used to mint its own rows beside it. |
 | `localtok.py` | Offline tokenization: the generic spaced-script segmenter, plus the `tokenize` hook a language module plugs into. |
@@ -55,10 +54,14 @@ system.** Hard requirements enforced by `envelope.py`:
 The UI renders entirely from `tokens`. A broken reveal or broken furigana means a malformed
 envelope — find who stored it.
 
-### The rulebook (ja-0.1)
+### The rulebook (ja-0.1) — not in this layer
 
-Versioned per language, embedded in the prompt **and** enforced in code. Convention gaps found in
-audits become new rules, never silent judgment calls.
+Versioned per language, embedded in the prompt **and** enforced in code. It is the LANGUAGE's,
+so it lives in the language: `modules/lang-ja/rulebook.py`, mirrored by that module's
+`prompts/ja/_rulebook.md`. The engine never imports it — the rules arrive through the
+`canonicalize_token` / `reading_is_valid` / `multiword_spans` / `normalize_for_compare` /
+`conventions_version` hooks. The numbered rules are listed below because the envelope contract is
+what they act on, and reading one without the other explains neither.
 
 **A language with no rulebook is not a broken language.** Core stamps `<lang>-0.0` on the
 envelope, validates no script rule it was never taught, canonicalizes nothing, and finds no
@@ -108,7 +111,7 @@ inferability requirement, not a word count.
 `localtok.py` tokenizes offline. **Core knows one segmenter** — regex word segmentation for spaced
 Latin scripts — and asks the active language's module for anything better through the `tokenize`
 hook. Japanese plugs **SudachiPy Mode C** in from `modules/lang-ja/` (surface, reading, lemma, POS;
-thread-local analyzers; rulebook canonicalization applied pre-match). Korean has neither and
+thread-local analyzers; its own rulebook applied pre-match). Korean has neither and
 reports unavailable. `annotate.py` mirrors identity steps 1–2 read-only, then makes
 **one `annotate_gaps` call for only the unmatched tokens**. Zero LLM calls when every token is
 already in the hoard.
@@ -146,8 +149,9 @@ behavior against that document requires changing the document first.
   failure presents as silently empty output. Grep the prompt string before shipping.
 - Difficulty, known-rate, and item selection are computed here or in `services/frontier.py` — never
   asked of the model.
-- New conventions become numbered rulebook rules in both `rulebook.py` and
-  `prompts/ja/_rulebook.md`, not judgment calls at a call site.
+- New conventions become numbered rules in **both** halves of the language module's rulebook
+  (`modules/lang-ja/rulebook.py` and its `prompts/ja/_rulebook.md`), not judgment calls at a call
+  site — and never a branch in this layer.
 
 ## Verification
 

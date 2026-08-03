@@ -7,6 +7,14 @@
 <link rel="stylesheet" href="/static/app.css?v={{ static_v }}">
 <script src="/static/word_services.js?v={{ static_v }}"></script>
 <script src="/static/ui.js?v={{ static_v }}"></script>
+{# Installed modules that add to a shared surface — each module's
+   static/client.js (and client.css). Found by name, so this loop is the
+   only line in core that knows they can exist. #}
+{% for url in module_client %}{% if url.endswith('.css') %}
+<link rel="stylesheet" href="{{ url }}?v={{ static_v }}">
+{% else %}
+<script src="{{ url }}?v={{ static_v }}"></script>
+{% endif %}{% endfor %}
 </head>
 <body>
 <div class="shell">

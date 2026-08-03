@@ -15,9 +15,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session as OrmSession
 
 from app.core.db import session_scope
-from app.core.models import Card, Component, Kanji
 from app.engine import envelope as eng_envelope
-from app.services.kanji._llm import Llm, default_llm
+from app.services import cards
+
+from ..models import Component, Kanji
+from ._llm import Llm, default_llm
+
+
 def _ratified_names(s: OrmSession) -> dict[str, str]:
     return {c.glyph: c.ratified_name for c in
             s.execute(select(Component).where(
@@ -35,20 +39,14 @@ def _component_card_back(comp: Component, used_in: list[str]) -> str:
 def ensure_component_card(s: OrmSession, comp: Component, lang: str,
                           user: int = 1):
     """Every component gets a flashcard automatically (its own deck)."""
-    exists = s.execute(select(Card.id).where(
-        Card.user == user, Card.item_type == "component",
-        Card.item_id == comp.id)).first()
-    if exists:
+    if cards.for_item(s, user, "component", comp.id) is not None:
         return
-    from app.services import fsrs_adapter
     used_in = [k.char for k in s.execute(select(Kanji)).scalars()
                if any(c.get("glyph") == comp.glyph
                       for c in (k.components or []))]
-    state, due = fsrs_adapter.new_state()
-    s.add(Card(user=user, language=lang, item_type="component",
-               item_id=comp.id, card_type="component", front=comp.glyph,
-               back=_component_card_back(comp, used_in),
-               fsrs_state=state, due=due))
+    cards.create(s, user, lang, item_type="component", item_id=comp.id,
+                 card_type="component", front=comp.glyph,
+                 back=_component_card_back(comp, used_in))
 
 
 def decompose_component(glyph: str, lang: str, user: int = 1,
@@ -201,9 +199,7 @@ def set_component_name(s: OrmSession, component_id: int, name: str,
             used_in.append(k.char)
             if k.story:
                 k.story_stale = True
-    card = s.execute(select(Card).where(
-        Card.user == user, Card.item_type == "component",
-        Card.item_id == comp.id)).scalars().first()
+    card = cards.for_item(s, user, "component", comp.id)
     if card is not None:
         card.back = _component_card_back(comp, used_in)
     return True

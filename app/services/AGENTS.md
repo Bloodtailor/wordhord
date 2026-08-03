@@ -133,7 +133,6 @@ outside world, not a capability the rooms share, and the engine has to be able t
   pre-generating for a room that is gone spends real money every ten minutes on content nothing
   can show. It deliberately does *not* wait for the room to be unlocked — buffers fill ahead of
   the threshold so a room is stocked the moment it opens.
-- `kanji/` — the JA kanji module, three concepts in three files (see below).
 
 ## Local Contracts
 
@@ -174,28 +173,16 @@ outside world, not a capability the rooms share, and the engine has to be able t
   (rail invariant 8). Do not hand-roll a thread and a poll key — that is how five copies with
   four incompatible key schemes happened, two of them missing the language.
 
-### Kanji (ja only, guarded at every call site)
+### The kanji package is not here any more
 
-Every entry point takes `lang` explicitly (no ja default — see Local Contracts), so the language
-travels with the call rather than being assumed by the file that happens to be Japanese-only.
-
-`kanji/` is a package of three concepts, shaped like the module it becomes in Step 8. There is
-**no re-export in its `__init__.py`** — a caller imports the concept it needs, so the import line
-says which part it depends on.
-
-| File | Owns |
-|---|---|
-| `characters.py` | `ensure_kanji_data` (batched generate-once per char: readings, meanings, components with *original* name candidates, and a story built only from ratified names), `breakdown`, `refresh_story`, `missing_breakdowns` / `ensure_missing_kanji_data` (spend-guarded batches the scheduler calls). |
-| `components.py` | The Congress: `decompose_component` (one cached call per component — recursive, so components dig into components), `set_component_name` (ratify → dependent stories go stale), `ensure_component_notes`, `ensure_component_card`. |
-| `study.py` | What the learner does — `wing`, `learn_kanji`, `combo_card`, `words_with_kanji` — plus everything the ja module's hooks ask of the kanji tables: `index_kanji` (a new word joins the map at creation), `read_probability` (what the furigana policy asks before hiding a reading), `kanji_bearing_count` (Genesis's unlock gate), `lexeme_ids_with` (the Atlas's kanji search) and `kanji_gloss_line` (the back of a kanji-intent flashcard). They live here, not in a core service, because they travel with the module: without it a kanji card back has no kanji line, no word joins a kanji map, and searching by kanji is not a thing the language does. |
-| `_llm.py` | One temperature and one token ceiling for the whole module. Splitting the file made it visible — it had been a private helper two concepts happened to share. |
-
-Dependencies run one way inside the package: `study → characters → components → _llm`.
-
-Splits are LLM judgment; the *mechanism* is what's guaranteed. `kanji.split_version = 0` marks
-legacy flat rows, which regenerate once on next touch. **Kanji statuses track kanji-level study
-only** — meeting a word does not mark its kanji encountered. Changing that is an evidence-model
-design change, not a bug fix.
+It was a `kanji/` package here until Step 8 and is `modules/lang-ja/kanji/` now, with the tables it
+reads. Nothing in `app/` imports it: what core needs of it — the furigana policy, the popover's
+kanji section, the Atlas's kanji search, the kanji line on a card back, Genesis's unlock gate, the
+scheduler's top-up — arrives through the hooks in `app/platform/language_modules.py`. Two service
+functions exist because that move demanded them, and they are the shape to copy when the next
+module needs one: `lexicon.ids_for` (which words belong to a language, for a module holding its own
+index into the lexicon) and `cards.for_item` (the card standing for one item, for a module whose
+card face has to follow the thing it describes).
 
 ## Work Guidance
 
@@ -208,12 +195,10 @@ design change, not a bug fix.
 ## Verification
 
 `tests/test_tts_respell.py` · `tests/test_lesson_audio.py` · `tests/test_learnlist_facts.py` ·
-`tests/test_mine_phrase.py` · `tests/test_kanji_genesis.py`. Anything touching spend, TTS, images,
+`tests/test_mine_phrase.py`. Anything touching spend, TTS, images,
 or LLM calls must also be exercised against a **copy** of the real database — a scratch DB has $0
 spend and cannot reproduce cap degradation.
 
 ## Child DOX Index
 
-No children. `app/services/` owns its 25 modules and the `kanji/` package directly — that
-package is four small files of one module and does not need a rail of its own; it gets one when it
-becomes a real module folder in Step 8.
+No children. `app/services/` owns its modules directly.
