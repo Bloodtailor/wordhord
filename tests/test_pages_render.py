@@ -14,12 +14,13 @@ only that it is not broken in the way that is cheap to catch.
 """
 from __future__ import annotations
 
-import os
-import tempfile
-
 import pytest
 
-os.environ.setdefault("WORDHORD_DATA", tempfile.mkdtemp(prefix="wordhord-pages-"))
+# NB: this module used to set WORDHORD_DATA itself, which was too late —
+# `config.DATA_DIR` is bound when `app.core.config` is first imported, and
+# conftest imports it. `init_db()` below therefore ran against the real
+# database. conftest now moves the data directory before any app import,
+# and asserts it worked.
 
 
 @pytest.fixture(scope="module")

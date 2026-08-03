@@ -179,6 +179,11 @@ tables drag their indexes). Migrate against a *copy* of the real DB before touch
 dead on screen. Drive the actual UI in the browser preview — click through the screens the change
 touches.
 
+**Never point a test run at the real database.** `config.DATA_DIR` is bound at import time, so
+`tests/conftest.py` moves `WORDHORD_DATA` before any `app.*` import and asserts it worked. A test
+that sets the variable in its own module body runs after conftest and is too late — that mistake
+ran the migration chain against the live database once.
+
 **Verify against a real-DB copy for anything touching spend, TTS, images, or LLM calls.** A scratch
 DB has $0 spend and therefore never reproduces cap degradation — this has burned two sessions.
 Copy `data/compendium.db` to a scratch dir and launch with `WORDHORD_DATA`,

@@ -24,13 +24,19 @@ gate here exists because the defect it catches already shipped once.
 | `test_drill_sets.py` | The four set generators, fully network-patched. |
 | `test_kanji_genesis.py` · `test_tts_respell.py` · `test_mine_phrase.py` · `test_learnlist_facts.py` · `test_lesson_audio.py` | Their named features. |
 | `e2e_synthetic.py` | Two scripted students driven through the whole ladder on a fresh database. **Run manually** — `pytest tests/` does not collect it. |
-| `conftest.py` | Shared fixtures. |
+| `conftest.py` | Shared fixtures — **and the data-directory move that keeps the suite off the real database.** Read its docstring before adding anything above those lines. |
 
 ## Local Contracts
 
-- **No test touches the real database or the network.** A fixture that claims "no network" must
-  patch *every* module that could open a session — one that missed `wing_pool` would have hit the
-  real DB and then a real LLM.
+- **No test touches the real database or the network**, and the ordering is what enforces it.
+  `config.DATA_DIR` is bound when `app.core.config` is first imported, so `conftest.py` moves
+  `WORDHORD_DATA` to a temp dir **on its first two lines, before any `app.*` import** — a test
+  module that sets the variable in its own body is already too late, because conftest is imported
+  first. That exact mistake ran `init_db()` against the sponsor's real database once; a
+  session-scoped autouse fixture now asserts `DATA_DIR` is never the repo's `data/` and fails the
+  whole run rather than write a row. A fixture that claims "no network" must also patch *every*
+  module that could open a session — one that missed `wing_pool` would have hit the real DB and
+  then a real LLM.
 - **Every fix adds the gate that would have caught it.** That is the whole reason this folder is
   the contract rather than documentation of it.
 - **New test files must be pyflakes-clean** — `test_hygiene.py` runs pyflakes over `tests/` too, so
