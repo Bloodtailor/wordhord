@@ -74,9 +74,12 @@ outside world, not a capability the rooms share, and the engine has to be able t
   Chat is the sun of the app and all of this used to live inside the engine.
 - `unlocks.py` — evaluates each room's own precondition. It does **not** own the thresholds and
   must not import the web layer to find them: `main.py` calls `set_rules_provider(...)` with the
-  registry's collector. `dev_unlock_all()` is the testing bypass (env default,
-  `/dev` toggle persisted in `app_state`) that replaced lowering the real numbers. Suggestions
-  never gate.
+  registry's collector. It counts `familiar_plus` and `queued`; **any other numeric key is a
+  precondition only the language can measure** (ja's `kanji_bearing`) and is answered by the
+  `unlock_gates` hook — measured lazily, and reading zero when no module can answer, so the room
+  stays shut rather than opening on an unmet requirement. `dev_unlock_all()` is the testing bypass
+  (env default, `/dev` toggle persisted in `app_state`) that replaced lowering the real numbers.
+  Suggestions never gate.
 - `jobs.py` — **the** background job: `key(kind, user, lang, extra)` builds the one key scheme,
   `start(key, work)` runs `work` in a thread behind single-flight and writes its outcome, and
   `status(key)` is the poll surface. `work` returns a dict merged into the done state, or `None`
@@ -103,8 +106,11 @@ outside world, not a capability the rooms share, and the engine has to be able t
   language.** Every answer here needs the database — the static facts about a language (the
   registry, `features`, `name_en`, `autonym`, `tl_share`) live in
   `platform/language_registry.py`, below the engine, where generation can reach them.
-- `script_service.py` — garden curricula. Japanese is hand-built with stable ids; other languages
-  generate a grouped inventory once into `script_config:{lang}`.
+- `script_service.py` — garden curricula. A language module may hand one over ready-made (ja does);
+  otherwise one is generated once into `script_config:{lang}`. **Ids are stamped here for both
+  paths** — they are `knowledge_state.item_id` values, so the key space is core's and a module
+  never gets to choose. A hand-built curriculum is not cached: it costs nothing to rebuild and a
+  cache would outlive the module that supplied it.
 - `wing_pool.py` · `placement_items.py` — generate-once pools per language.
 - `localization.py` — `t()`, and `voice_check` (the banned-word gate on English copy).
 
@@ -148,10 +154,13 @@ outside world, not a capability the rooms share, and the engine has to be able t
   surface through `/api/notifications` and the health banner.
 - **Media and pools are per-language.** Image dirs, scene keys, audio paths, and every generated
   `app_state` key carry the language. A language-less path is invariant 3 broken.
-- **`respell_for_tts` is gated per language** via `language_registry.features(lang)["tts_respell"]` — ja
-  only. ElevenLabs has no Japanese reading dictionary and hallucinates kanji readings (鶏肉 → いごみち,
-  proven by STT round-trip); Korean "readings" are romanization and must never be spoken. Sudachi
-  sometimes picks a formal-but-valid reading (鶏肉 → けいにく) — correct, just not colloquial.
+- **`respell_for_tts` asks the language module**, through the `tts_preprocess` hook, and passes the
+  text through unchanged when there is none. Japanese swaps kanji for kana: ElevenLabs has no
+  Japanese reading dictionary and hallucinates kanji readings (鶏肉 → いごみち, proven by STT
+  round-trip). Korean "readings" are romanization and must never be spoken, which is why this is a
+  hook and not a shared behaviour. Sudachi sometimes picks a formal-but-valid reading
+  (鶏肉 → けいにく) — correct, just not colloquial. **It is part of the cache key**, so gaining or
+  losing a module changes what gets cached, not what is heard against a stale file.
 - **Nothing here generates content on a request thread.** Slow chains go through `jobs.start`
   (rail invariant 8). Do not hand-roll a thread and a poll key — that is how five copies with
   four incompatible key schemes happened, two of them missing the language.

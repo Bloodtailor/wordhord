@@ -211,6 +211,39 @@ def test_deleting_the_module_folder_removes_the_room(tmp_path, monkeypatch):
     assert {"chat", "atlas", "home"} <= ids
 
 
+def test_a_language_module_is_not_a_room():
+    """`lang-ja` has no tile, no href and no unlock, and must not turn up
+    in any of the room lists — it is reached only through the seam."""
+    assert registry.by_id("lang-ja") is None
+    assert "lang-ja" not in {m["module"] for m in registry.manifests()}
+    assert "lang-ja" not in dict(registry.routers())
+    assert registry.language_module("ja") is not None
+    assert registry.language_module("de") is None
+
+
+def test_deleting_the_language_module_leaves_the_language_working(
+        tmp_path, monkeypatch):
+    """A3: with lang-ja gone, Japanese is a plain language. The pages still
+    render and the hooks are simply absent — no crash, no half-state."""
+    from fastapi.testclient import TestClient
+
+    from app.core.db import init_db
+    from app.engine import localtok
+    from app.main import create_app
+    from app.platform import language_modules
+
+    reg = _registry_without_module(tmp_path, monkeypatch, "lang-ja")
+    assert reg.language_module("ja") is None
+
+    init_db()
+    client = TestClient(create_app())     # rewires the provider from `reg`
+    assert language_modules.for_language("ja") is None
+    assert localtok.available("ja") is False      # falls back to the LLM
+    for path in ("/", "/chat", "/garden", "/atlas"):
+        r = client.get(path, follow_redirects=False)
+        assert r.status_code in (200, 302, 307), f"{path} → {r.status_code}"
+
+
 def test_a_missing_module_is_never_pre_generated_for(tmp_path, monkeypatch):
     """The scheduler tops buffers up every ten minutes and each top-up is a
     paid LLM call. With the Reader's folder gone there is nothing to read

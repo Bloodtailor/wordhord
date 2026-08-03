@@ -31,7 +31,7 @@ produces a working prompt.
 | `rulebook.py` | Japanese conventions enforced in code (`RULEBOOK_VERSION = "ja-0.1"`). Mirrors `prompts/ja/_rulebook.md`. |
 | `context.py` | The handovers between a service and the engine: `LearnerContext` (generators), `DrillContext` (drill sets, which need the whole hoard by status), `TurnContext` (a chat turn). Frozen, defaulted, plain data. |
 | `identity.py` | Token → lexeme resolution, steps 0–3, near-miss arbitration, MWE and kanji-link registration. `ensure_grammar(s, language, canonical_id, …)` is the one place grammar-point identity is decided — the Eavesdropper's decoder used to mint its own rows beside it. |
-| `localtok.py` | Offline tokenization. |
+| `localtok.py` | Offline tokenization: the generic spaced-script segmenter, plus the `tokenize` hook a language module plugs into. |
 | `annotate.py` | Local-first annotation: local tokens matched read-only against the database, one small LLM call for the rest. |
 | `twopass.py` | Chat, speaking only: `build_converse_messages` / `stream_turn` (pass 1), `draft_teacher_turn` / `draft_student_reply` / `annotate_batch` (pass 2), and `register_step` — the ladder as arithmetic, testable without a database. |
 | `generators/` | Parent-owned, no child rail. `__init__.py` drafts reader chapters and drill items; `eavesdrop.py` and `extensive_listening.py` draft two-voice scripts; `episode.py` drafts a Pimsleur audio lesson (and raises `EpisodeUnusable` with the reason when the script runs into the token ceiling); `drill_sets.py` drafts the four drill sets. Every `draft_*` returns envelopes and stores nothing. |
@@ -99,9 +99,11 @@ inferability requirement, not a word count.
 
 ### Local-first annotation (the default path)
 
-`localtok.py` tokenizes offline — Japanese via **SudachiPy Mode C** (surface, reading, lemma, POS;
-thread-local analyzers; rulebook canonicalization applied pre-match), spaced Latin scripts via
-regex, Korean reports unavailable. `annotate.py` mirrors identity steps 1–2 read-only, then makes
+`localtok.py` tokenizes offline. **Core knows one segmenter** — regex word segmentation for spaced
+Latin scripts — and asks the active language's module for anything better through the `tokenize`
+hook. Japanese plugs **SudachiPy Mode C** in from `modules/lang-ja/` (surface, reading, lemma, POS;
+thread-local analyzers; rulebook canonicalization applied pre-match). Korean has neither and
+reports unavailable. `annotate.py` mirrors identity steps 1–2 read-only, then makes
 **one `annotate_gaps` call for only the unmatched tokens**. Zero LLM calls when every token is
 already in the hoard.
 

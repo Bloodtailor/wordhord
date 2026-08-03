@@ -35,6 +35,12 @@ def create_app() -> FastAPI:
     from app.services import unlocks
     unlocks.set_rules_provider(registry.unlock_rules)
 
+    # Same shape for the language modules: `modules/lang-<code>/hooks.py`
+    # sits on top of everything, and the engine and services reach it
+    # through the seam in `app/platform/`, never by importing it.
+    from app.platform import language_modules
+    language_modules.set_provider(registry.language_module)
+
     app.mount("/static", StaticFiles(
         directory=str(config.REPO_ROOT / "app" / "web" / "static")), name="static")
 

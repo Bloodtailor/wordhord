@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session as OrmSession
 
 from app.core import config, estimator
 from app.core.db import get_state
-from app.core.models import KnowledgeState, LexemeKanji, Queue
+from app.core.models import Queue
+from app.platform import language_modules
 
 from app.services import celebrations
 
@@ -45,16 +46,19 @@ def dev_unlock_all(s: OrmSession) -> bool:
     return bool(stored.get("on"))
 
 
-def _kanji_bearing_count(s: OrmSession, user: int, language: str) -> int:
-    # FLAGGED: a Japanese-specific requirement still evaluated in core.
-    # It moves into the ja module's manifest in Step 8 of the module plan.
-    fam_ids = select(KnowledgeState.item_id).where(
-        KnowledgeState.user == user, KnowledgeState.language == language,
-        KnowledgeState.item_type == "lexeme",
-        KnowledgeState.channel == estimator.OVERALL,
-        KnowledgeState.status.in_(("familiar", "mastered")))
-    return s.execute(select(func.count(func.distinct(LexemeKanji.lexeme))).where(
-        LexemeKanji.lexeme.in_(fam_ids))).scalar() or 0
+CORE_GATES = ("familiar_plus", "queued", "gate")
+
+
+def _module_gates(s: OrmSession, user: int, language: str) -> dict[str, int]:
+    """Preconditions core cannot measure, measured by the language that
+    can. `kanji_bearing` is Japanese's — 75 familiar+ words is not enough
+    for Kanji Genesis if none of them are written in kanji.
+
+    A gate whose module is not installed reads zero, so the room stays
+    shut. That is the honest answer: the requirement is unmet, not waived.
+    """
+    fn = language_modules.hook(language, "unlock_gates")
+    return fn(s, user, language) if fn is not None else {}
 
 
 def unlocked(s: OrmSession, user: int, language: str) -> dict[str, bool]:
@@ -64,6 +68,7 @@ def unlocked(s: OrmSession, user: int, language: str) -> dict[str, bool]:
     fam = estimator.familiar_plus_count(s, user, language)
     queued = s.execute(select(func.count()).select_from(Queue).where(
         Queue.user == user, Queue.language == language)).scalar() or 0
+    gates: dict[str, int] | None = None      # measured lazily: it costs a query
     out = {}
     for feature, req in known.items():
         ok = True
@@ -71,8 +76,14 @@ def unlocked(s: OrmSession, user: int, language: str) -> dict[str, bool]:
             ok = ok and fam >= req["familiar_plus"]
         if "queued" in req:
             ok = ok and queued >= req["queued"]
-        if "kanji_bearing" in req:
-            ok = ok and _kanji_bearing_count(s, user, language) >= req["kanji_bearing"]
+        # Any other numeric key is a precondition only the language can
+        # measure. The room names it, the language module answers it, and
+        # core neither knows nor cares what `kanji_bearing` means.
+        extra = {k: v for k, v in req.items() if k not in CORE_GATES}
+        if extra:
+            if gates is None:
+                gates = _module_gates(s, user, language)
+            ok = ok and all(gates.get(k, 0) >= v for k, v in extra.items())
         # A data gate the room DECLARES, rather than an `if feature ==` here:
         # pitch names `audit_v4`, which failed at 60% against a 95% bar, so
         # the room stays hidden until a passing audit — not a code change.

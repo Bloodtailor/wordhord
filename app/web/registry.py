@@ -48,6 +48,7 @@ from app.core import config
 
 _cache: list[dict] | None = None
 _routers: list[tuple[str, object]] | None = None
+_languages: dict[str, str] | None = None      # language code -> hooks module
 
 REQUIRED = ("id", "title", "emoji", "href", "kind", "wing", "unlock")
 
@@ -85,11 +86,12 @@ def _import(dotted: str):
 
 
 def _discover():
-    global _cache, _routers
+    global _cache, _routers, _languages
     if _cache is not None:
         return
     found: list[dict] = []
     routers: list[tuple[str, object]] = []
+    languages: dict[str, str] = {}
     for name, manifest_at, router_at in _room_sources() + _module_sources():
         mod = _import(manifest_at)
         if mod is None:
@@ -102,6 +104,18 @@ def _discover():
         if raw is None:
             continue
         for m in (raw if isinstance(raw, list) else [raw]):
+            # A language module is not a room: no tile, no href, no unlock.
+            # It declares which language it serves and is reached through
+            # `platform/language_modules.py`, never through this list.
+            if m.get("kind") == "language":
+                if not m.get("language"):
+                    raise ValueError(
+                        f"{manifest_at}: a language MANIFEST needs 'language'")
+                # derived from where the manifest was found, not rebuilt
+                # from a literal prefix — tests point discovery at a copy
+                languages[m["language"]] = \
+                    manifest_at.rsplit(".", 1)[0] + ".hooks"
+                continue
             missing = [k for k in REQUIRED if k not in m]
             if missing:
                 raise ValueError(
@@ -109,12 +123,23 @@ def _discover():
             found.append({**m, "module": name})
     _cache = found
     _routers = routers
+    _languages = languages
 
 
 def reset():
     """Forget what was discovered — for tests that build a modified app."""
-    global _cache, _routers
-    _cache = _routers = None
+    global _cache, _routers, _languages
+    _cache = _routers = _languages = None
+
+
+def language_module(language: str):
+    """The `hooks` module of the installed language module for `language`,
+    or None. This is what `main.py` hands to `platform.language_modules`
+    at the composition root — the platform layer may not import the web
+    layer, so the wiring points downward."""
+    _discover()
+    dotted = (_languages or {}).get(language)
+    return _import(dotted) if dotted else None
 
 
 def manifests() -> list[dict]:

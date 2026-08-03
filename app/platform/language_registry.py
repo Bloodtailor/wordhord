@@ -21,15 +21,18 @@ import re
 #   reading_help  — what the token "reading" field should carry
 #   learner_knows_script — Latin-script targets: the garden teaches only
 #                          the characters English readers DON'T have.
-#   tts_respell   — kanji→kana before TTS: ElevenLabs has no reading
-#                   dictionary and hallucinates kanji readings (鶏肉→きにく,
-#                   measured by STT round-trip); it renders kana reliably.
-#                   Per-language on purpose: ko "readings" are romanization
-#                   and must never be spoken; phonetic scripts don't need it.
+#
+# These are FACTS, held here because every language has an answer. Anything
+# only one language can DO — Japanese morphological analysis, kanji→kana
+# before synthesis, a hand-built kana curriculum — is a hook in
+# `language_modules.py` next door, implemented in `modules/lang-<code>/`.
+# `tts_respell` used to live here as a flag beside the ja code that read
+# it: two declarations of one fact, and the module's presence is the
+# honest one.
 LANGS = {
     "ja": {"name": "日本語", "name_en": "Japanese",
            "furigana": True, "reading_help": "kana",
-           "learner_knows_script": False, "tts_respell": True,
+           "learner_knows_script": False,
            "sentence_end": ["。", "！", "？", "」"],
            "tl_regex": r"[぀-ヿ一-鿿]"},
     "ko": {"name": "한국어", "name_en": "Korean",

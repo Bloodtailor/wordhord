@@ -29,13 +29,6 @@ MANIFEST = {
 }
 
 
-# legacy aliases (dev tools / older callers)
-HIRAGANA = script_service.JA_HIRAGANA
-KATAKANA = script_service.JA_KATAKANA
-HIRA_BASE = config.SYMBOL_HIRA_BASE
-KATA_BASE = config.SYMBOL_KATA_BASE
-
-
 def _states(s, user: int, lang: str) -> dict[int, dict]:
     rows = s.execute(select(estimator.KnowledgeState).where(
         estimator.KnowledgeState.user == user,

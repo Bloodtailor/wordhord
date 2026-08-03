@@ -15,7 +15,7 @@ import time
 
 from app.core.db import session_scope
 from app.services import content_pool
-from app.platform import spend
+from app.platform import language_modules, spend
 
 _lock = threading.Lock()
 _running = False
@@ -78,13 +78,13 @@ def top_up(lang: str):
                 ensure(kind, lang, target)
             except Exception:
                 continue  # a failed buffer never takes the loop down
-        if lang == "ja":
-            # Kanji Genesis keeps pace with the hoard: every kanji met in a
-            # word gets decomposed without waiting to be tapped (Aaron,
-            # 2026-07-13 — retroactive backfill + this keeps it continuous)
+        # Whatever else this language pre-generates for itself — ja keeps
+        # the kanji map level with the hoard. Core does not know what that
+        # means, only that the module gets its turn on the same pass.
+        own = language_modules.hook(lang, "top_up")
+        if own is not None:
             try:
-                from app.services.kanji import characters as kanji_characters
-                kanji_characters.ensure_missing_kanji_data(lang, limit=24)
+                own(lang)
             except Exception:
                 pass
     finally:

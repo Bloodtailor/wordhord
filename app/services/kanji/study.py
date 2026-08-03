@@ -29,6 +29,17 @@ def lexeme_ids_with(s: OrmSession, char: str) -> set[int]:
         LexemeKanji.char == char).distinct()).scalars())
 
 
+def kanji_bearing_count(s: OrmSession, lexeme_ids) -> int:
+    """How many of these words are written with kanji — Kanji Genesis's
+    own unlock gate, measured through the ja module's `unlock_gates` hook.
+    Core counts `familiar_plus`; only Japanese can count this."""
+    ids = list(lexeme_ids)
+    if not ids:
+        return 0
+    return s.execute(select(func.count(func.distinct(LexemeKanji.lexeme)))
+                     .where(LexemeKanji.lexeme.in_(ids))).scalar() or 0
+
+
 def kanji_gloss_line(s: OrmSession, lexeme_id: int) -> str:
     """`kanji: 食（eat）物（thing）` — the extra line on the back of a
     kanji-intent flashcard, in word order. Empty for a word with no kanji,

@@ -38,8 +38,8 @@ app/main.py         FastAPI app factory + pywebview window; the composition
 app/audits.py       the V-* capability audits (V-4 gates the pitch room)
 app/core/           the spine   — schema, evidence, beliefs. Imports nothing.
 app/platform/       the ground  — the outside world (paid provider APIs, the
-                                  spend meter) and the static language
-                                  registry. Imports core only.
+                                  spend meter), the static language registry,
+                                  and the LanguageModule seam. Imports core.
 app/engine/         content     — generation, the envelope, identity. Takes
                                   a context, hands back an envelope; never
                                   fetches or stores. Imports core+platform.
@@ -50,9 +50,10 @@ app/services/       capabilities— the behaviours rooms share, the only way
 app/web/            delivery    — routes, templates, JS. Sits on top; rooms
                                   never import rooms, never name a spine
                                   table, and stay thin.
-modules/<id>/       DROP-INS    — a room in a folder you can delete. Sits
-                                  where a room sits. Nothing in app/ imports
-                                  one; core finds them by name on disk.
+modules/<id>/       DROP-INS    — a room, or a language's own behaviour, in
+                                  a folder you can delete. Sits where a room
+                                  sits. Nothing in app/ imports one; core
+                                  finds them by name on disk.
 prompts/            versioned prompt artifacts, {lang}/ over shared/
 data/               ALL runtime state, gitignored, portable
 ```

@@ -28,6 +28,16 @@ from sqlalchemy.orm import sessionmaker                          # noqa: E402
 
 from app.core.models import Base, Language, User                 # noqa: E402
 from app.core.db import JA_SETTINGS                              # noqa: E402
+from app.platform import language_modules                        # noqa: E402
+from app.web import registry                                     # noqa: E402
+
+# The composition root's language wiring, which `app/main.py` does for the
+# running app. It has to happen HERE, at import time, not in a fixture:
+# `pytest.mark.skipif(not localtok.available("ja"))` is evaluated while the
+# test module is being imported, and an unwired provider means "no language
+# modules installed" — which silently skipped seventeen Japanese tests as
+# "sudachipy not installed" the first time this seam landed.
+language_modules.set_provider(registry.language_module)
 
 
 @pytest.fixture(autouse=True, scope="session")

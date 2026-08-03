@@ -32,7 +32,9 @@ bundler. Imports `app/services/`, `app/engine/`, `app/core/`.
   import the registry back. Two places carry rooms and this is the only file that knows both:
   `routes/` for the core rooms, and `modules/*/` for the drop-ins, where `manifest.py` is
   required and `router.py` optional. Discovery there is by **name off the filesystem**, never an
-  import in `app/` — that is what makes a folder deletable.
+  import in `app/` — that is what makes a folder deletable. A manifest with `kind: "language"` is
+  not a room at all: it declares the language it serves and is reached through
+  `language_module(code)`, which `main.py` hands to `platform/language_modules.py`.
 - `routes/` — one file per room. Has its own rail.
 
 ## Local Contracts

@@ -1,0 +1,197 @@
+"""The LanguageModule seam: a hook is asked for, never assumed.
+
+Core used to ask "is this Japanese?" in six places. It now asks the active
+language's module whether it provides a hook, and does a documented generic
+thing when it does not. Both halves are tested here — that ja still behaves
+exactly as it did, and that a language with no module degrades instead of
+breaking (Aaron, A3).
+"""
+from __future__ import annotations
+
+import pytest
+
+from app.engine import localtok
+from app.platform import language_modules
+from app.services import script_service, tts_cache
+
+
+@pytest.fixture()
+def no_modules(monkeypatch):
+    """The world with `modules/lang-ja/` deleted."""
+    monkeypatch.setattr(language_modules, "_provider", lambda _lang: None)
+
+
+# ------------------------------------------------------- ja is installed
+
+def test_the_ja_module_is_wired_in_this_test_run():
+    """The gate for a real miss: the seam landed, nothing wired the
+    provider outside `create_app`, and seventeen Japanese tests started
+    reporting themselves as 'sudachipy not installed' — a silent loss of
+    coverage that looked exactly like a clean run."""
+    assert language_modules.for_language("ja") is not None, \
+        "the ja module is not wired — see the top of conftest.py"
+    for name in ("tokenize", "tokenizer_ready", "tts_preprocess",
+                 "script_curriculum", "unlock_gates", "top_up"):
+        assert language_modules.hook("ja", name) is not None, \
+            f"lang-ja stopped providing {name}"
+
+
+def test_a_language_with_no_module_gets_no_hooks():
+    for name in ("tokenize", "tts_preprocess", "script_curriculum"):
+        assert language_modules.hook("de", name) is None
+
+
+def test_an_unknown_hook_name_is_just_absent():
+    assert language_modules.hook("ja", "teleport") is None
+
+
+# ---------------------------------------------------- tokenize / respell
+
+def test_the_ja_tokenizer_arrives_through_the_hook():
+    if not localtok.available("ja"):
+        pytest.skip("sudachipy not installed")
+    toks = localtok.tokenize("今日は公園で遊びました。", "ja")
+    assert "".join(t["surface"] + t.get("joiner", "") for t in toks) \
+        == "今日は公園で遊びました。"
+
+
+def test_without_the_module_ja_falls_back_to_llm_annotation(no_modules):
+    """Not an error — `available` says no and the caller uses the LLM path.
+    Japanese is unspaced, so core has nothing to segment it with."""
+    assert localtok.available("ja") is False
+    assert localtok.tokenize("今日は公園で遊びました。", "ja") is None
+
+
+def test_a_spaced_language_still_segments_with_no_module(no_modules):
+    toks = localtok.tokenize("der Hund läuft", "de")
+    assert [t["surface"] for t in toks if t["pos"] != "punct"] == \
+        ["der", "Hund", "läuft"]
+
+
+def test_respell_passes_text_through_without_a_module(no_modules):
+    text = "今日は公園で遊びました。"
+    assert tts_cache.respell_for_tts(text, "ja") == text
+    assert tts_cache.respell_for_tts("guten Tag", "de") == "guten Tag"
+
+
+# ------------------------------------------------------------- curriculum
+
+def test_the_kana_curriculum_keeps_its_ids():
+    """`knowledge_state.item_id` values written since the first build.
+    The module supplies characters; core numbers them, and the numbers must
+    come out where they always were."""
+    script = script_service.ensure_script("ja")
+    groups = script["groups"]
+    assert [g["name"] for g in groups] == ["Hiragana", "Katakana"]
+    assert groups[0]["symbols"][0] == {"id": 1000, "char": "い",
+                                       "sound": "いー。"}
+    assert groups[1]["symbols"][0]["id"] == 1100
+    assert groups[1]["symbols"][0]["char"] == "ア"
+    assert script["learner_knows_script"] is False
+
+
+def test_ids_are_stamped_by_core_not_by_the_module(monkeypatch):
+    """A module cannot collide with core's id space, because it never gets
+    to choose. Even if it tries, the numbers are overwritten."""
+    monkeypatch.setattr(
+        language_modules, "_provider",
+        lambda lang: type("M", (), {"script_curriculum": staticmethod(
+            lambda: {"groups": [{"name": "G", "symbols": [
+                {"id": 99, "char": "x"}, {"char": "y"}]}]})})())
+    out = script_service.ensure_script("xx")
+    assert [s["id"] for s in out["groups"][0]["symbols"]] == [1000, 1001]
+
+
+def test_a_generated_curriculum_is_numbered_and_cached(monkeypatch, no_modules):
+    """The path every language without a module takes — one generation,
+    then the cache. Both groups get their stride, same as the ja lists."""
+    import json
+
+    from app.core.db import init_db
+    from app.platform import providers
+    init_db()                      # the cache is app_state, on disk
+    calls = []
+    script = {"groups": [{"name": "One", "symbols": [{"char": "a"},
+                                                     {"char": "b"}]},
+                         {"name": "Two", "symbols": [{"char": "c"}]}]}
+    monkeypatch.setattr(providers, "deepseek_chat",
+                        lambda *a, **k: calls.append(1) or
+                        {"text": json.dumps(script)})
+    out = script_service.ensure_script("zz")
+    assert [s["id"] for s in out["groups"][0]["symbols"]] == [1000, 1001]
+    assert [s["id"] for s in out["groups"][1]["symbols"]] == [1100]
+    script_service.ensure_script("zz")
+    assert len(calls) == 1, "a generated curriculum must be generated once"
+
+
+# ----------------------------------------------------------- unlock gates
+
+def test_a_module_gate_is_measured_by_the_module(db_session, monkeypatch):
+    """`kanji_bearing` is not a thing core knows. The room names it, the
+    language answers it."""
+    from app.services import unlocks
+    monkeypatch.setattr(unlocks, "_rules_provider",
+                        lambda: {"kanji_genesis": {"familiar_plus": 0,
+                                                   "kanji_bearing": 25}})
+    monkeypatch.setattr(language_modules, "_provider",
+                        lambda lang: type("M", (), {"unlock_gates": staticmethod(
+                            lambda s, u, l: {"kanji_bearing": 30})})())
+    assert unlocks.unlocked(db_session, 1, "ja")["kanji_genesis"] is True
+
+    monkeypatch.setattr(language_modules, "_provider",
+                        lambda lang: type("M", (), {"unlock_gates": staticmethod(
+                            lambda s, u, l: {"kanji_bearing": 24})})())
+    assert unlocks.unlocked(db_session, 1, "ja")["kanji_genesis"] is False
+
+
+def test_an_unmeasurable_gate_stays_shut(db_session, monkeypatch, no_modules):
+    """With no module to answer it, the requirement is unmet — not waived.
+    A room whose precondition cannot be checked must not open by default."""
+    from app.services import unlocks
+    monkeypatch.setattr(unlocks, "_rules_provider",
+                        lambda: {"kanji_genesis": {"familiar_plus": 0,
+                                                   "kanji_bearing": 25},
+                                 "atlas": {}})
+    state = unlocks.unlocked(db_session, 1, "ja")
+    assert state["kanji_genesis"] is False
+    assert state["atlas"] is True         # no precondition, unaffected
+
+
+def test_gates_are_measured_only_when_a_room_asks(db_session, monkeypatch):
+    """Measuring costs a query, and most languages have no gates at all."""
+    from app.services import unlocks
+    calls = []
+    monkeypatch.setattr(language_modules, "_provider",
+                        lambda lang: type("M", (), {"unlock_gates": staticmethod(
+                            lambda s, u, l: calls.append(1) or {})})())
+    monkeypatch.setattr(unlocks, "_rules_provider",
+                        lambda: {"reader": {"familiar_plus": 150},
+                                 "atlas": {}})
+    unlocks.unlocked(db_session, 1, "ja")
+    assert calls == []
+
+
+# --------------------------------------------------------- the scheduler
+
+def test_the_module_gets_its_turn_on_the_top_up_pass(monkeypatch):
+    from app.services import scheduler
+    seen = []
+    monkeypatch.setattr(scheduler, "ensure", lambda *a: 0)
+    monkeypatch.setattr(language_modules, "_provider",
+                        lambda lang: type("M", (), {"top_up": staticmethod(
+                            lambda language: seen.append(language))})())
+    scheduler.top_up("ja")
+    assert seen == ["ja"]
+
+
+def test_a_failing_module_never_takes_the_loop_down(monkeypatch):
+    from app.services import scheduler
+
+    def boom(_language):
+        raise RuntimeError("dictionary on fire")
+
+    monkeypatch.setattr(scheduler, "ensure", lambda *a: 0)
+    monkeypatch.setattr(language_modules, "_provider",
+                        lambda lang: type("M", (), {
+                            "top_up": staticmethod(boom)})())
+    scheduler.top_up("ja")      # must not raise

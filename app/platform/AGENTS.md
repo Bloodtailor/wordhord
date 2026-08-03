@@ -6,7 +6,8 @@ The outside world, and the facts that are true before any learner exists. Two th
 nothing else qualifies:
 
 - **Paid external APIs** and the meter that guards them.
-- **The language registry** — what languages we support and what is true about each one.
+- **The language registry** — what languages we support and what is true about each one, plus the
+  seam where a language plugs in what only *it* can do.
 
 **Imports `app/core/` only.** Ever. This layer sits below the engine, which is the whole reason it
 exists: generating content means calling a model and knowing what a language is, and the engine
@@ -19,7 +20,8 @@ rooms reuse", which they never were; Step 5c of the module plan moved them.
 |---|---|
 | `providers.py` | **The one door to every external API.** DeepSeek (text/JSON/SSE), Gemini (referee/vision/images), ElevenLabs (TTS/timestamps/STT/SFX/voices). Every call reports to the spend meter. Raises `ProviderError` and `SpendHalted`. **Every paid entry point carries `@pay_once`.** |
 | `spend.py` | Self-metering, insert-only. `guard()` returns Allowed / Degraded / Halted; `summary()` feeds the Atlas and the health banner. |
-| `language_registry.py` | `LANGS` plus the pure functions over it: `features`, `name_en` (what prompts want — they are written in English), `autonym` (UI chrome), `tl_share`, `has_tl_text`. No database, no session, no learner. |
+| `language_registry.py` | `LANGS` plus the pure functions over it: `features`, `name_en` (what prompts want — they are written in English), `autonym` (UI chrome), `tl_share`, `has_tl_text`. No database, no session, no learner. **Facts only** — every language has an answer to every key here. |
+| `language_modules.py` | The `LanguageModule` protocol: what a language may *do* that no other can. `hook(language, name)` returns the active language's implementation or None, and the implementations live in `modules/lang-*/hooks.py`, injected by `main.py`. It sits here because the engine needs `tokenize` and the services need the rest, so the seam has to be below both. |
 
 ## Local Contracts
 

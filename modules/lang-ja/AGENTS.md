@@ -1,0 +1,61 @@
+# modules/lang-ja — Japanese
+
+## Purpose
+
+The behaviour only Japanese has. A **language module**, not a room: no tile, no href, no unlock —
+it declares which language it serves and implements the hooks in
+`app/platform/language_modules.py`.
+
+Delete this folder and Japanese still works as a plain language (Aaron, A3): the LLM annotates
+instead of Sudachi, the voice reads kanji as best it can, the Garden generates a kana list from the
+shared prompt like any other script, and Kanji Genesis never opens. Degraded, never broken.
+
+## Ownership
+
+| File | What it is |
+|---|---|
+| `manifest.py` | `kind: "language"`, `language: "ja"`. The whole declaration. |
+| `hooks.py` | One thin function per hook. The only file core ever reaches. |
+| `tokenizer.py` | SudachiPy morphological analysis — surface, reading, dictionary form, POS. Was `engine/localtok.py`'s ja half. |
+| `script.py` | The hand-ordered kana lists and how a lone kana should sound. |
+| `tests/` | Concat-exactness, reading rules, respell, the kana lists. |
+
+**Still in core, and moving here in Step 8** (`PLAN.md`): `engine/rulebook.py` (the `ja-0.1`
+conventions), `services/kanji/`, the Kanji Genesis room and its template, `prompts/ja/`, and the
+`kanji` / `component` / `lexeme_kanji` tables. This module imports the first two today, which is
+legal — a module may use `app/` — and is the reason Step 8 exists.
+
+## Local Contracts
+
+- **Ids belong to core.** `script.curriculum()` returns characters and sounds with **no ids**;
+  `services/script_service.py` numbers them for every language alike, because
+  `knowledge_state.item_id` is core's key space. The kana order *is* the id order and a learner's
+  symbol evidence is keyed on it — reordering the lists silently orphans their history.
+- **Readings are hiragana, except katakana-containing and numeric surfaces** (rulebook rules 1/11).
+  Never romanization.
+- **`tts_preprocess` is part of the TTS cache key.** ElevenLabs guesses kanji readings and
+  hallucinates on uncommon compounds (鶏肉→きにく, measured by STT round-trip) but renders kana
+  reliably. Karaoke bypasses it on purpose: character timestamps must align to the original text.
+- **A lone kana is elongated** (`いー。`). A bare kana makes the voice guess the language — い came
+  back as English "eye", ん as near-silence.
+- **Sudachi tokenizers are not thread-safe**: one dictionary, a tokenizer per thread. Installed is
+  not the same as ready, which is why `tokenizer_ready()` exists.
+
+## Work Guidance
+
+Adding behaviour: if core has an `if language == "ja"` in it, the fix is a **new hook in
+`app/platform/language_modules.py`** plus a function here — never a special case left in core
+(A3). Every hook needs a documented fallback for the language that has no module.
+
+## Verification
+
+```bash
+pytest modules/lang-ja tests/test_language_modules.py
+```
+
+Then the whole suite. Anything touching readings or synthesis is verified by **STT round-trip**
+against a copy of the real database, not by reading the string.
+
+## Child DOX Index
+
+No children. `tests/` is owned here directly.

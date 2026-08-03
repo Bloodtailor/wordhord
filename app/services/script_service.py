@@ -1,52 +1,43 @@
 """Script inventories — the Garden's curriculum, per language.
 
-Japanese keeps its hand-built kana lists (and their stable knowledge_state
-ids). Every other language generates its inventory once via the shared
-generate_script prompt and caches it. Symbol ids are stable offsets within
-a language; knowledge_state is (user, language, item)-keyed, so ids may
-repeat across languages without collision.
+A language module may hand its inventory over ready-made (Japanese does —
+hand-ordered by frequency). Every other language generates one once via the
+shared generate_script prompt and caches it.
+
+**Symbol ids are stamped here, for both paths.** They are
+`knowledge_state.item_id` values, so the key space is core's and a module
+must not be able to collide with it: a curriculum arrives as characters and
+sounds, and comes back numbered. Ids are stable offsets within a language;
+knowledge_state is (user, language, item)-keyed, so they may repeat across
+languages without collision.
 """
 from __future__ import annotations
 
 from app.core.db import get_state, session_scope, set_state
 from app.engine import envelope as eng_envelope
 from app.engine import prompts
+from app.platform import language_modules
 
-# ja stays hand-built: frequency order, ids preserved from the build
-JA_HIRAGANA = list("いんかしたとのうてになはこるきですまれおありさもをけやらせだ"
-                   "ろめつわえくみよそばひほふねむゆげじびずぶへぜどぐちぬ")
-JA_KATAKANA = list("アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホ"
-                   "マミムメモヤユヨラリルレロワヲン")
 BASE_ID = 1000
 GROUP_STRIDE = 100        # group n starts at BASE_ID + n*stride (ja legacy)
 
 
-def _ja_sound(c: str) -> str:
-    """TTS text for a lone kana. A bare kana makes the voice guess the
-    language (い came back as English 'eye', ん as near-silence — measured
-    via STT round-trip, session 5). The elongated 「Xー。」 form forces a
-    sustained Japanese mora: いー, んー, かー all verified correct."""
-    return f"{c}ー。"
-
-
-def _ja_script() -> dict:
-    return {"learner_knows_script": False,
-            "groups": [
-                {"name": "Hiragana", "name_native": "ひらがな",
-                 "symbols": [{"id": BASE_ID + i, "char": c,
-                              "sound": _ja_sound(c)}
-                             for i, c in enumerate(JA_HIRAGANA)]},
-                {"name": "Katakana", "name_native": "カタカナ",
-                 "symbols": [{"id": BASE_ID + GROUP_STRIDE + i, "char": c,
-                              "sound": _ja_sound(c)}
-                             for i, c in enumerate(JA_KATAKANA)]},
-            ]}
+def _numbered(data: dict) -> dict:
+    for gi, g in enumerate(data.get("groups", [])[:3]):
+        for i, sym in enumerate(g.get("symbols", [])):
+            sym["id"] = BASE_ID + gi * GROUP_STRIDE + i
+    return data
 
 
 def ensure_script(language: str) -> dict:
-    """The language's script curriculum: generate-once-and-cache."""
-    if language == "ja":
-        return _ja_script()
+    """The language's script curriculum: the module's, or generate-once-
+    and-cache. A hand-built one is not cached — it costs nothing to build
+    and caching it would outlive the module that supplied it."""
+    fn = language_modules.hook(language, "script_curriculum")
+    if fn is not None:
+        own = fn()
+        if own:
+            return _numbered(own)
     key = f"script_config:{language}"
     with session_scope() as s:
         cached = get_state(s, key)
@@ -68,9 +59,7 @@ def ensure_script(language: str) -> dict:
             break
     if data is None:
         raise RuntimeError(f"script generation failed for {language}")
-    for gi, g in enumerate(data["groups"][:3]):
-        for i, sym in enumerate(g["symbols"]):
-            sym["id"] = BASE_ID + gi * GROUP_STRIDE + i
+    _numbered(data)
     with session_scope() as s:
         set_state(s, key, data)
     return data
