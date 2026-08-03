@@ -275,7 +275,7 @@ never import each other (enforced). The distance to the vision is concentrated i
 
 ### Phase C — prove the module shape on hard cases (Steps 6–8)
 
-- [ ] **Step 6 — Pilot room module: the Reader** *(size L)*
+- [x] **Step 6 — Pilot room module: the Reader** *(size L)* — done 2026-08-03, see Session log
   Reader is deliberately the hard case (background jobs, karaoke audio, canon, chapter chains).
   - Create `modules/reader/` per the anatomy above; move router, `reader.html`, its JS/CSS
     slice, and the reader prompts. Registry discovers `modules/*/manifest.py`.
@@ -287,7 +287,7 @@ never import each other (enforced). The distance to the vision is concentrated i
     no reader tile and nothing 500s.
   - **Done when:** reader works from `modules/reader/` in preview (retell, continue, karaoke on
     a real-DB copy); the without-module test passes; e2e green (it exercises the reader);
-    module has its own `AGENTS.md`; the rail's Child DOX Index gains `modules/`.
+    module has its own `AGENTS.md`; the rail's Child DOX Index gains `modules/`. ✔ all met.
 
 - [ ] **Step 7 — LanguageModule hook protocol** *(size M)*
   - Define the protocol (hooks listed in the target architecture) in `services/languages.py` or
@@ -330,6 +330,14 @@ never import each other (enforced). The distance to the vision is concentrated i
   - Sweep the core with fresh eyes: anything in `services/` now used by only one module moves
     into that module; the `WS.api` migration completes for core templates; the copy deck voice
     check still passes.
+  - **Named by Step 6, single-consumer and still in core:** `authoring.reader_chapter` +
+    `generators.draft_reader_chapter` + the `generate_reader` / `generate_reader_text` prompts
+    (they stayed because `services/scheduler.py` pre-generates chapters), and
+    `services/karaoke_audio.py` (only the Reader calls it). Moving the generator means the
+    scheduler can no longer call it, so the buffer has to become something the manifest
+    declares — the `BUFFERS` table's `rooms` field is the seam that already anticipates it.
+  - **Also named by Step 4:** the mic is a core capability with no core seam — a mic helper in
+    `ui.js` and an STT endpoint any room can call. Aaron wants speak-into-the-chat-box.
   - DOX restructure: a module `AGENTS.md` template documented; `wordhord/AGENTS.md` describes
     the module system as the architecture (not a plan); `docs/` updated where intent changed.
   - Distribution = folder drop-in: a short `modules/README.md` (what a module may touch, the
@@ -366,6 +374,28 @@ never import each other (enforced). The distance to the vision is concentrated i
 - **A6 — SETTLED: yes.** Distribution is a folder drop-in. No package manager, no pip.
 
 ## Decision Log
+
+- **2026-08-03 (Step 6 session):** Five amendments, none of them weakening a Definition of Done.
+  1. **The module's `tests/` folder became real, and that cost a move.** The anatomy says a module
+     carries its own tests; the suite's rule that no test touches the real database lives in
+     `conftest.py`'s first two lines. So `conftest.py` moved to the repo root, where pytest imports
+     it whichever directory the run is pointed at, and `pytest.ini` sets
+     `testpaths = tests modules`. **The gate is now a bare `pytest`, not `pytest tests/`.**
+  2. **Module prompts ADD; they never override.** The anatomy sketched "overrides/additions".
+     Implemented as core-first with a **collision test**, because silent shadowing is how a prompt
+     change stops taking effect for no visible reason. Same rule for templates, so a module cannot
+     shadow `base.html`.
+  3. **Only the canon prompts moved.** `generate_reader.md` / `generate_reader_text.md` stayed in
+     core because their consumer — `generators.draft_reader_chapter`, via
+     `authoring.reader_chapter` — is still core, called by the scheduler. A prompt lives with its
+     consumer; moving the prompt without the generator would have been decorative. Logged into
+     Step 10 with the generator, and it is why Step 10 now names the buffer seam.
+  4. **`content/` is gone as a top-level directory.** It held exactly one file, the Reader's
+     curated shelf, so it is `modules/reader/content/ja/canon.json` now. The rail's layer diagram
+     lost a line.
+  5. **The without-the-module test drives the real app, not the registry**, and that is the only
+     reason it found anything: Home derives from manifests and was clean, while the Daily Set
+     named `/reader` in a literal. A registry-level assertion would have passed.
 
 - **2026-08-02 (Aaron, after Step 5b):** **Step 5c inserted, and five engineering rules adopted.**
   Step 5b's log reported that the engine imports services while both rails claimed it did not.
@@ -425,6 +455,61 @@ never import each other (enforced). The distance to the vision is concentrated i
 ## Session log
 
 *(append entries here: date · step · what shipped · surprises · guidance for the next session)*
+
+- **2026-08-03 · Step 6 · Pilot room module: the Reader — SHIPPED. `modules/` exists.**
+  **What shipped.** `modules/reader/` holds the room entirely: `manifest.py` (the whole
+  declaration), `router.py`, `canon.py` and `shelf.py` (its behaviour), `templates/reader.html`,
+  `static/reader.js`, `prompts/shared/generate_canon*.md`, `content/ja/canon.json`, its own
+  `tests/`, and its own `AGENTS.md`. `app/web/routes/reader.py` is gone and **nothing in `app/`
+  names the Reader.** Four platform seams carry it: registry discovery of `modules/*/manifest.py`
+  (+ optional `router.py`, because a language module has hooks and no room), a `ChoiceLoader` over
+  core-then-module templates, per-module static mounts at `/modules/<id>/static` inside
+  `STATIC_VERSION`'s mtime scan, and `prompts.roots()`.
+  **The 383-line route file was three concepts.** Splitting it was not tidying: the canon is a
+  catalogue that calls a provider, the shelf is an assembly of what the learner has, and the
+  router is neither. The router is 190 lines now and does what rule 2 says a route does.
+  **The JS had to come out of the template to prove the static seam.** The Reader's script was
+  inline Jinja, so a module static mount would have been mounted and never exercised. It is
+  `static/reader.js` now, reading its config off `#reader-panel`'s data attributes the way
+  `game.html` feeds `game-kit.js`.
+  **Two real deletion defects, and only the right test found them.** The without-the-module case
+  builds the **real app** and asserts no page still links to the room — Home was clean (it derives
+  from manifests), but:
+  1. **The Daily Set handed out a dead link.** Its 20-minute set named `/reader` as a literal.
+     Steps now name the room id they send you to and are dropped when that room is not installed.
+  2. **The scheduler would have kept paying for a deleted Reader.** `top_up` runs every ten
+     minutes; with the folder gone it would still have generated chapters nothing could show,
+     because the core generator and its prompts remain. Every `BUFFERS` entry now names its
+     consuming rooms and is skipped when none are installed — invariant 7, not tidiness.
+  **The gates, and proof they bite.** `app/` never imports `modules/`; a module never imports
+  another module or a room (relative `from ..other` counted); the spine law and every hygiene gate
+  (pyflakes, the 500-line ceiling, the append footgun, hardcoded `"ja"`) now run over `modules/`.
+  Each was verified by breaking it deliberately and watching the suite go red. Plus the seams
+  themselves: a module template resolves by plain name, core is searched first, module static is
+  inside the cache-buster, a module prompt loads, and a name collision with a core prompt fails.
+  **Verification.** Suite **205 green** · pyflakes clean · e2e 20/20 with live calls · played on a
+  **copy of the real DB** (port 8793, caps raised): the shelf rendered from the moved seed file
+  with Aaron's six real stories; 時そば opened at its saved page 4/4; a page turn back wrote 35
+  `exposure` rows and the position; the Word Services popover opened on 食べる (seen 19× ·
+  familiar) with furigana; **a retelling of 鶴の恩返し generated (849 chars, 206 tokens,
+  `has_next`), then continued into a coherent chapter 2** (6 pages — the crane at the loom, so the
+  prior-chapter context reached the model); karaoke prepared 236 word-level spans at 100% fitness,
+  served a 1.1 MB mp3, highlighted tokens and **auto-turned the page while the document was
+  hidden** (the `timeupdate` backbone, exactly as the contract requires); Home showed
+  "🔒 📖 Reader — 36 words to go" off the module's own manifest; all 32 routes 200. No console
+  errors, no server errors, $0.0036 of new spend across five DeepSeek calls.
+  **Karaoke was verified on an already-cached chapter**, deliberately: the module change does not
+  touch `karaoke_audio.py` and the route is verbatim, so a fresh ElevenLabs build would have spent
+  ~$0.30 re-proving a provider rather than the wiring. The wiring — prepare, spans, the audio file
+  served, the browser highlight and paging — was exercised end to end.
+  **For the next session (Step 7).** `modules/AGENTS.md` is the contract; read it before adding
+  the second module. Note that a language module needs **no `router.py`** and discovery already
+  allows that. The six ja leak sites from the baseline are still exactly where Step 1 left them
+  (`_ja_only()` in `kanji_genesis.py`, the `== "ja"` branches in `envelope.py` / `localtok.py` /
+  `scheduler.top_up` / `word_services.js`, `basics_chat._tl_words`, `unlocks._kanji_bearing_count`
+  which carries its own FLAGGED comment). And the hook protocol will want the same
+  composition-root wiring `unlocks.set_rules_provider` uses — services must not import the web
+  layer, and now must not import `modules/` either.
 
 - **2026-08-01 · Step 1 · Language honesty pass — SHIPPED.**
   **What shipped.** 47 route query defaults → `lang: str = Depends(render.lang_param)` (a new
