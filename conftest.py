@@ -2,13 +2,18 @@
 
 **The first thing this file does is move the data directory**, and it has
 to happen before ANY `app.*` import: `config.DATA_DIR` is bound at import
-time from `WORDHORD_DATA`, and pytest imports this conftest before it
-imports a test module. A test that set the variable in its own module body
-was already too late — `config` had been imported by the lines below, so
+time from `WORDHORD_DATA`, and pytest imports conftest before it imports a
+test module. A test that set the variable in its own module body was
+already too late — `config` had been imported by the lines below, so
 `init_db()` ran against the sponsor's real database and migrated it. No
 learner data was written or lost, and the migration took its own backup,
-but "no test touches the real database" is the first rule in this folder's
+but "no test touches the real database" is the first rule in `tests/`'s
 rail and the ordering is what enforces it.
+
+This lives at the repo root rather than in `tests/` so it covers
+`modules/*/tests/` too — a module carries its own tests, and they need the
+same guarantee. pytest imports the rootdir conftest first, whichever
+directory the run was pointed at.
 """
 from __future__ import annotations
 
@@ -33,11 +38,11 @@ def never_the_real_database():
     from pathlib import Path
 
     from app.core import config
-    real = (Path(__file__).resolve().parents[1] / "data").resolve()
+    real = (Path(__file__).resolve().parent / "data").resolve()
     assert config.DATA_DIR.resolve() != real, (
         f"tests are pointed at the REAL data directory ({real}). "
         "WORDHORD_DATA must be set before any app import — see the top of "
-        "tests/conftest.py.")
+        "conftest.py.")
 
 
 @pytest.fixture()

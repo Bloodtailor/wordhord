@@ -180,7 +180,7 @@ dead on screen. Drive the actual UI in the browser preview — click through the
 touches.
 
 **Never point a test run at the real database.** `config.DATA_DIR` is bound at import time, so
-`tests/conftest.py` moves `WORDHORD_DATA` before any `app.*` import and asserts it worked. A test
+the repo-root `conftest.py` moves `WORDHORD_DATA` before any `app.*` import and asserts it worked. A test
 that sets the variable in its own module body runs after conftest and is too late — that mistake
 ran the migration chain against the live database once.
 
@@ -207,10 +207,11 @@ correct merges; both bugs found in the last consolidation were invisible in the 
 ## Verification
 
 ```bash
-pytest tests/
+pytest
 ```
 
-Green suite plus pyflakes-clean is the gate for every change. `tests/e2e_synthetic.py` runs two
+Bare — `pytest.ini` sets `testpaths = tests modules`, so each drop-in module's own tests run with
+the core suite. Green suite plus pyflakes-clean is the gate for every change. `tests/e2e_synthetic.py` runs two
 scripted students against a fresh DB and is run manually after engine or prompt changes. When you
 fix a bug, ask which gate would have caught it and add that gate — that is why
 `tests/test_hygiene.py` and `tests/test_dox.py` exist.

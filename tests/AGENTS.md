@@ -23,8 +23,8 @@ gate here exists because the defect it catches already shipped once.
 | `test_local_annotate.py` | The local-first annotation path and its fallback. |
 | `test_drill_sets.py` | The four set generators, fully network-patched. |
 | `test_kanji_genesis.py` · `test_tts_respell.py` · `test_mine_phrase.py` · `test_learnlist_facts.py` · `test_lesson_audio.py` | Their named features. |
-| `e2e_synthetic.py` | Two scripted students driven through the whole ladder on a fresh database. **Run manually** — `pytest tests/` does not collect it. |
-| `conftest.py` | Shared fixtures — **and the data-directory move that keeps the suite off the real database.** Read its docstring before adding anything above those lines. |
+| `e2e_synthetic.py` | Two scripted students driven through the whole ladder on a fresh database. **Run manually** — `pytest` does not collect it. |
+| repo-root `conftest.py` | Shared fixtures — **and the data-directory move that keeps the suite off the real database.** It sits at the root, not here, so `modules/*/tests/` inherit the same guarantee. Read its docstring before adding anything above those lines. |
 
 ## Local Contracts
 
@@ -45,12 +45,13 @@ gate here exists because the defect it catches already shipped once.
 ## Work Guidance
 
 ```bash
-pytest tests/
+pytest
 ```
 
-Run it before every commit, and always after a multi-branch merge — conflict-free is not the same
-as correct. Run `python tests/e2e_synthetic.py` after engine or prompt changes; the unit suite has
-missed real breakage there twice.
+Bare, not `pytest tests/` — `pytest.ini` sets `testpaths = tests modules`, so the run covers each
+module's own tests too. Run it before every commit, and always after a multi-branch merge —
+conflict-free is not the same as correct. Run `python tests/e2e_synthetic.py` after engine or
+prompt changes; the unit suite has missed real breakage there twice.
 
 When a gate is hard to write, ask whether the design is wrong. The room-imports-room law is easy to
 test because the layering is real.
