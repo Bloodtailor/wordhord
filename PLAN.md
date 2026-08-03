@@ -401,7 +401,7 @@ never import each other (enforced). The distance to the vision is concentrated i
     ✔ all met. The gate is `test_no_language_is_special_cased_outside_its_own_domain`; the two
     files still allowlisted are the ja room and the ja kanji service, both moving in Step 8.
 
-- [ ] **Step 8 — Pilot language module: lang-ja** *(size L)*
+- [x] **Step 8 — Pilot language module: lang-ja** *(size L)* — done 2026-08-03, see Session log
   - Move into `modules/lang-ja/`: `kanji_service`, the `kanji_genesis` room + template,
     `prompts/ja/`, the Sudachi tokenizer adapter, the furigana/respell/popover hook impls.
   - The `kanji`/`component`/`lexeme_kanji` tables become module-owned `models.py` —
@@ -412,7 +412,7 @@ never import each other (enforced). The distance to the vision is concentrated i
     Aaron accepted pending final say).
   - **Done when:** the without-module test covers lang-ja (app boots, ja chat works plain);
     with it, Genesis + popover kanji rows + furigana + respell all verified in preview on a
-    real-DB copy; Aaron's 500+ kanji rows survive untouched; suite + e2e green.
+    real-DB copy; Aaron's 500+ kanji rows survive untouched; suite + e2e green. ✔ all met.
 
 ### Phase D — roll it out and finish (Steps 9–10)
 
@@ -477,6 +477,29 @@ never import each other (enforced). The distance to the vision is concentrated i
 - **A6 — SETTLED: yes.** Distribution is a folder drop-in. No package manager, no pip.
 
 ## Decision Log
+
+- **2026-08-03 (Step 8 session):** Four amendments, none weakening a Definition of Done.
+  1. **The prompt search order changed, and the anti-shadowing rule was re-scoped to the tier.**
+     Step 6 settled "module prompts ADD; they never override", enforced by comparing bare file
+     stems. That rule was written while every `{lang}/` pack was still in core, and it is wrong on
+     one axis: moving `prompts/ja/` into the module made `prompts/shared/converse.md` beat
+     `modules/lang-ja/prompts/ja/converse.md`, because `_find` looped roots outermost. **`{lang}/`
+     over `shared/` predates modules and IS multi-language support**; it is a different axis from
+     "a module must not shadow core". So the search runs tier-first, and the collision test
+     compares `<tier>/<task>.md` rather than the stem. Same-tier shadowing is still a failing test.
+  2. **The deletion test hides a module from discovery instead of copying `modules/`.** A copied
+     tree is imported under a second dotted name, so its `models.py` declares `kanji` on the
+     metadata twice and SQLAlchemy refuses — the copy was simulating something a real install
+     cannot do. The glob-backed seams (templates, static, prompts) always pointed at the real
+     `modules/` anyway, so the copy never covered them; the one that renders into a page,
+     `client.js`, is now patched explicitly.
+  3. **A room declared inside a language module belongs to that language** — new law, found by
+     playing it. Home offered Korean learners a Kanji Genesis tile that opened onto "switch to
+     日本語". The registry inherits the language from the folder's own declaration and `unlocks`
+     drops the room entirely: **absent, not locked**, the same answer an uninstalled module gets.
+  4. **Two hooks added rather than two special cases left behind** (A3, working exactly as
+     intended): `card_back_extra` (Flashcards was importing the ja kanji service by name) and
+     `search_hint` (the Atlas invited a Korean learner to search by "kanji / word / meaning").
 
 - **2026-08-03 (Step 7a session):** Three amendments.
   1. **Step 7 is L, not M, and is split 7a/7b.** Measured before acting, as the plan's own
@@ -575,6 +598,86 @@ never import each other (enforced). The distance to the vision is concentrated i
 ## Session log
 
 *(append entries here: date · step · what shipped · surprises · guidance for the next session)*
+
+- **2026-08-03 · Step 8 · Pilot language module: lang-ja — SHIPPED. `app/` no longer knows what
+  Japanese is.**
+  **What shipped.** `modules/lang-ja/` is the whole language now: `hooks.py`, `rulebook.py` (the
+  ja-0.1 conventions), `models.py` (the three tables), `kanji/` (the four-file package), `router.py`
+  + `templates/kanji.html` + `static/client.js` + `static/client.css` (Kanji Genesis, and the
+  popover view), `prompts/ja/` (19 overrides + `_rulebook.md`), and its own tests. **The
+  `JA_DOMAIN` allowlist is empty** — the thing Step 7b left it there to become. `manifest.py`
+  declares a LIST: the language, and the room. One folder, two declarations, which is the shape
+  `modules/AGENTS.md` had anticipated since Step 6.
+  **A4 is code now, not a promise.** `models.CORE_TABLES` is snapshotted while `app/core/models.py`
+  runs its own body — nothing can register a table ahead of it, because a module's `models.py` has
+  to import `Base` from there — and `init_db` creates exactly those. The module's `ensure_tables()`
+  creates its three, additively, and writes `module_schema:lang-ja`. Verified on a copy of Aaron's
+  database: **512 kanji, 401 components, 983 lexeme_kanji rows before and after, byte for byte**,
+  plus the version key. The v5/v7 column migrations stay in core (they are core's own upgrade
+  history) and both now **skip a database that never had the table** — without that guard, a fresh
+  install without the module would have crashed on its *second* boot, which nothing would have
+  caught until it happened to Aaron.
+  **The spine law is what made the move real.** `services/kanji/` could name any table it liked;
+  `modules/lang-ja/kanji/` may name its own three and nothing else. Cards, words, glosses, beliefs
+  and evidence all go through services now, which took two new functions — `lexicon.ids_for` (a
+  module holding its own index into the lexicon gets the id set instead of joining `Lexeme`) and
+  `cards.for_item` (a module whose card face has to follow the thing it describes). That is the
+  same shape Step 5 predicted and it cost four small rewrites, not a redesign.
+  **Four leaks had nowhere to go but a new hook or a new seam**, which is A3 doing its job:
+  1. **`card_back_extra`** — `flashcards.py` imported the ja kanji service *by name* to build a
+     card back. Core appends what the language hands it.
+  2. **`search_hint`** — the Atlas's search box read "🔎 kanji / word / meaning…" to a Korean
+     learner. The same leak the search itself had, one step later; now the box says what the
+     language can be searched by, and falls back to "word / meaning…".
+  3. **`WS.registerSection`** — 150 lines of Genesis view sat in core's `word_services.js` behind
+     `sec.id !== "kanji"`. The server already decided *whether* to offer the section; the client
+     still knew *how to draw it*. `modules/<id>/static/client.js` is loaded on every page by name
+     (like manifests, templates and prompts), and registers its renderer. Core knows no section.
+  4. **The celebration maps.** `home.html` and `ui.js` held three id→title/URL tables between them,
+     naming rooms whose folders can be deleted — the Daily Set's `/reader` literal wearing a
+     different hat. The celebration carries its room's name and href from the manifest.
+  **Playing it found the law the plan had not written down.** With Korean active, Home still
+  offered a Kanji Genesis tile, and it opened onto "switch to 日本語". True before this step too,
+  but a room shipped inside a language cannot be offered to a learner of another one. A room
+  declared beside a language declaration inherits it, and `unlocks` omits it — **absent, not
+  locked**. `DEV_UNLOCK_ALL` does not resurrect it: the bypass skips grinding, not languages.
+  **One thing that looked like a regression and was not**, checked rather than assumed: `curl`
+  searches for 面 returned nothing while `coffee` worked. It was the shell mangling UTF-8 on the
+  way in. Driven from the page, 面 → 面白い・真面目・地面・局面 and the multi-kanji AND (面白 → 面白い
+  only) are both correct.
+  **Verification.** Suite **254 green** · pyflakes clean · e2e 20/20 with live calls · on a **copy
+  of the real DB** (ports 8796/8797): all 26 routes 200; Home's unlock tree identical to Step 7b's
+  including Kanji Genesis open; the wing rendering Aaron's 512 kanji, 401 components and his own
+  ratified names (「Superhero」, 「Flowing Water」, 「Cave Mouth」) with 400 component cards, 30 due;
+  2093 chat tokens with **564 ruby tokens** — the same number Step 7b measured; the popover on
+  面白い showing "the kanji ▸" **from the server's sections**, opening the two-character Genesis
+  breakdown **drawn by the module's client.js**, and a live recursive dig (面 → 丆 + 囬) writing
+  real Component rows; the respell hook returning byte-identical output from its new home
+  (けいにくのスムージーをのみました。); audio served at 200; Flashcards serving 50 with the component
+  deck separate; the Atlas hint reading "kanji / word / meaning…" under ja and "word / meaning…"
+  under ko; ko's garden generating its own curriculum at ids 1000/1100 through the no-hook path.
+  No console errors, no server errors, $0.01.
+  **Two findings for Aaron, neither mine to fix.**
+  1. **The furigana policy can never turn itself off.** It asks P(read) on the `read_kanji_ctx`
+     channel for `item_type="kanji"`, and **nothing in the app ever writes such a row** — Genesis
+     posts `read_kanji_alone`, chat posts `read_kanji_ctx` for *lexemes*. So every kanji reads 0.0
+     and furigana stays on forever. Pre-existing and unchanged by this step (the old query filtered
+     the same channel), and it is the same family as the module rail's standing note that meeting
+     a word does not mark its kanji encountered — an evidence-model decision, not a bug fix.
+  2. **`read_kanji_ctx` is hardcoded as the default channel in core** (`word_services.js`,
+     `conversation.py`, `flashcards.py`, `atlas.py`, `bidirectional.py`), but it is a name from
+     Japanese's channel set — ko's is `read_hangul`. Korean evidence is being posted on a channel
+     Korean does not have. Out of Step 8's scope and it touches the evidence model; worth a step of
+     its own.
+  **One behaviour change, named on purpose.** The kanji-combination card's duplicate check was
+  `front == lemma`; going through `cards.exists` keys it on the word, so 辛い(からい) and 辛い(つらい)
+  can now each have one — two words the engine goes to real trouble to tell apart.
+  **For Step 9.** The batches are unchanged, and **⚑ Q2 at the top of this file still governs
+  batch ①**. Note that `modules/lang-ja/` is the template for anything that owns tables or adds to
+  a shared surface, and `modules/AGENTS.md` carries both contracts. Step 10 inherits one more item:
+  the `kanji` card intent is dead — no surface queues it — so its entry in `flashcards.make`'s
+  `fronts` table and the `card_back_extra` hook that serves it are alive only for legacy queue
+  rows. Deleting the intent is Aaron's call, not a cleanup.
 
 - **2026-08-03 · Step 7b · The rulebook surgery — SHIPPED. Step 7 is closed.**
   **The measurement that shaped it.** `rulebook.py` was imported by 20 files at 55 call sites and
