@@ -27,7 +27,9 @@ copy `.env` in for live-key work and delete it after.
 deliberate exception to "no diary entries"; scars explain the invariants) · `PLAN.md` (**the
 active module-refactor plan** — a session asked to "do the next step" starts there; it is
 forward-tense and exempt from the DOX gate's current-state checks until its final step retires
-it).
+it. **Its "QUEUED NEXT" section at the top holds two standing decisions from Aaron that outlive
+the plan** — the move to eleven v3, and the hand-authored Beginner Wing — and the second changes
+what Step 9 should build).
 
 **Layers, and the law between them.**
 

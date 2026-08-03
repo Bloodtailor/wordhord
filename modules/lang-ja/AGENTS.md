@@ -33,11 +33,17 @@ legal — a module may use `app/` — and is the reason Step 8 exists.
   symbol evidence is keyed on it — reordering the lists silently orphans their history.
 - **Readings are hiragana, except katakana-containing and numeric surfaces** (rulebook rules 1/11).
   Never romanization.
-- **`tts_preprocess` is part of the TTS cache key.** ElevenLabs guesses kanji readings and
-  hallucinates on uncommon compounds (鶏肉→きにく, measured by STT round-trip) but renders kana
+- **`tts_preprocess` is part of the TTS cache key.** `eleven_turbo_v2_5` guesses kanji readings and
+  hallucinates on uncommon compounds (鶏肉→筋肉, measured by STT round-trip) but renders kana
   reliably. Karaoke bypasses it on purpose: character timestamps must align to the original text.
-- **A lone kana is elongated** (`いー。`). A bare kana makes the voice guess the language — い came
-  back as English "eye", ん as near-silence.
+  **⚑ This hook is on notice.** `eleven_v3` reads kanji correctly with no respelling at all
+  (measured 2026-08-03, `docs/measured-audits.md`), and respelling to kana costs accuracy of its own
+  — `一日中` → いちにちちゅう — and destroys the word identity a front-end needs for pitch accent. When
+  the model moves (PLAN.md, QUEUED NEXT → Q1) this becomes the degraded fallback, not the default.
+- **A lone kana is elongated** (`いー。`). A bare kana makes the voice guess the language, and
+  `language_code` does not save it: re-measured 2026-08-03, bare `ア` came back as the **Chinese**
+   啊 and bare `い` as no speech at all. **Still true on `eleven_v3`** (bare `い` → 「一」, bare `ぬ` →
+  "Nı."), so this rule survives the model change. Every language needs its own carrier.
 - **Sudachi tokenizers are not thread-safe**: one dictionary, a tokenizer per thread. Installed is
   not the same as ready, which is why `tokenizer_ready()` exists.
 

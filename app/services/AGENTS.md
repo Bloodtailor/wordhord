@@ -107,7 +107,11 @@ outside world, not a capability the rooms share, and the engine has to be able t
   registry, `features`, `name_en`, `autonym`, `tl_share`) live in
   `platform/language_registry.py`, below the engine, where generation can reach them.
 - `script_service.py` — garden curricula. A language module may hand one over ready-made (ja does);
-  otherwise one is generated once into `script_config:{lang}`. **Ids are stamped here for both
+  otherwise one is generated once into `script_config:{lang}`. **⚑ The generated path is on notice
+  and its `sound` field is measurably wrong for Korean** (`그.` → 「はい、こう。」, 2026-08-03): a lone
+  symbol is mis-synthesized on every model, the carrier that fixes it is LLM-authored per language
+  and nobody verified it. The Beginner Wing is moving to hand-authored, STT-verified content per
+  language module (PLAN.md, QUEUED NEXT → Q2). **Ids are stamped here for both
   paths** — they are `knowledge_state.item_id` values, so the key space is core's and a module
   never gets to choose. A hand-built curriculum is not cached: it costs nothing to rebuild and a
   cache would outlive the module that supplied it.
