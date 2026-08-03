@@ -383,7 +383,7 @@ never import each other (enforced). The distance to the vision is concentrated i
     root). `modules/lang-ja/` is the first language module. Five leak sites converted: the
     Sudachi tokenizer (out of `engine/localtok.py` entirely), the TTS respell, the kana
     curriculum, the `kanji_bearing` unlock gate, and the scheduler's ja-only top-up.
-  - [ ] **7b — the envelope conventions and the render policy** *(the rulebook surgery)*
+  - [x] **7b — the envelope conventions and the render policy** — done 2026-08-03, see Session log.
     `engine/rulebook.py` is `ja-0.1` wearing a generic name, reached from 20 files and 55 call
     sites. Split what is actually generic (`is_punct_token`, `is_content_word` — they read
     `pos`) from what is ja (`HAS_KANJI`, `kata_to_hira`, `canonicalize_token`,
@@ -398,7 +398,8 @@ never import each other (enforced). The distance to the vision is concentrated i
   - **Done when:** no `== "ja"` branch remains outside the ja domain (gate it with a grep test,
     allowing the registry); ja behaves identically in preview (furigana, popover, TTS respell
     verified by STT round-trip if audio touched); ko still boots and plays a garden lesson.
-    *(7a met the ja/ko halves for what it converted; the grep gate lands with 7b.)*
+    ✔ all met. The gate is `test_no_language_is_special_cased_outside_its_own_domain`; the two
+    files still allowlisted are the ja room and the ja kanji service, both moving in Step 8.
 
 - [ ] **Step 8 — Pilot language module: lang-ja** *(size L)*
   - Move into `modules/lang-ja/`: `kanji_service`, the `kanji_genesis` room + template,
@@ -574,6 +575,69 @@ never import each other (enforced). The distance to the vision is concentrated i
 ## Session log
 
 *(append entries here: date · step · what shipped · surprises · guidance for the next session)*
+
+- **2026-08-03 · Step 7b · The rulebook surgery — SHIPPED. Step 7 is closed.**
+  **The measurement that shaped it.** `rulebook.py` was imported by 20 files at 55 call sites and
+  its first line is `RULEBOOK_VERSION = "ja-0.1"` — so eight rooms and the whole engine were
+  importing *the Japanese rulebook* to ask "is this punctuation?". Only three symbols were used
+  widely, and two of them were never Japanese at all. Those are `engine/tokens.py` now.
+  **`is_punct_token` carried kana and kanji ranges it never needed.** `str.isalnum()` is
+  Unicode-aware — kana, kanji, hangul and accented Latin are all alphanumeric to it, 。、「 are not.
+  Measured, removed, pinned with a test across four scripts. The one genuinely Japanese part is the
+  named-conjunction list, and it reaches core the way every language fact should: `canonicalize_token`
+  stamps `function_word` onto the token and every reader downstream sees the verdict without
+  knowing the language. That mechanism has its own test, because the whole split rests on it.
+  **Nine hooks took the rest.** `envelope.py`'s three `== "ja"` branches
+  (`canonicalize_token` / `reading_is_valid` / `conventions_version`); `identity.py`, which wrote
+  `kanji` and `lexeme_kanji` rows and therefore knew a Japanese table by name (`index_lexeme` +
+  `multiword_spans`); `words.decorate_envelope`'s furigana policy (`furigana`); the popover's kanji
+  rows (`popover_sections`); the Atlas's kanji search (`search_item_ids`); the Dojo and the Islands
+  folding katakana to compare answers (`normalize_for_compare`). `basics_chat._tl_words` needed no
+  hook at all — `tl_regex` is a static fact and was already in the registry, next to `tl_share`.
+  **The gate is the deliverable**: `test_no_language_is_special_cased_outside_its_own_domain`
+  catches *branching* on a language, which is the defect — naming one stays uncaught on purpose,
+  since the registry keys by code and `audits.py` measures what the models do in Japanese. Two
+  files are allowlisted with their reason, and the companion rot test immediately caught **four
+  entries I had put on the list that never branched at all**.
+  **Three judgment calls.**
+  1. **`ruby` and `furigana_show` are now two fields.** The first says a token has a reading layer,
+     the second whether it starts visible. Both must exist because the first tap on a hidden
+     reading reveals it and only the second opens the popover — the renderer had been deriving the
+     first by testing for kanji itself.
+  2. **The validation message names the rulebook, not "rule 1".** It goes back to the model as
+     retry feedback, so it says `ja-0.1`; "rule 1" is a Japanese numbering core has no business
+     knowing.
+  3. **Onboarding's "fully supported" was `code == 'ja'`.** It now means what it says — the
+     language has its own prompts or a module — and would have gone on lying the day a second
+     language earned it.
+  **Breaking each seam on purpose found two coverage holes that predate this step:** disabling
+  furigana entirely, or the kanji index entirely, left the whole suite green. Both have tests now,
+  and so does the popover seam.
+  **Verification.** Suite **245 green** · pyflakes clean · e2e 20/20 with live calls · on a **copy
+  of the real DB** (port 8795): 27 routes 200; a fresh ja annotation with `ruby` on kanji tokens
+  only; 564 ruby tokens rendering in a real chat transcript with kana tokens plain; the popover on
+  男 showing "the kanji ▸" **from the server's `sections`**, opening the Genesis breakdown, and a
+  kana word correctly showing no such action; Atlas search verified across single kanji, multi-kanji
+  AND, a no-match AND, kana reading and English gloss; then **ko**: the garden lesson, and an
+  annotation that comes back with romanized readings, `ruby: None`, `rulebook_version: ko-0.0`,
+  141 lexemes created and **zero** kanji rows. No console errors, no server errors.
+  **Two things that looked like regressions and were not**, both checked rather than assumed.
+  1. Atlas search for 公園 returns nothing because lexeme 7 has no `knowledge_state` row in Aaron's
+     data — the Atlas only shows words the learner has met. Verified against the database.
+  2. The e2e's Basics opener came back as *"Hello Kim! I'm George-sensei, your new English
+     conversation partner"* where earlier runs said ジョージ先生. `prompts/` is unmodified and the
+     rendered prompt still says "S0: speak the student's language (English), carrying ONE
+     sandwiched Japanese word per sentence" — so this is `temperature=1.0` variance, not code.
+     **But it is worth Aaron's eye:** that opener carried *no* Japanese word at all, which S0
+     requires, and the e2e's check is only `len(text) > 10`, so the gate cannot see it. Flagged,
+     not fixed — tightening it would make the e2e fail on model wobble, and whether that is
+     correct is a pedagogy call.
+  **For Step 8.** The two allowlisted files are the move: `app/web/routes/kanji_genesis.py` and
+  `app/services/kanji/`. Note `study.py` is now the ja module's whole data layer —
+  `index_kanji`, `read_probability`, `kanji_bearing_count`, `lexeme_ids_with`, `kanji_gloss_line`
+  are all hook-serving — so moving the package moves the hooks' backing with it. `rulebook.py`
+  goes too, and `modules/lang-ja/hooks.py` stops importing `app.engine.rulebook`. After that the
+  allowlist should be **empty**, and the rot test will say so.
 
 - **2026-08-03 · Step 7a · The LanguageModule seam — SHIPPED. Core stops asking "is this ja?".**
   **What shipped.** `app/platform/language_modules.py` holds the protocol: `hook(language, name)`

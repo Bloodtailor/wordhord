@@ -28,9 +28,10 @@ produces a working prompt.
 |---|---|
 | `prompts.py` | `load(task, lang)` — reads `prompts/{lang}/{task}.md`, **falls back to `prompts/shared/`**, auto-fills `LANGUAGE_NAME` / `READING_HELP`. `roots()` is the search path: core first, then each `modules/*/prompts` — a module adds tasks, it never shadows a core one. |
 | `envelope.py` | The envelope contract: `validate`, `canonicalize`, `known_rate`, `parse_llm_json`, `generate_validated`. Each takes `language` as a **required** argument — the engine is below the language layer and must never guess. |
-| `rulebook.py` | Japanese conventions enforced in code (`RULEBOOK_VERSION = "ja-0.1"`). Mirrors `prompts/ja/_rulebook.md`. |
+| `tokens.py` | The token predicates that are **not** any language's business: `is_punct_token`, `is_function_word`, `is_content_word`. They read `pos` and `function_word`, fields the envelope schema defines, so they mean the same thing everywhere. Twelve files used to import the Japanese rulebook to ask these. |
+| `rulebook.py` | **Japanese's conventions, and only Japanese's** (`RULEBOOK_VERSION = "ja-0.1"`). Mirrors `prompts/ja/_rulebook.md`. Core no longer imports it — it arrives through the `canonicalize_token` / `reading_is_valid` / `multiword_spans` / `normalize_for_compare` hooks. Moves into `modules/lang-ja/` in Step 8. |
 | `context.py` | The handovers between a service and the engine: `LearnerContext` (generators), `DrillContext` (drill sets, which need the whole hoard by status), `TurnContext` (a chat turn). Frozen, defaulted, plain data. |
-| `identity.py` | Token → lexeme resolution, steps 0–3, near-miss arbitration, MWE and kanji-link registration. `ensure_grammar(s, language, canonical_id, …)` is the one place grammar-point identity is decided — the Eavesdropper's decoder used to mint its own rows beside it. |
+| `identity.py` | Token → lexeme resolution, steps 0–3, near-miss arbitration, MWE registration. A new lexeme is handed to the language's `index_lexeme` hook — ja writes one `lexeme_kanji` row per character there. The engine used to write those rows itself, so it knew a Japanese table by name. `ensure_grammar(s, language, canonical_id, …)` is the one place grammar-point identity is decided — the Eavesdropper's decoder used to mint its own rows beside it. |
 | `localtok.py` | Offline tokenization: the generic spaced-script segmenter, plus the `tokenize` hook a language module plugs into. |
 | `annotate.py` | Local-first annotation: local tokens matched read-only against the database, one small LLM call for the rest. |
 | `twopass.py` | Chat, speaking only: `build_converse_messages` / `stream_turn` (pass 1), `draft_teacher_turn` / `draft_student_reply` / `annotate_batch` (pass 2), and `register_step` — the ladder as arithmetic, testable without a database. |
@@ -58,6 +59,11 @@ envelope — find who stored it.
 
 Versioned per language, embedded in the prompt **and** enforced in code. Convention gaps found in
 audits become new rules, never silent judgment calls.
+
+**A language with no rulebook is not a broken language.** Core stamps `<lang>-0.0` on the
+envelope, validates no script rule it was never taught, canonicalizes nothing, and finds no
+multiword spans — which is exactly right for Korean and German today. Every one of those is a
+documented fallback in `app/platform/language_modules.py`, not an accident.
 
 1. Readings hiragana; katakana loanwords keep katakana.
 2. いい lemmatizes as いい, variant-linked to 良い/よい.

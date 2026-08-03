@@ -38,8 +38,8 @@ exactly this reason.
 | Room | What it is | Notes that bite |
 |---|---|---|
 | `chat.py` | **The sun.** Streamed pass-1 conversation, pass-2 annotation, ✎ rewrite card, 💡 chips, 🌐 translate, 🎓 ask-teacher, ⛏ pickaxe drag. | Annotation failure must leave text readable and offer a retry, never blank the turn. A fresh (non-cached) translate is a confusion signal and descends the register; cached re-looks are not. Ask-teacher answers in the native language and **never enters the transcript**. |
-| `basics_chat.py` | The wing's chat — same teacher persona, sandwiched sentence by sentence. | Reply chips are filtered to known words only (`tests/test_wing_rules.py`). |
-| `atlas.py` | Words / Truth / Spend / About-you. Always open from day one — the motivation engine is never locked. | The two living documents are editable here. Thin data says "calibrating", never plots noise. |
+| `basics_chat.py` | The wing's chat — same teacher persona, sandwiched sentence by sentence. | Reply chips are filtered to known words only (`tests/test_wing_rules.py`). Word candidates come from the registry's `tl_regex`, not a private per-language branch. |
+| `atlas.py` | Words / Truth / Spend / About-you. Always open from day one — the motivation engine is never locked. | The two living documents are editable here. Thin data says "calibrating", never plots noise. Hoard search asks the language's `search_item_ids` hook first — ja returns every word containing ALL the query's kanji — and falls back to lemma/reading/gloss text when it returns None. |
 | `flashcards.py` | FSRS review of words the learner chose. Describe-an-edit (✎) proposes, the learner keeps or discards. | `revise_card` **writes nothing** — applying is a separate call. Review keyboard shortcuts must skip when focus is in an input. |
 | `black_book.py` | The learner's ritual object: suggest, keep, get out of the way. | No scheduler, no ratings, no evidence rows. An unstruck entry caps a word at `familiar`. |
 | `drills.py` | Cloze · Reorder · Spot the Stranger · The Advice Line. Sets of 10, generated ahead by the scheduler, playable offline. | The route **waits for an in-flight forge** — shipping an empty set is a race, not an edge case. Active sets persist per `drill_active:` key; only completion or an explicit `?fresh=1` regenerates. |
@@ -52,7 +52,7 @@ exactly this reason.
 | `listening.py` | Extensive listening — long fitted audio at +1. | **The reference background-job caller** — `jobs.start(...)` plus a `/api/listening/job` endpoint that just returns `jobs.status(key)`. Its synchronous version froze the entire event loop. |
 | `eavesdropper.py` | Two natives at real speed; a reveal ladder from blur to caught. Decoding is tap-per-contraction. | Topics come from *interests*, never personal facts. `make()` still generates synchronously — convert it if it ever freezes the app. |
 | `pimsleur.py` | Hands-free ten-minute audio lessons with expanding pauses. | Production evidence is tagged self-reported-weak, honestly. Whole-episode WAV is stitched by `services/lesson_audio.py`. |
-| `dojo.py` | Shadowing and chorusing against a model voice. No scores — observations. | Runs the V-3 ASR audit **live at first use** by design. The stock native voice is always available; a trained voice id is optional. **The mic is a core capability, not a Dojo feature and never an unlock gate** — it is only heaviest here. Capture is still hand-rolled in `dojo.html` and `settings.html`, and `elevenlabs_stt` is still reachable only from this file; making it genuinely shared is a known open item. |
+| `dojo.py` | Shadowing and chorusing against a model voice. No scores — observations. | Runs the V-3 ASR audit **live at first use** by design. The stock native voice is always available; a trained voice id is optional. **The mic is a core capability, not a Dojo feature and never an unlock gate** — it is only heaviest here. Capture is still hand-rolled in `dojo.html` and `settings.html`, and `elevenlabs_stt` is still reachable only from this file; making it genuinely shared is a known open item. STT comparison folds through `language_modules.normalize_for_compare`. |
 | `pitch.py` | **HIDDEN.** Data-gated on the V-4 audit, which failed at 60% against a 95% bar. | The room shows an honest banner. No pitch field is stored anywhere. Reopening it requires a passing audit, not a code change. |
 
 ### The Beginner Wing
@@ -67,7 +67,7 @@ exactly this reason.
 | Room | What it is | Notes that bite |
 |---|---|---|
 | `journal.py` | Write your day badly; get it back the native way with one human reply. | Appends lines to the student-facts document; entries can be marked private. |
-| `islands.py` | Small islands of scripted fluency, drilled until automatic, with live-use detection in chat. | |
+| `islands.py` | Small islands of scripted fluency, drilled until automatic, with live-use detection in chat. | Answer matching folds through `language_modules.normalize_for_compare`, not a kana-specific helper. |
 | `roleplay.py` | Transactional scenes against a stranger whose patience dials. | A thin layer over the chat engine. |
 | `bidirectional.py` | Both-directions translation of material already comprehended. | The judge's uncertainty **counts as a pass** — false negatives sour production practice. |
 | `goldlist.py` | Anti-SRS by design, offered honestly as an optional mode. | Striking writes one *light* `self_assessed_known` row that does not move the mastery gate. |

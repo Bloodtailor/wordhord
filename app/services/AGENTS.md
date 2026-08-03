@@ -29,6 +29,11 @@ outside world, not a capability the rooms share, and the engine has to be able t
   `black_book_entries` / `black_book_ids` / `black_book_count` / `black_book_entry` /
   `add_black_book`. The Atlas wants the *unstruck* ids (those words are capped at familiar); the
   leech query wants every word ever entered, so a conquest is never re-suggested.
+  `decorate_envelope` stamps per-token render policy: **status is the same question in every
+  language and is answered here**, while the reading layer is the language's — it calls the
+  `furigana` hook, and a language without one gets `furigana_show: False` on every token and no
+  ruby at all, which is exactly right for Spanish. `popover` likewise asks `popover_sections` for
+  the extra actions only that language has.
 - `content_pool.py` — **all generated content.** `store` / `get` / `text_of` / `flag` / `query` /
   `all_of_kind` (the Reader's whole shelf, which is grouped into stories and so cannot be
   truncated) / `recent` / `by_text` (the `ui_text` annotation cache) / `chapters_for_story` /
@@ -182,7 +187,7 @@ says which part it depends on.
 |---|---|
 | `characters.py` | `ensure_kanji_data` (batched generate-once per char: readings, meanings, components with *original* name candidates, and a story built only from ratified names), `breakdown`, `refresh_story`, `missing_breakdowns` / `ensure_missing_kanji_data` (spend-guarded batches the scheduler calls). |
 | `components.py` | The Congress: `decompose_component` (one cached call per component — recursive, so components dig into components), `set_component_name` (ratify → dependent stories go stale), `ensure_component_notes`, `ensure_component_card`. |
-| `study.py` | What the learner does — `wing`, `learn_kanji`, `combo_card`, `words_with_kanji` — plus the two questions core rooms have: `lexeme_ids_with` (the Atlas's kanji search over `lexeme_kanji`) and `kanji_gloss_line` (the back of a kanji-intent flashcard). Those live here, not in a core service, because they travel with the module: without it a kanji card back simply has no kanji line, and searching by kanji is not a thing the language does. |
+| `study.py` | What the learner does — `wing`, `learn_kanji`, `combo_card`, `words_with_kanji` — plus everything the ja module's hooks ask of the kanji tables: `index_kanji` (a new word joins the map at creation), `read_probability` (what the furigana policy asks before hiding a reading), `kanji_bearing_count` (Genesis's unlock gate), `lexeme_ids_with` (the Atlas's kanji search) and `kanji_gloss_line` (the back of a kanji-intent flashcard). They live here, not in a core service, because they travel with the module: without it a kanji card back has no kanji line, no word joins a kanji map, and searching by kanji is not a thing the language does. |
 | `_llm.py` | One temperature and one token ceiling for the whole module. Splitting the file made it visible — it had been a private helper two concepts happened to share. |
 
 Dependencies run one way inside the package: `study → characters → components → _llm`.

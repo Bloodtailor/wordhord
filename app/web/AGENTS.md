@@ -66,6 +66,12 @@ declares `lang: str = Depends(render.lang_param)`.
 
 ### The JS surface
 
+- **The renderer is language-blind.** Two server-supplied fields do what a `=== "ja"` used to do
+  inside it: a token's **`ruby`** says it has a reading layer (the `<ruby>` element is built) while
+  **`furigana_show`** says whether the `<rt>` starts visible — both must exist, because the first
+  tap on a hidden reading reveals it and the second opens the popover. And the popover's
+  **`sections`** are the extra actions the *language* offers for that word (ja: "the kanji ▸"),
+  decided server-side by `words.popover` asking the language module.
 - **`word_services.js` exports `WS`** — the renderer everything consumes:
   `renderEnvelope(el, envelope, opts)` for annotated content, `renderAnnotated(el, text, opts)`
   for plain strings (annotates once ever via the `ui_text` content-pool cache), `renderToken`,

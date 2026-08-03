@@ -20,6 +20,12 @@ shared prompt like any other script, and Kanji Genesis never opens. Degraded, ne
 | `script.py` | The hand-ordered kana lists and how a lone kana should sound. |
 | `tests/` | Concat-exactness, reading rules, respell, the kana lists. |
 
+**What Japanese does that no other language does**, all of it through hooks: the Sudachi
+tokenizer, kanji→kana before synthesis, the kana curriculum, the `kanji_bearing` unlock gate, the
+kanji top-up pass, the `ja-0.1` conventions (canonicalization, the reading rule, する-compounds,
+katakana→hiragana folding), the kanji index every new word joins, the furigana policy, the
+popover's "the kanji ▸", and the Atlas's kanji search.
+
 **Still in core, and moving here in Step 8** (`PLAN.md`): `engine/rulebook.py` (the `ja-0.1`
 conventions), `services/kanji/`, the Kanji Genesis room and its template, `prompts/ja/`, and the
 `kanji` / `component` / `lexeme_kanji` tables. This module imports the first two today, which is
