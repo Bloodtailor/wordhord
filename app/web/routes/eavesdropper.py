@@ -59,8 +59,8 @@ def list_drops(lang: str = Depends(render.lang_param), user: int = 1):
 @router.post("/api/eavesdrop/make")
 async def make(req: Request):
     b = await req.json()
-    from app.engine.generators import eavesdrop as gen
-    made = gen.generate(languages.req_lang(b), 1, b.get("user", 1))
+    from app.services import authoring
+    made = authoring.eavesdrop(languages.req_lang(b), 1, b.get("user", 1))
     return {"ok": made > 0}
 
 

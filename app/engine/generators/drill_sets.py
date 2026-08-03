@@ -76,8 +76,9 @@ def _hoard_block(s, user: int, lang: str) -> str:
 
 
 def _context_vars(lang: str, user: int) -> dict:
-    from app.engine.generators import _known_sample
-    from app.services import frontier, languages, memories
+    # TODO(5c-2b): this file still gathers its own context. It takes a
+    # LearnerContext argument when the drill generators are inverted.
+    from app.services import authoring, frontier, languages, memories
     with session_scope() as s:
         facts = memories.get_facts(s, user, lang)["text"][:800]
         profile = memories.get_profile(s, user, lang)["text"][:1200]
@@ -90,7 +91,7 @@ def _context_vars(lang: str, user: int) -> dict:
         "PROFILE": profile or "(unknown yet)",
         "TARGET_WORDS": "・".join(targets) or "(no priorities yet — use "
                                              "ultra-common words)",
-        "KNOWN_SAMPLE": _known_sample(lang, user),
+        "KNOWN_SAMPLE": authoring.learner_context(lang, user).known_sample,
         "HOARD": hoard,
         "NATIVE_NAME": native,
     }

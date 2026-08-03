@@ -38,24 +38,20 @@ def ensure(kind: str, lang: str, count: int) -> int:
         return 0
     if spend.guard(0.01) != spend.ALLOWED:
         return 0
-    from app.engine import generators
+    from app.services import authoring
     added = 0
     if kind.startswith("drill2_"):
         from app.engine.generators import drill_sets
         added = drill_sets.ensure_buffer(kind.removeprefix("drill2_"),
                                          lang, min_items=count)
     elif kind == "drill_item":
-        added = generators.gen_drill_batch(lang, n=min(10, count - have))
+        added = authoring.drill_items(lang, n=min(10, count - have))
     elif kind == "reader":
         for _ in range(count - have):
-            if generators.gen_reader_chapter(lang, topic="") is not None:
+            if authoring.reader_chapter(lang, topic="") is not None:
                 added += 1
     elif kind == "eavesdrop":
-        try:
-            from app.engine.generators import eavesdrop as gen_e
-            added = gen_e.generate(lang, n=count - have)
-        except (ImportError, AttributeError):
-            pass
+        added = authoring.eavesdrop(lang, n=count - have)
     return added
 
 

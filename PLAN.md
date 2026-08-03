@@ -260,15 +260,17 @@ never import each other (enforced). The distance to the vision is concentrated i
     - **The prize is the gate, not the move:** a new layering test asserting `platform/` imports
       `core/` only · `engine/` imports `core/` + `platform/` only · `services/` adds `engine/` ·
       `web/` sits on top and no room imports a room. The chain stops being aspiration.
-  - [ ] **5c-2 — invert the generators.** The other ~19 imports are the engine *fetching its own
-    learner context* (`memories`, `frontier`, `wing_pool`, `words`, the DB half of `languages`) and
-    *persisting its own output* (`content_pool`). That is orchestration, and it belongs to a
-    service. Engine functions take the context they need as an argument and return a validated
-    envelope; a service gathers the context and stores the result. Covers `generators/` (reader,
-    drills, eavesdrop, extensive listening), `twopass.py`, and the Pimsleur episode builder.
-    - This also fixes the module seam: a room should call a **service**, never reach into the
-      engine. Doing it before Step 6 means the Reader pilot proves the corrected API instead of
-      cementing the wrong one.
+  - [x] **5c-2a — invert the generators** — done 2026-08-02, see Session log. The engine's
+    `draft_*` functions take a `LearnerContext` and return an envelope; `services/authoring.py`
+    gathers and shelves. Reader, drill items, eavesdrop and the listening episode are done, and
+    the rooms call `authoring` instead of importing a generator.
+  - [ ] **5c-2b — the last two.** `generators/drill_sets.py` builds its own four-part prompt
+    context (`_context_vars`: facts, profile, targets, hoard, native name) and `twopass.py` is the
+    two-pass chat machinery, which also keeps its own `ChatMessage` queries instead of using
+    `services/transcript.py`. Both carry a `TODO(5c-2b)` at the site. Also move Pimsleur's
+    `_generate_episode` into `authoring` — an episode is authored, not routed, and the room
+    currently calls the LLM and builds the row itself.
+    - When this lands, `INVERSION_DEBT` is empty and the layer chain has no exceptions at all.
   - **Done when:** the layering test is green in enforce mode with no exemptions; no `app/engine/`
     file imports `app/services/`; suite + e2e green; chat, reader, a drill set and a listening
     episode played on a real-DB copy (generation paths — they must be exercised, not just 200-ed).

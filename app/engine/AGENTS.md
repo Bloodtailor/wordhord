@@ -9,14 +9,17 @@ already knows what it is.
 Imports `app/core/` and `app/platform/` — the model gateway and the language registry are below
 this layer, which is why `app/platform/` exists.
 
-**Five files still import `app/services/`**, listed in
-`tests/test_architecture_law.py::INVERSION_DEBT`: the four generators and `twopass.py` fetch their
-own learner context and persist their own output. That is orchestration and it belongs to a
-service; Step 5c-2 of the module plan inverts it and empties the list. The list may only shrink —
-a sixth file fails the suite immediately.
+**Context in, envelope out.** A generator takes a `LearnerContext` (`context.py`) and returns a
+validated envelope. It does not decide which words are due, what the learner likes, or where the
+result is shelved — `services/authoring.py` gathers the first two and does the third. The context
+is frozen plain data on purpose: there is nothing in it the engine could use to go fetching more.
+When a generator needs something new, add a field and fill it in `authoring.py`.
 
-The engine also keeps its own `ChatMessage` queries in `twopass.py` rather than going through
-`services/transcript.py`; that moves with the inversion.
+**Two files still import `app/services/`**, listed in
+`tests/test_architecture_law.py::INVERSION_DEBT`: `generators/drill_sets.py` (which builds its own
+four-part prompt context) and `twopass.py` (which also keeps its own `ChatMessage` queries rather
+than going through `services/transcript.py`). Step 5c-2b inverts both and empties the list. It may
+only shrink — a new file fails the suite immediately.
 
 ## Ownership
 
@@ -25,11 +28,12 @@ The engine also keeps its own `ChatMessage` queries in `twopass.py` rather than 
 | `prompts.py` | `load(task, lang)` — reads `prompts/{lang}/{task}.md`, **falls back to `prompts/shared/`**, auto-fills `LANGUAGE_NAME` / `READING_HELP`. |
 | `envelope.py` | The envelope contract: `validate`, `canonicalize`, `known_rate`, `parse_llm_json`, `generate_validated`. Each takes `language` as a **required** argument — the engine is below the language layer and must never guess. |
 | `rulebook.py` | Japanese conventions enforced in code (`RULEBOOK_VERSION = "ja-0.1"`). Mirrors `prompts/ja/_rulebook.md`. |
+| `context.py` | `LearnerContext` — the handover between a service and a generator. Frozen, defaulted, plain data. |
 | `identity.py` | Token → lexeme resolution, steps 0–3, near-miss arbitration, MWE and kanji-link registration. `ensure_grammar(s, language, canonical_id, …)` is the one place grammar-point identity is decided — the Eavesdropper's decoder used to mint its own rows beside it. |
 | `localtok.py` | Offline tokenization. |
 | `annotate.py` | Local-first annotation: local tokens matched read-only against the database, one small LLM call for the rest. |
 | `twopass.py` | Chat: `converse_stream` (pass 1) and `annotate_teacher_turn` / `annotate_student_reply` / `annotate_batch` (pass 2), plus `update_register` and `close_session`. |
-| `generators/` | Parent-owned, no child rail: `drill_sets.py` (the four drill set generators + buffer), `eavesdrop.py`, `extensive_listening.py`. |
+| `generators/` | Parent-owned, no child rail. `__init__.py` drafts reader chapters and drill items; `eavesdrop.py` and `extensive_listening.py` draft two-voice scripts; `drill_sets.py` holds the four drill set generators and their buffer. Every `draft_*` returns an envelope and stores nothing. |
 
 ## Local Contracts
 

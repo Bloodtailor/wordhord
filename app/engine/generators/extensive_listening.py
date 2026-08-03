@@ -1,27 +1,34 @@
 """Extensive listening generator — a two-voice "episode" for gist listening,
 longer than Eavesdropper's ladder-drop and with no decode ladder: audio
-renders per-turn with two distinct voices, comprehension is checked fresh
-on every listen (never cached)."""
+renders per-turn with two distinct voices, and comprehension is checked
+fresh on every listen (never cached).
+
+Generation only: `services/authoring.py` gathers the context and shelves
+what comes back.
+"""
 from __future__ import annotations
 
 import json
 
-from app.core.db import session_scope
 from app.engine import envelope as eng_envelope
 from app.engine import prompts
+from app.engine.context import LearnerContext
+from app.platform import providers
 
 
-def generate(lang: str, user: int = 1) -> int | None:
-    from app.services import content_pool, memories
-    from app.platform import providers
-    with session_scope() as s:
-        topics = memories.interest_topics(s, user, lang)
-    # the fallback stays in English: the prompt around it is English, and a
-    # Japanese topic list was being handed to every language
-    topic_str = "、".join(topics) or "everyday life, food, travel"
+def _plain(turns: list[dict]) -> dict:
+    """Annotation failed — keep the transcript readable rather than losing
+    the generation. A tokenless envelope renders as plain text."""
+    lines = [f"{t['speaker']}: {t['text']}" for t in turns]
+    return {"text": "\n".join(lines), "tokens": []}
+
+
+def draft(lang: str, ctx: LearnerContext) -> dict | None:
+    """One episode as a validated envelope, or None if the model came back
+    with something too short to listen to."""
     raw = providers.deepseek_chat(
         [{"role": "user", "content": prompts.load(
-            lang, "generate_extensive_listening", TOPICS=topic_str)}],
+            lang, "generate_extensive_listening", TOPICS=ctx.topic_line())}],
         json_mode=True, temperature=1.0, max_tokens=4500)["text"]
     try:
         script = eng_envelope.parse_llm_json(raw)
@@ -32,19 +39,13 @@ def generate(lang: str, user: int = 1) -> int | None:
         return None
     # no-raw-text law: the transcript passes the envelope
     from app.engine import twopass
-    text = "\n".join(f"{t['speaker']}: {t['text']}" for t in turns)
     envs = twopass.annotate_batch(
         [" ".join(t["text"] for t in turns)[:2400]], lang)
-    env = envs[0] if envs and envs[0] else {"text": text, "tokens": []}
-    topic = script.get("topic", "")
+    env = envs[0] if envs and envs[0] else _plain(turns)
     env.setdefault("meta", {})["extensive_listening"] = {
         "title": script.get("title", ""),
         "description": script.get("description", ""),
-        "topic": topic,
+        "topic": script.get("topic", ""),
         "turns": turns,
     }
-    with session_scope() as s:
-        row = content_pool.store(s, env, "extensive_listening", lang,
-                                 topics=[topic] if topic else [],
-                                 verified=True)
-        return row.id
+    return env

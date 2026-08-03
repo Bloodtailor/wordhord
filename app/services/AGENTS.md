@@ -33,6 +33,13 @@ outside world, not a capability the rooms share, and the engine has to be able t
   `all_of_kind` (the Reader's whole shelf, which is grouped into stories and so cannot be
   truncated) / `recent` / `by_text` (the `ui_text` annotation cache) / `chapters_for_story` /
   `consume` / `buffer_count`.
+- `authoring.py` — **the seam between a room and the content machinery.** `learner_context`
+  gathers everything a generator is allowed to know (in one session, before any provider call),
+  then `reader_chapter` / `drill_items` / `eavesdrop` / `listening_episode` run the generator and
+  shelve what comes back. **A room calls these; a room never imports a generator** — that is what
+  lets a room move into a module folder without dragging the engine with it. `want_facts` is
+  opt-in because the student-facts document is personal: an original story may be flavoured by it,
+  a retelling follows the work, and the strangers in an eavesdrop must never see it.
 - `fsrs_adapter.py` · `celebrations.py` (one queue — rooms enqueue, Home fires, `/dev` clears).
 - `cards.py` — **the deck, and the queue of intents that feeds it.** `due_count` / `due` /
   `component_due_count` / `component_due` / `get` / `carded_item_ids` / `exists` / `create` /

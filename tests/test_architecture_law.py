@@ -49,16 +49,19 @@ def _app_imports(tree: ast.AST) -> set[str]:
     return found
 
 
-# The engine still reaches up into services in these five files: it fetches
-# its own learner context and persists its own output, which is
-# orchestration and belongs to a service. Step 5c-2 of the module plan
-# inverts it and this list goes to zero. It may only shrink — a sixth file
-# fails immediately, and a file that has been fixed must be struck off.
+# The engine still reaches up into services in these files: they fetch
+# their own learner context and persist their own output, which is
+# orchestration and belongs to a service. Step 5c-2 of the module plan is
+# emptying this list — the reader, the drill batch, the eavesdrop and the
+# listening episode now take a `LearnerContext` and hand an envelope back,
+# with `services/authoring.py` doing the gathering and the storing.
+#
+# What is left is the two hardest: the drill SET generators (which build
+# their own four-part prompt context) and the two-pass chat machinery. The
+# list may only shrink — a new file fails immediately, and a file that has
+# been fixed must be struck off.
 INVERSION_DEBT = {
-    "engine/generators/__init__.py": {"services"},
     "engine/generators/drill_sets.py": {"services"},
-    "engine/generators/eavesdrop.py": {"services"},
-    "engine/generators/extensive_listening.py": {"services"},
     "engine/twopass.py": {"services"},
 }
 

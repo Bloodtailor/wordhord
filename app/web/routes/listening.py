@@ -77,8 +77,8 @@ async def generate(req: Request):
     lang, user = languages.req_lang(b), b.get("user", 1)
 
     def work():
-        from app.engine.generators import extensive_listening as gen
-        cid = gen.generate(lang, user)
+        from app.services import authoring
+        cid = authoring.listening_episode(lang, user)
         return {"content_id": cid} if cid else None
 
     return jobs.start(jobs.key("listening", user, lang), work)

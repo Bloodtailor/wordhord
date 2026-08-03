@@ -251,8 +251,8 @@ async def retell(req: Request):
     topic = b.get("topic", "")
     intensive = bool(b.get("intensive"))
     def work():
-        from app.engine import generators
-        cid = generators.gen_reader_chapter(
+        from app.services import authoring
+        cid = authoring.reader_chapter(
             lang, user,
             retelling_of="" if original else work_id,
             work_title=title, topic=topic, intensive=intensive,
@@ -287,8 +287,8 @@ async def continue_story(req: Request):
         intensive = bool((chapters[-1].difficulty_meta or {}).get("intensive"))
         topic = (chapters[-1].topics or [""])[0]
     def work():
-        from app.engine import generators
-        cid = generators.gen_reader_chapter(
+        from app.services import authoring
+        cid = authoring.reader_chapter(
             lang, user, retelling_of=retelling_of, work_title=story_title,
             topic=topic, intensive=intensive, chapter=next_chapter,
             story_id=story_id, story_title=story_title,

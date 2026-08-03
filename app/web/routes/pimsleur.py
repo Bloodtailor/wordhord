@@ -97,7 +97,10 @@ def _script_from(raw: str) -> dict:
 
 
 def _generate_episode(lang: str, user: int) -> int | None:
-    from app.engine import generators
+    # TODO(5c-2b): an episode is authored, not routed — this belongs in
+    # `services/authoring.py` beside the other generators.
+    from app.services import authoring
+    known_sample = authoring.learner_context(lang, user).known_sample
     with session_scope() as s:
         due = frontier.frontier(s, 15, "due", lang, user)
         narrator_lang = profiles.native_language(s, user)
@@ -107,7 +110,7 @@ def _generate_episode(lang: str, user: int) -> int | None:
     raw = providers.deepseek_chat(
         [{"role": "user", "content": prompts.load(
             lang, "generate_episode", DUE_WORDS=due_words,
-            KNOWN_SAMPLE=generators._known_sample(lang, user),
+            KNOWN_SAMPLE=known_sample,
             NATIVE_NAME=native)}],
         json_mode=True, temperature=0.7,
         max_tokens=EPISODE_MAX_TOKENS)["text"]
