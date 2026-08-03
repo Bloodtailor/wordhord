@@ -11,8 +11,11 @@ bundler. Imports `app/services/`, `app/engine/`, `app/core/`.
   `services.profiles.active` — the query itself lives there), and `page()`, which **resolves
   the active language for every page** (and hands templates `lang`, `lang_features`,
   `teacher_name`). Also `lang_param`, the FastAPI dependency every route uses for its `lang`
-  query parameter, and `STATIC_VERSION`, computed at import from the newest mtime in `static/`.
-- `templates/` — 29 Jinja templates. `base.html` is the shell: sidebar, language switcher, toasts,
+  query parameter, and `STATIC_VERSION`, computed at import from the newest mtime in `static/`
+  **and every `modules/*/static`**. The template loader is a `ChoiceLoader` over `templates/`
+  then every `modules/*/templates`, so a room's page is found by plain name wherever the room
+  lives — **core first**, so a module cannot shadow `base.html`.
+- `templates/` — 28 Jinja templates. `base.html` is the shell: sidebar, language switcher, toasts,
   the `？` help overlay, and the health banner. `_hoard_guide.html` is a partial.
 - `static/` — `word_services.js`, `chat.js`, `ui.js`, `app.css`, and the wing games in four
   files: `game-kit.js` (everything the 11 games share, exposed as `GameKit` the way `WS` and `UI`
@@ -26,7 +29,10 @@ bundler. Imports `app/services/`, `app/engine/`, `app/core/`.
   from it, and `services/unlocks.py` is handed `unlock_rules()` at the composition root. Deleting
   a room's file removes it everywhere — `tests/test_modules.py` proves it. A module serving
   several rooms (drills serves four) declares a list. Discovery is lazy because route modules
-  import the registry back.
+  import the registry back. Two places carry rooms and this is the only file that knows both:
+  `routes/` for the core rooms, and `modules/*/` for the drop-ins, where `manifest.py` is
+  required and `router.py` optional. Discovery there is by **name off the filesystem**, never an
+  import in `app/` — that is what makes a folder deletable.
 - `routes/` — one file per room. Has its own rail.
 
 ## Local Contracts
@@ -37,6 +43,8 @@ WebView2 caches static assets hard. Every asset tag must carry `?v={{ static_v }
 shipped fixes never run and the app silently serves last week's JS — this consumed an entire
 session where every fix "didn't work" because none of them ever loaded. `STATIC_VERSION` is
 computed at import, so **the server must actually restart** for a JS change to be picked up.
+It scans module static directories too; a module left out of that scan would ship its fixes into
+a cache that never expires, and `tests/test_modules.py` asserts it is in.
 
 ### `Element.append()` returns undefined
 

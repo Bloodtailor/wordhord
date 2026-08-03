@@ -1,56 +1,11 @@
-{% extends "base.html" %}
-{% block title %}Reader — Wordhord{% endblock %}
-{% block content %}
-<h2>📖 The Reader</h2>
-<div id="shelf-view">
-  <div class="card" id="continue-box" hidden>
-    <h3>Continue reading</h3>
-    <div id="continue-list"></div>
-  </div>
-  <div class="card">
-    <h3>Start something new</h3>
-    <label class="small dim" style="display:block;margin-bottom:8px">
-      <input type="checkbox" id="intensive-mode"> 🔬 intensive — about two new words per sentence, the harder path by choice
-    </label>
-    <input type="text" id="topic" placeholder="anything — your dog, chess, a rainy day…">
-    <button class="btn" id="make-original">write it</button>
-    <span id="gen-status" class="dim small"></span>
-  </div>
-  <div id="genres"></div>
-  <div class="ws-acts" id="shelf-tools"></div>
-</div>
-<div id="read-view" hidden>
-  <div class="topbar">
-    <button class="btn small" id="back-shelf">← shelf</button>
-    <h3 id="read-title" style="margin:0"></h3>
-    <span class="dim small" id="chapter-info"></span>
-    <span style="margin-left:auto"></span>
-    <button class="btn small" id="drop-book">drop this book</button>
-  </div>
-  <div class="card">
-    <div id="page-text" class="ws-text"></div>
-    <div class="ws-acts" style="margin-top:14px">
-      <button class="btn small" id="hear-page">🔊</button>
-      <button class="btn small" id="karaoke-toggle">🎤 listen along</button>
-      <button class="btn small" id="karaoke-play" hidden>▶</button>
-      <label class="small dim" id="karaoke-wait-label" hidden>
-        <input type="checkbox" id="karaoke-auto" checked> turn pages with the voice
-      </label>
-      <span class="dim small" id="kmode"></span>
-      <span class="dim small" id="page-info"></span>
-      <span style="margin-left:auto"></span>
-      <button class="btn small" id="prev-page">←</button>
-      <button class="btn small" id="next-page">→</button>
-    </div>
-  </div>
-  <div class="card" id="chapter-end" hidden></div>
-</div>
-{% endblock %}
-{% block scripts %}
-<script>
+/* The Reader's screen: shelf → chapter → pages, plus karaoke listen-along.
+   Module-owned JS, served from /modules/reader/static/ and versioned by the
+   same ?v= cache-buster as core static — WebView2 caches hard, and a module
+   whose static sat outside the mtime scan would ship stale forever. */
 (() => {
-  const LANG = '{{ lang }}';
-  const SENT_END = new Set({{ lang_features.sentence_end | default(['.', '!', '?']) | tojson }});
+  const panel = document.getElementById('reader-panel');
+  const LANG = panel.dataset.lang || document.documentElement.dataset.tl || "";
+  const SENT_END = new Set(JSON.parse(panel.dataset.sentenceEnd));
   const h = (t, c, x) => { const e = document.createElement(t);
     if (c) e.className = c; if (x != null) e.textContent = x; return e; };
   const SOFT_BUDGET = 60, HARD_CAP = SOFT_BUDGET * 3;
@@ -390,5 +345,3 @@
   };
   shelf();
 })();
-</script>
-{% endblock %}

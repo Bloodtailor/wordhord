@@ -1,0 +1,81 @@
+# modules — the drop-ins
+
+## Purpose
+
+Every activity that is not the core of the app lives here as a folder you can delete. Core is Home,
+Chat, Basics Chat, Flashcards, the Black Book, the Atlas and Word Services, plus the platform
+plumbing; everything else is a module. Delete a folder and the app still boots, Home shows no tile
+for it, no link points at it, and nothing 500s — `tests/test_modules.py` is the gate.
+
+The full plan and its remaining steps are [`PLAN.md`](../PLAN.md).
+
+## Ownership
+
+| Path | What it is | Status |
+|---|---|---|
+| `reader/` | The Reader — the pilot room module. Has its own rail. | Live |
+
+### Module anatomy
+
+```
+modules/<id>/                 the folder name IS the module id
+  manifest.py    MANIFEST — the ONLY required file. id, title, emoji, href,
+                 kind ("room"|"language"), wing, unlock, home, optional gate.
+  router.py      the FastAPI `router`. Optional: a language module has none.
+  templates/     Jinja, found by plain name through render.py's ChoiceLoader
+  static/        JS/CSS, served at /modules/<id>/static, versioned by the
+                 same ?v= cache-buster as core static
+  prompts/       laid out like prompts/ — {lang}/ then shared/
+  content/       the module's own seed data
+  tests/         collected by a bare `pytest` (pytest.ini: testpaths)
+  AGENTS.md      the module's rail
+```
+
+Anything else the module needs is its own business — the Reader keeps `canon.py` and `shelf.py`
+beside its router, which is where its behaviour lives.
+
+## Local Contracts
+
+- **Nothing in `app/` imports a module.** Discovery is by name off the filesystem
+  (`registry._module_sources`, `render.py`'s template and static globs, `prompts.roots`), so no
+  core file has a module in its import graph. That is what makes deletion safe, and
+  `tests/test_architecture_law.py` fails if it is ever untrue.
+- **A module never imports another module, and never imports `app/web/routes/`.** "Rooms never
+  import rooms" does not weaken because a room moved into a folder. Shared behaviour belongs in
+  `app/services/`.
+- **A module reaches the spine through services**, exactly as a core room does. `OWN_TABLES` in
+  `tests/test_architecture_law.py` is the complete list of tables it may name.
+- **The module owns its unlock threshold** (Aaron, A2). A threshold is what the activity needs to
+  work, not a reward — so it is declared in `manifest.py` and nowhere else.
+- **A module ADDS prompts; it never shadows a core one.** Core is searched first, so a same-named
+  module prompt would silently never load. A collision is a failing test, not a precedence rule.
+- **A module adds templates; core is searched first**, so `base.html` cannot be shadowed either.
+- **Module static must stay inside the cache-buster scan.** WebView2 caches hard; a module left out
+  of `render.STATIC_VERSION` ships its fixes into a cache that never expires. The scan already
+  globs `modules/*/static`, and a test asserts it.
+- **The whole app's rules still apply**: pyflakes-clean, the 500-line ceiling, no
+  `append(...).style`, no hardcoded `"ja"`, slow generation through `services/jobs.py`.
+  `tests/test_hygiene.py` runs over `modules/` too.
+
+## Work Guidance
+
+Adding a module: create the folder, write `manifest.py`, and that is the declaration — nothing
+lists modules. Give it an `AGENTS.md` and add it to the Child DOX Index below. Prove the deletion
+case before calling it done: `tests/test_modules.py` builds the app with the folder removed and
+asserts no page links to it.
+
+Uninstalling is deleting the folder (Aaron, A6 — no package manager). Module-owned tables are
+additive-only and stay dormant in the database, so reinstalling keeps the data (A4).
+
+## Verification
+
+```bash
+pytest
+```
+
+Bare, so each module's own `tests/` run too. Then play the module's rooms in the browser preview
+against a copy of the real database — route-200s have repeatedly lied in this codebase.
+
+## Child DOX Index
+
+- [`reader/AGENTS.md`](reader/AGENTS.md) — the Reader: canon shelf, chapter chains, karaoke.

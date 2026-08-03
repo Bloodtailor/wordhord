@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse
 
 from app.core.db import session_scope
 from app.services import cards
-from app.web import render
+from app.web import registry, render
 
 router = APIRouter()
 
@@ -24,20 +24,30 @@ MANIFEST = {
 }
 
 
+# (room id, label, href) — the FIRST field is the room this step sends you
+# to, and a step whose room is not installed is dropped. The Daily Set is a
+# composer, so it is the one room that can hand out a dead link: it named
+# `/reader` in a literal while the Reader lived in a folder anyone may
+# delete. `tests/test_modules.py` fails if a step can outlive its room.
 SETS = {
     5: [("flashcards", "⚡ a handful of cards", "/flashcards"),
         ("chat", "💬 two chat turns", "/chat")],
     10: [("flashcards", "⚡ cards", "/flashcards"),
-         ("drill", "🧩 one drill round", "/drills/cloze"),
+         ("cloze", "🧩 one drill round", "/drills/cloze"),
          ("chat", "💬 the conversation", "/chat")],
     20: [("flashcards", "⚡ cards", "/flashcards"),
-         ("drill", "🧩 a drill round", "/drills/cloze"),
+         ("cloze", "🧩 a drill round", "/drills/cloze"),
          ("reader", "📖 a reader page", "/reader"),
          ("chat", "💬 the conversation — take your time", "/chat")],
 }
-WING_SET = [("weather", "⛅ today's 3 questions", "/games/weather"),
+WING_SET = [("games", "⛅ today's 3 questions", "/games/weather"),
             ("garden", "🌱 one garden lesson", "/garden"),
-            ("basics", "💬 Basics Chat", "/basics-chat")]
+            ("basics_chat", "💬 Basics Chat", "/basics-chat")]
+
+
+def _steps(steps) -> list[dict]:
+    return [{"label": label, "href": href} for room, label, href in steps
+            if registry.by_id(room) is not None]
 
 
 @router.get("/daily-set", response_class=HTMLResponse)
@@ -48,8 +58,5 @@ def page(request: Request, user: int = 1, lang: str = Depends(render.lang_param)
         due = cards.due_count(s, user, lang)
         return render.page(request, s, "daily_set.html", active="daily_set",
                            wing=wing, due=due,
-                           sets={k: [{"id": i, "label": l, "href": h}
-                                     for i, l, h in v]
-                                 for k, v in SETS.items()},
-                           wing_set=[{"id": i, "label": l, "href": h}
-                                     for i, l, h in WING_SET])
+                           sets={k: _steps(v) for k, v in SETS.items()},
+                           wing_set=_steps(WING_SET))

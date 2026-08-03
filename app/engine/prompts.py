@@ -1,6 +1,13 @@
 """Prompt loader — prompts are repo artifacts (prompts/{lang}/{task}.md),
 versioned, layered: task card + rulebook layer + learner context + persona.
 {{INCLUDE:path}} pulls shared blocks; {{VAR}} placeholders fill at call time.
+
+A drop-in module brings its own prompts in `modules/<id>/prompts/`, laid out
+the same way. The search runs core first, then each module: **a module ADDS
+tasks, it never shadows a core one** — silent shadowing is how a prompt
+change stops taking effect for no visible reason, so the collision is a
+failing test (`tests/test_modules.py`) rather than a precedence rule to
+remember.
 """
 from __future__ import annotations
 
@@ -9,20 +16,40 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+PROMPTS_DIR = REPO_ROOT / "prompts"
 _INCLUDE = re.compile(r"\{\{INCLUDE:([^}]+)\}\}")
+
+
+def roots() -> list[Path]:
+    """Every directory laid out like `prompts/`: core, then the modules'."""
+    return [PROMPTS_DIR, *sorted((REPO_ROOT / "modules").glob("*/prompts"))]
+
+
+def _find(lang: str, task: str) -> Path | None:
+    for root in roots():
+        for sub in (lang, "shared"):
+            p = root / sub / f"{task}.md"
+            if p.exists():
+                return p
+    return None
 
 
 @lru_cache(maxsize=64)
 def _raw(lang: str, task: str) -> str:
-    p = PROMPTS_DIR / lang / f"{task}.md"
-    if not p.exists():
-        p = PROMPTS_DIR / "shared" / f"{task}.md"
+    p = _find(lang, task)
+    if p is None:                     # let the caller see which task, not a
+        raise FileNotFoundError(      # bare path from four directories ago
+            f"no prompt for task {task!r} (language {lang!r})")
     text = p.read_text(encoding="utf-8")
 
     def sub(m):
-        inc = PROMPTS_DIR / m.group(1).strip()
-        return inc.read_text(encoding="utf-8")
+        rel = m.group(1).strip()
+        for root in roots():
+            inc = root / rel
+            if inc.exists():
+                return inc.read_text(encoding="utf-8")
+        raise FileNotFoundError(f"{p}: {{{{INCLUDE:{rel}}}}} not found")
 
     return _INCLUDE.sub(sub, text)
 

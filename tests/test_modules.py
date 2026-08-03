@@ -1,12 +1,12 @@
 """A room is declared ONCE, and deleting it removes it completely.
 
-This is the module contract, tested before there are modules: a room's file
-carries its own manifest, so the app has no list to fall out of step with.
-Delete the file and the room leaves no tile, no threshold, no dead link, and
-nothing 500s.
+This is the module contract. A room carries its own manifest, so the app has
+no list to fall out of step with — whether the room is a core one in
+`app/web/routes/` or a drop-in folder in `modules/`. Delete it and the room
+leaves no tile, no threshold, no dead link, and nothing 500s.
 
 The deletion cases run the registry against a temporary copy of the routes
-package rather than deleting Aaron's files.
+package (or of `modules/`) rather than deleting Aaron's files.
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from app.web import registry
 
 REPO = Path(__file__).resolve().parents[1]
 ROUTES = REPO / "app" / "web" / "routes"
+MODULES = REPO / "modules"
 
 
 @pytest.fixture(autouse=True)
@@ -112,8 +113,8 @@ def test_the_env_var_sets_the_launch_default(db_session, monkeypatch):
 
 # ------------------------------------------------ deleting a room's file
 
-def _registry_without(tmp_path, monkeypatch, drop: str):
-    """Point the registry at a copy of routes/ with one room removed."""
+def _registry_without_room(tmp_path, monkeypatch, drop: str):
+    """Point the registry at a copy of routes/ with one core room removed."""
     pkg = tmp_path / "routes_copy"
     shutil.copytree(ROUTES, pkg, ignore=shutil.ignore_patterns("__pycache__"))
     (pkg / f"{drop}.py").unlink()
@@ -124,19 +125,42 @@ def _registry_without(tmp_path, monkeypatch, drop: str):
 
     import pkgutil
     def sources():
-        return [(n, f"routes_copy.{n}")
+        return [(n, f"routes_copy.{n}", f"routes_copy.{n}")
                 for _, n, _ in pkgutil.iter_modules([str(pkg)])]
+
+    monkeypatch.setattr(registry, "_room_sources", sources)
+    registry.reset()
+    return registry
+
+
+def _registry_without_module(tmp_path, monkeypatch, drop: str):
+    """Point the registry at a copy of modules/ with one folder deleted —
+    which is exactly how a module is uninstalled (Aaron, A6)."""
+    root = tmp_path / "modules_copy"
+    shutil.copytree(MODULES, root,
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.rmtree(root / drop)
+    (root / "__init__.py").write_text("", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    for name in list(sys.modules):
+        if name.startswith(("modules.", "modules_copy")) or name == "modules":
+            del sys.modules[name]
+
+    def sources():
+        return [(p.name, f"modules_copy.{p.name}.manifest",
+                 f"modules_copy.{p.name}.router")
+                for p in sorted(root.iterdir())
+                if (p / "manifest.py").exists()]
 
     monkeypatch.setattr(registry, "_module_sources", sources)
     registry.reset()
     return registry
 
 
-@pytest.mark.parametrize("room", ["reader", "pimsleur", "goldlist", "drills"])
+@pytest.mark.parametrize("room", ["pimsleur", "goldlist", "drills"])
 def test_a_deleted_room_disappears_everywhere(tmp_path, monkeypatch, room):
-    reg = _registry_without(tmp_path, monkeypatch, room)
-    gone = {"reader": ["reader"], "pimsleur": ["pimsleur"],
-            "goldlist": ["goldlist"],
+    reg = _registry_without_room(tmp_path, monkeypatch, room)
+    gone = {"pimsleur": ["pimsleur"], "goldlist": ["goldlist"],
             "drills": ["cloze", "reorder", "stranger", "dictation"]}[room]
 
     ids = {m["id"] for m in reg.manifests()}
@@ -150,18 +174,121 @@ def test_a_deleted_room_disappears_everywhere(tmp_path, monkeypatch, room):
         assert reg.label(room_id) == (room_id, "#")
 
     # and the rest of the app is untouched
-    assert "chat" in ids and "atlas" in ids
+    assert "chat" in ids and "atlas" in ids and "reader" in ids
     assert len(reg.routers()) > 20
 
 
 def test_the_app_still_builds_with_a_room_missing(tmp_path, monkeypatch):
     """The whole point: no crash, and the unlock evaluation simply has one
     fewer room in it."""
-    reg = _registry_without(tmp_path, monkeypatch, "reader")
+    reg = _registry_without_room(tmp_path, monkeypatch, "pimsleur")
     from app.services import unlocks
     monkeypatch.setattr(unlocks, "_rules_provider", reg.unlock_rules)
-    assert "reader" not in unlocks.rules()
+    assert "pimsleur" not in unlocks.rules()
     assert "cloze" in unlocks.rules()
+
+
+# ------------------------------------------- deleting a module's FOLDER
+
+def test_a_module_is_discovered_from_its_folder():
+    """`modules/reader/manifest.py` is the only declaration the Reader has —
+    no entry in `app/`, nothing importing it by name."""
+    reader = registry.by_id("reader")
+    assert reader is not None and reader["module"] == "reader"
+    assert reader["unlock"] == {"familiar_plus": 150}
+    assert dict(registry.routers())["reader"] is not None
+
+
+def test_deleting_the_module_folder_removes_the_room(tmp_path, monkeypatch):
+    reg = _registry_without_module(tmp_path, monkeypatch, "reader")
+    ids = {m["id"] for m in reg.manifests()}
+    assert "reader" not in ids
+    assert "reader" not in reg.unlock_rules()
+    assert "reader" not in {m["id"] for m in reg.home_rooms()}
+    assert reg.label("reader") == ("reader", "#")
+    assert "reader" not in dict(reg.routers())
+    # the core rooms are untouched
+    assert {"chat", "atlas", "home"} <= ids
+
+
+def test_a_missing_module_is_never_pre_generated_for(tmp_path, monkeypatch):
+    """The scheduler tops buffers up every ten minutes and each top-up is a
+    paid LLM call. With the Reader's folder gone there is nothing to read
+    what it makes, so it must not run — money spent on content no room can
+    show is the invariant-7 failure, not a tidiness point."""
+    from app.services import scheduler, unlocks
+
+    reg = _registry_without_module(tmp_path, monkeypatch, "reader")
+    monkeypatch.setattr(unlocks, "_rules_provider", reg.unlock_rules)
+    asked: list[str] = []
+    monkeypatch.setattr(scheduler, "ensure",
+                        lambda kind, lang, count: asked.append(kind) or 0)
+
+    scheduler.top_up("de")             # not ja: skips the kanji top-up
+    assert "reader" not in asked
+    assert "drill2_cloze" in asked      # the rooms that are still here do run
+
+
+def test_the_app_serves_every_page_without_the_module(tmp_path, monkeypatch):
+    """No dead tile, no dead link, nothing 500s — driven through the real
+    app rather than the registry, because the dead link Home and the Daily
+    Set could each have shown lives in a template, not in a manifest."""
+    from fastapi.testclient import TestClient
+
+    from app.core.db import init_db
+    from app.main import create_app
+
+    _registry_without_module(tmp_path, monkeypatch, "reader")
+    init_db()
+    client = TestClient(create_app())
+
+    assert client.get("/reader").status_code == 404
+    for path in ("/", "/daily-set", "/atlas", "/chat"):
+        r = client.get(path, follow_redirects=False)
+        assert r.status_code in (200, 302, 307), f"{path} → {r.status_code}"
+        if r.status_code == 200:
+            assert "/reader" not in r.text, f"{path} still links to /reader"
+
+
+# ------------------------------------- the seams a module folder needs
+
+def test_a_module_template_resolves_by_plain_name():
+    """`render.page(..., "reader.html")` must not care where the room
+    lives — the ChoiceLoader is what makes a room liftable."""
+    from app.web import render
+    tpl = render.templates.env.get_template("reader.html")
+    assert MODULES.as_posix() in Path(tpl.filename).as_posix()
+
+
+def test_core_templates_are_searched_before_module_ones():
+    """A module adds screens; it must not shadow `base.html`."""
+    from app.web import render
+    first = render.templates.env.loader.loaders[0]
+    assert first.searchpath == [str(REPO / "app" / "web" / "templates")]
+
+
+def test_module_static_is_in_the_cache_buster():
+    """WebView2 caches static hard, so a module left out of the mtime scan
+    would ship its fixes to a cache that never expires."""
+    from app.web import render
+    newest = max(p.stat().st_mtime
+                 for d in MODULES.glob("*/static") for p in d.glob("*"))
+    assert int(render.STATIC_VERSION) >= int(newest)
+
+
+def test_a_module_prompt_loads():
+    from app.engine import prompts
+    assert "json" in prompts.load("ja", "generate_canon").lower()
+
+
+def test_no_module_prompt_shadows_a_core_one():
+    """Core is searched first, so a module prompt with a core prompt's name
+    would silently never load. Fail loudly instead."""
+    core = {p.stem for p in (REPO / "prompts").rglob("*.md")}
+    clashes = {p.stem for p in MODULES.rglob("prompts/**/*.md")} & core
+    assert not clashes, (
+        f"module prompts shadowed by core prompts of the same name: "
+        f"{sorted(clashes)} — a module ADDS tasks, it does not override them")
 
 
 # ------------------------------------------------- the card deck is shared

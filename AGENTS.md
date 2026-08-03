@@ -50,19 +50,22 @@ app/services/       capabilities— the behaviours rooms share, the only way
 app/web/            delivery    — routes, templates, JS. Sits on top; rooms
                                   never import rooms, never name a spine
                                   table, and stay thin.
+modules/<id>/       DROP-INS    — a room in a folder you can delete. Sits
+                                  where a room sits. Nothing in app/ imports
+                                  one; core finds them by name on disk.
 prompts/            versioned prompt artifacts, {lang}/ over shared/
-content/{lang}/     seed content (only `content/ja/canon.json` is curated)
 data/               ALL runtime state, gitignored, portable
 ```
 
-`tests/test_architecture_law.py` enforces all three laws. **The chain itself** — each layer may
+`tests/test_architecture_law.py` enforces all four laws. **The chain itself** — each layer may
 import itself and everything below it, nothing above — over every file in `app/`, counting deferred
 imports inside functions, because those are dependencies too. And over `app/web/routes/`: rooms
 never import rooms, and rooms never name a spine table. A room may name its **own** activity table (the complete
 allowlist is `OWN_TABLES`); everything else — lexicon, evidence, knowledge, content, cards, queues,
 chat, profiles — is reached through `app/services/` (or `core/estimator.py` and `core/evidence.py`, where
 the writes already live). That is what lets a room be lifted into its own module folder without dragging
-the schema with it.
+the schema with it. And **the module law**: nothing in `app/` imports `modules/`, and no module imports
+another module or a room — the two directions that would break "delete the folder and the app is fine".
 
 ## Local Contracts
 
@@ -231,8 +234,10 @@ fix a bug, ask which gate would have caught it and add that gate — that is why
 - [`prompts/AGENTS.md`](prompts/AGENTS.md) — the prompt artifacts and the shared-fallback layer
   that *is* multi-language support.
 - [`tests/AGENTS.md`](tests/AGENTS.md) — what each gate protects and how to add one.
+- [`modules/AGENTS.md`](modules/AGENTS.md) — the drop-in modules: the anatomy, the deletion
+  contract, and the seams core carries for them.
 - [`docs/AGENTS.md`](docs/AGENTS.md) — the narrative docs: intent, pedagogy, voice, measurements,
   history. Explicitly not contracts.
 
-Root-owned and deliberately without a child rail: `app/main.py`, `app/audits.py`, `content/`,
-`data/`, and the root files listed under Ownership.
+Root-owned and deliberately without a child rail: `app/main.py`, `app/audits.py`, `data/`,
+`conftest.py`, `pytest.ini`, and the root files listed under Ownership.

@@ -26,7 +26,7 @@ produces a working prompt.
 
 | File | Owns |
 |---|---|
-| `prompts.py` | `load(task, lang)` — reads `prompts/{lang}/{task}.md`, **falls back to `prompts/shared/`**, auto-fills `LANGUAGE_NAME` / `READING_HELP`. |
+| `prompts.py` | `load(task, lang)` — reads `prompts/{lang}/{task}.md`, **falls back to `prompts/shared/`**, auto-fills `LANGUAGE_NAME` / `READING_HELP`. `roots()` is the search path: core first, then each `modules/*/prompts` — a module adds tasks, it never shadows a core one. |
 | `envelope.py` | The envelope contract: `validate`, `canonicalize`, `known_rate`, `parse_llm_json`, `generate_validated`. Each takes `language` as a **required** argument — the engine is below the language layer and must never guess. |
 | `rulebook.py` | Japanese conventions enforced in code (`RULEBOOK_VERSION = "ja-0.1"`). Mirrors `prompts/ja/_rulebook.md`. |
 | `context.py` | The handovers between a service and the engine: `LearnerContext` (generators), `DrillContext` (drill sets, which need the whole hoard by status), `TurnContext` (a chat turn). Frozen, defaulted, plain data. |

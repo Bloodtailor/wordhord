@@ -22,7 +22,8 @@ REPO = Path(__file__).resolve().parents[1]
 
 def test_pyflakes_clean():
     out = subprocess.run(
-        [sys.executable, "-m", "pyflakes", "app/", "tests/"],
+        [sys.executable, "-m", "pyflakes", "app/", "tests/", "modules/",
+         "conftest.py"],
         capture_output=True, text=True, cwd=REPO)
     assert out.stdout.strip() == "", "pyflakes findings:\n" + out.stdout
 
@@ -33,7 +34,7 @@ APPEND_CHAIN = re.compile(
 
 def test_no_append_chain_in_frontend():
     offenders = []
-    for folder in ("app/web/static", "app/web/templates"):
+    for folder in ("app/web/static", "app/web/templates", "modules"):
         for p in (REPO / folder).rglob("*"):
             if p.suffix not in (".js", ".html"):
                 continue
@@ -64,7 +65,7 @@ JA_DEFAULT_EXEMPT = {"app/services/languages.py",   # the registry
 
 def test_no_hardcoded_ja_language_defaults():
     offenders = []
-    for folder in ("app", "tests"):
+    for folder in ("app", "tests", "modules"):
         for p in (REPO / folder).rglob("*"):
             if p.suffix not in (".py", ".js", ".html"):
                 continue
@@ -94,7 +95,7 @@ SIZED_SUFFIXES = (".py", ".js", ".html", ".css")
 
 def test_no_source_file_is_over_the_ceiling():
     oversized = []
-    for folder in ("app", "tests"):
+    for folder in ("app", "tests", "modules"):
         for p in sorted((REPO / folder).rglob("*")):
             if p.suffix not in SIZED_SUFFIXES or "__pycache__" in p.as_posix():
                 continue

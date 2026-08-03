@@ -38,6 +38,15 @@ def create_app() -> FastAPI:
     app.mount("/static", StaticFiles(
         directory=str(config.REPO_ROOT / "app" / "web" / "static")), name="static")
 
+    # A module's own JS/CSS, at /modules/<id>/static. `render.STATIC_VERSION`
+    # scans these directories too, so a module's fixes bust the cache like
+    # core's do.
+    for static_dir in sorted((config.REPO_ROOT / "modules").glob("*/static")):
+        module_id = static_dir.parent.name
+        app.mount(f"/modules/{module_id}/static",
+                  StaticFiles(directory=str(static_dir)),
+                  name=f"static-{module_id}")
+
     from app.services import scheduler
     scheduler.start_idle_loop()
     return app

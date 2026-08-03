@@ -112,8 +112,12 @@ outside world, not a capability the rooms share, and the engine has to be able t
 - `profile_archive.py` — restart/restore. Exports every learner row (found by *inspection* — any
   model with user + language columns) to `data/archives/`, wipes, reimports.
   `purge_generated_caches` is **restart-only**; restores keep caches.
-- `scheduler.py` — pre-generation. `top_up` fills each unlocked activity's buffer within
-  `spend.guard`, cheapest-per-minute-of-use first.
+- `scheduler.py` — pre-generation. `top_up` fills each buffer within `spend.guard`,
+  cheapest-per-minute-of-use first. Every `BUFFERS` entry names **the rooms that consume it**, and
+  a buffer no installed room consumes is skipped: a module is a folder anyone may delete, and
+  pre-generating for a room that is gone spends real money every ten minutes on content nothing
+  can show. It deliberately does *not* wait for the room to be unlocked — buffers fill ahead of
+  the threshold so a room is stocked the moment it opens.
 - `kanji/` — the JA kanji module, three concepts in three files (see below).
 
 ## Local Contracts

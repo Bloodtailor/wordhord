@@ -1,9 +1,12 @@
 """PRE-GENERATION scheduler — the feel-critical subsystem (build bible).
 
-Runs at session close + idle: for each unlocked consuming activity, tops up
-its buffer within spend.guard. Priority: cheapest-per-minute-of-use first.
+Runs at session close + idle: for each buffer whose room is installed, tops
+it up within spend.guard. Priority: cheapest-per-minute-of-use first.
 Everything it makes is envelope-validated before shelving. No activity ever
 blocks on generation except Chat (streamed) and on-demand retellings.
+
+It does NOT check whether the room is *unlocked* yet — buffers fill ahead of
+the threshold on purpose, so a room is stocked the moment it opens.
 """
 from __future__ import annotations
 
@@ -18,15 +21,19 @@ _lock = threading.Lock()
 _running = False
 
 BUFFERS = [
-    # (kind, target_count, generator) — cheapest-per-minute first
-    ("drill2_cloze", 10, "drill2"),    # one full set preloaded per drill
-    ("drill2_stranger", 10, "drill2"),
-    ("drill2_reorder", 10, "drill2"),
-    ("drill2_advice", 10, "drill2"),
-    ("drill_item", 20, "drills"),      # dojo + bidirectional still consume
-    ("reader", 2, "reader"),           # 2 original stories shelved
-    ("eavesdrop", 1, "eavesdrop"),     # stage 9 wires the generator
-    ("episode", 0, "episode"),         # stage 8: only when >= 15 due
+    # (kind, target_count, the rooms that consume it) — cheapest-per-minute
+    # first. A buffer no installed room consumes is not generated: a module
+    # is a folder anyone may delete, and pre-generating for a room that is
+    # gone would quietly spend real money every ten minutes on content
+    # nothing can show (rail invariant 7).
+    ("drill2_cloze", 10, ("cloze",)),   # one full set preloaded per drill
+    ("drill2_stranger", 10, ("stranger",)),
+    ("drill2_reorder", 10, ("reorder",)),
+    ("drill2_advice", 10, ("dictation",)),   # the Advice Line's unlock key
+    ("drill_item", 20, ("dojo", "bidirectional")),
+    ("reader", 2, ("reader",)),        # 2 original stories shelved
+    ("eavesdrop", 1, ("eavesdropper",)),
+    ("episode", 0, ("pimsleur",)),     # stage 8: only when >= 15 due
 ]
 
 
@@ -62,8 +69,10 @@ def top_up(lang: str):
             return
         _running = True
     try:
-        for kind, target, _gen in BUFFERS:
-            if target <= 0:
+        from app.services import unlocks
+        installed = unlocks.rules()      # the registry's room ids
+        for kind, target, rooms in BUFFERS:
+            if target <= 0 or not any(r in installed for r in rooms):
                 continue
             try:
                 ensure(kind, lang, target)

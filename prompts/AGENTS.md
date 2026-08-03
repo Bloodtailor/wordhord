@@ -9,14 +9,19 @@ Every prompt is a versioned repo artifact, not a string in the code. `engine/pro
 `services/languages.py` and nothing else; it runs the shared set immediately. Japanese has
 hand-tuned overrides only where it has earned them.
 
+This folder is the **core** set. A drop-in module keeps its own prompts in
+`modules/*/prompts/`, laid out identically; `prompts.roots` searches here first and the modules
+after. A module **adds** tasks and never shadows one of these — a same-named module prompt would
+silently never load, so the collision is a failing test (`tests/test_modules.py`).
+
 ## Ownership
 
-- `shared/` — the generic set every language runs. 32 files, plus the two includes
+- `shared/` — the generic set every language runs, plus the two includes
   `_envelope_schema.md` and `_rulebook_generic.md`.
 - `ja/` — 19 Japanese overrides, plus `_rulebook.md` (the ja-0.1 conventions, mirrored in code by
   `engine/rulebook.py`). Tasks with no `ja/` file resolve to `shared/` on purpose — including
-  `chips_only`, `facts_update`, `profile_update`, `hoard_portrait`, the canon prompts, the four
-  drill-set prompts, and `generate_script`.
+  `chips_only`, `facts_update`, `profile_update`, `hoard_portrait`, the four drill-set prompts,
+  and `generate_script`.
 
 `engine/prompts.py` auto-fills `LANGUAGE_NAME` and `READING_HELP`; the rest of the variables are
 the caller's.

@@ -14,8 +14,15 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-APP = Path(__file__).resolve().parents[1] / "app"
+REPO = Path(__file__).resolve().parents[1]
+APP = REPO / "app"
 ROUTES = APP / "web" / "routes"
+MODULES = REPO / "modules"
+
+
+def _module_files() -> list[Path]:
+    return [p for p in sorted(MODULES.rglob("*.py"))
+            if "__pycache__" not in p.parts and "tests" not in p.parts]
 
 # --------------------------------------------------------- the layer chain
 # Each layer may import itself and everything BELOW it. Nothing else.
@@ -106,6 +113,46 @@ def test_no_room_imports_room():
     assert not offenders, "rooms talking to rooms: " + "; ".join(offenders)
 
 
+# ------------------------------------------------------- the module law
+# A drop-in module sits where a room sits: on top of the whole chain. It may
+# use `app/`, it may use itself, and that is all. The two directions that
+# would break "delete the folder and the app is fine" are the ones tested.
+
+def test_app_never_imports_a_module():
+    """The core must not depend on a drop-in. Discovery is by NAME —
+    `registry._module_sources()` builds dotted paths from what is on disk —
+    precisely so that nothing in `app/` has a module in its import graph."""
+    offenders = []
+    for py in sorted(APP.rglob("*.py")):
+        for mod in _imports(py):
+            if mod == "modules" or mod.startswith("modules."):
+                offenders.append(f"{py.relative_to(REPO).as_posix()} -> {mod}")
+    assert not offenders, (
+        "app/ imports a drop-in module, so deleting its folder would break "
+        f"the core: {offenders}")
+
+
+def test_a_module_never_imports_a_room_or_another_module():
+    """Rooms never import rooms — the law does not weaken because a room
+    moved into its own folder."""
+    offenders = []
+    for py in _module_files():
+        own = py.relative_to(MODULES).parts[0]
+        rel = py.relative_to(REPO).as_posix()
+        for mod in _imports(py):
+            if mod.startswith("app.web.routes"):
+                offenders.append(f"{rel} -> {mod}")
+            if mod.startswith("modules.") and mod.split(".")[1] != own:
+                offenders.append(f"{rel} -> {mod}")
+        # `from ..other import x` is the same reach with a shorter spelling
+        for node in ast.walk(ast.parse(py.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.level > 1:
+                offenders.append(f"{rel} -> {'.' * node.level}"
+                                 f"{node.module or ''}")
+    assert not offenders, "modules talking to rooms or to each other: " + \
+        "; ".join(offenders)
+
+
 def test_copy_never_uses_banned_words():
     from app.services.localization import EN_STRINGS, voice_check
     bad = {k: voice_check(v) for k, v in EN_STRINGS.items() if voice_check(v)}
@@ -159,15 +206,19 @@ def _model_names(tree: ast.AST) -> set[str]:
 
 
 def _spine_tables() -> dict[str, set[str]]:
+    """Core rooms and drop-in modules alike — the law is what makes a room
+    liftable, so it does not stop applying once the room has been lifted."""
     found: dict[str, set[str]] = {}
-    for py in sorted(ROUTES.glob("*.py")):
-        if py.name == "__init__.py":
-            continue
+    rooms = [(py.stem, py) for py in sorted(ROUTES.glob("*.py"))
+             if py.name != "__init__.py"]
+    rooms += [(py.relative_to(MODULES).parts[0], py) for py in _module_files()]
+    for room, py in rooms:
         tables = _model_names(ast.parse(py.read_text(encoding="utf-8")))
-        tables -= OWN_TABLES.get(py.stem, set())
+        tables -= OWN_TABLES.get(room, set())
         if tables:
-            found[py.stem] = sorted(tables)
-    return found
+            found.setdefault(py.relative_to(REPO).as_posix(), set())
+            found[py.relative_to(REPO).as_posix()] |= tables
+    return {k: sorted(v) for k, v in found.items()}
 
 
 def test_no_room_reaches_past_services_into_the_spine():

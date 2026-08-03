@@ -2,8 +2,14 @@
 
 ## Purpose
 
-One module per room. Each owns its page, its API surface, and its own evidence writing. This
-replaces what were 27 separate activity specs; the pedagogy behind them is
+One file per room. Each owns its page, its API surface, and its own evidence writing.
+
+**Rooms are moving out.** The core rooms — Home, Chat, Basics Chat, Flashcards, the Black Book,
+the Atlas, Word Services, and the plumbing (onboarding, placement, settings, dev, media, health) —
+stay here forever. Everything else becomes a folder in [`modules/`](../../../modules/AGENTS.md),
+starting with the Reader; the rules below apply there unchanged. `PLAN.md` has the running order.
+
+This replaces what were 27 separate activity specs; the pedagogy behind them is
 [`docs/01-assessment-design.md`](../../../docs/01-assessment-design.md) and
 [`docs/04-experience-and-progression.md`](../../../docs/04-experience-and-progression.md).
 
@@ -37,13 +43,12 @@ exactly this reason.
 | `flashcards.py` | FSRS review of words the learner chose. Describe-an-edit (✎) proposes, the learner keeps or discards. | `revise_card` **writes nothing** — applying is a separate call. Review keyboard shortcuts must skip when focus is in an input. |
 | `black_book.py` | The learner's ritual object: suggest, keep, get out of the way. | No scheduler, no ratings, no evidence rows. An unstruck entry caps a word at `familiar`. |
 | `drills.py` | Cloze · Reorder · Spot the Stranger · The Advice Line. Sets of 10, generated ahead by the scheduler, playable offline. | The route **waits for an in-flight forge** — shipping an empty set is a race, not an edge case. Active sets persist per `drill_active:` key; only completion or an explicit `?fresh=1` regenerates. |
-| `daily_set.py` | A composer, not a room: one tap assembles today's micro-routine from what's unlocked. | Writes nothing of its own. |
+| `daily_set.py` | A composer, not a room: one tap assembles today's micro-routine from what's unlocked. | Writes nothing of its own. Each step names the **room id** it sends you to and is dropped if that room is not installed — it is the one place that can hand out a dead link to a deleted module. |
 
 ### Reading, listening, speech
 
 | Room | What it is | Notes that bite |
 |---|---|---|
-| `reader.py` | **One** reading room — graded reading, the annotation layer, and karaoke listen-along, unified. Planning-first chapter generation, real continuation, sentence-safe pagination, per-language expandable canon. | `content.retelling_of` groups attempts at a work; `content.story_id` groups the chapters of *one* attempt. Pre-v6 rows are singleton `legacy:` stories and must never be offered continuation. Chapter generation and karaoke prep are background jobs. |
 | `listening.py` | Extensive listening — long fitted audio at +1. | **The reference background-job caller** — `jobs.start(...)` plus a `/api/listening/job` endpoint that just returns `jobs.status(key)`. Its synchronous version froze the entire event loop. |
 | `eavesdropper.py` | Two natives at real speed; a reveal ladder from blur to caught. Decoding is tap-per-contraction. | Topics come from *interests*, never personal facts. `make()` still generates synchronously — convert it if it ever freezes the app. |
 | `pimsleur.py` | Hands-free ten-minute audio lessons with expanding pauses. | Production evidence is tagged self-reported-weak, honestly. Whole-episode WAV is stitched by `services/lesson_audio.py`. |
