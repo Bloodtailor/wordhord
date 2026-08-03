@@ -14,8 +14,8 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 
 from app.platform import language_registry
 from app.core.db import session_scope
-from app.engine import prompts, twopass
-from app.services import languages, memories, transcript
+from app.engine import prompts
+from app.services import conversation, languages, memories, transcript
 from app.platform import providers
 from app.web import render
 
@@ -149,7 +149,7 @@ def stream(lang: str = Depends(render.lang_param), user: int = 1):
 @router.post("/api/basics/annotate/{msg_id}")
 def annotate(msg_id: int, lang: str = Depends(render.lang_param), user: int = 1):
     try:
-        result = twopass.annotate_teacher_turn(user, lang, msg_id)
+        result = conversation.annotate_teacher_turn(user, lang, msg_id)
     except Exception as e:
         return {"error": "annotate_failed", "detail": str(e)[:200]}
     if result.get("chips"):
@@ -179,7 +179,7 @@ async def send(req: Request):
 
     def retro():
         try:
-            res = twopass.annotate_student_reply(user, lang, msg_id, prev_text)
+            res = conversation.annotate_student_reply(user, lang, msg_id, prev_text)
             # sponsor override (session 6): the rewrite card shows at EVERY
             # stage — at S0 an English message earns its full target-language
             # rendering, which IS the sandwich lesson (supersedes the

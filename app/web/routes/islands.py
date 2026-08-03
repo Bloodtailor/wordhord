@@ -83,9 +83,9 @@ async def build(req: Request):
         sentences = json.loads(raw).get("sentences", [])[:10]
     except json.JSONDecodeError:
         return {"error": "generation failed"}
-    from app.engine import twopass
-    twopass.annotate_batch([x["text"] for x in sentences], lang,
-                           store_kind="island_sentence")
+    from app.services import authoring
+    authoring.annotate_and_store([x["text"] for x in sentences], lang,
+                                 "island_sentence")
     with session_scope() as s:
         isl = Island(user=user, language=lang, name=topic,
                      sentences=sentences, fluency={"reps": {}})

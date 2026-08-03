@@ -49,24 +49,7 @@ def _app_imports(tree: ast.AST) -> set[str]:
     return found
 
 
-# The engine still reaches up into services in these files: they fetch
-# their own learner context and persist their own output, which is
-# orchestration and belongs to a service. Step 5c-2 of the module plan is
-# emptying this list — the reader, the drill batch, the eavesdrop and the
-# listening episode now take a `LearnerContext` and hand an envelope back,
-# with `services/authoring.py` doing the gathering and the storing.
-#
-# What is left is the two hardest: the drill SET generators (which build
-# their own four-part prompt context) and the two-pass chat machinery. The
-# list may only shrink — a new file fails immediately, and a file that has
-# been fixed must be struck off.
-INVERSION_DEBT = {
-    "engine/generators/drill_sets.py": {"services"},
-    "engine/twopass.py": {"services"},
-}
-
-
-def _upward_imports() -> dict[str, set[str]]:
+def _upward_imports() -> dict[str, list[str]]:
     found = {}
     for py in sorted(APP.rglob("*.py")):
         layer = _layer_of(py)
@@ -75,29 +58,25 @@ def _upward_imports() -> dict[str, set[str]]:
         tree = ast.parse(py.read_text(encoding="utf-8"))
         up = _app_imports(tree) - ALLOWED[layer]
         if up:
-            found[py.relative_to(APP).as_posix()] = up
+            found[py.relative_to(APP).as_posix()] = sorted(up)
     return found
 
 
 def test_layers_only_depend_downward():
-    actual = _upward_imports()
-    offenders = {f: sorted(up - INVERSION_DEBT.get(f, set()))
-                 for f, up in actual.items()
-                 if up - INVERSION_DEBT.get(f, set())}
+    """No exceptions, and there is no list to add one to.
+
+    Step 5c-1 built the chain and started this as a ratchet over five
+    engine files that reached up into `app/services/` to fetch their own
+    context and store their own output. Step 5c-2 inverted all five, so
+    the ratchet is gone and this is simply the law.
+    """
+    offenders = _upward_imports()
     assert not offenders, (
         "the layer chain runs core → platform → engine → services → web, and "
-        f"these imports point back up it: {offenders}")
-
-
-def test_the_inversion_debt_is_honest():
-    """A file that has been inverted must be struck from the list, or the
-    ratchet stops meaning anything."""
-    actual = _upward_imports()
-    stale = {f: sorted(up - actual.get(f, set()))
-             for f, up in INVERSION_DEBT.items()
-             if up - actual.get(f, set())}
-    assert not stale, (
-        f"INVERSION_DEBT lists imports that are already gone: {stale}")
+        f"these imports point back up it: {offenders}\n"
+        "A generator takes a context and returns an envelope; the service "
+        "that called it does the gathering and the storing "
+        "(see app/services/authoring.py).")
 
 
 def _imports(path: Path) -> list[str]:

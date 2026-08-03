@@ -87,10 +87,10 @@ def _envelope_items(items: dict, language: str):
                 texts.append(opt)
 
     def worker():
-        from app.engine import twopass
+        from app.services import authoring
         try:
-            twopass.annotate_batch([t for t in texts if t][:40], language,
-                                   store_kind="placement_item")
+            authoring.annotate_and_store([t for t in texts if t][:40],
+                                         language, "placement_item")
         except Exception:
             pass
 

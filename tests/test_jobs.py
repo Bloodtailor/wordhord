@@ -149,7 +149,8 @@ def test_a_truncated_episode_script_says_why(wired):
     is flaky at the token ceiling, so the job must at least say so."""
     import json as _json
 
-    from app.web.routes.pimsleur import EpisodeUnusable, _script_from
+    from app.engine.generators.episode import (EpisodeUnusable,
+                                               _script_from)
 
     short = _json.dumps({"title": "T", "segments": [{"type": "narrator",
                                                      "text": "x"}] * 3})

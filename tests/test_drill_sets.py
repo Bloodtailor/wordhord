@@ -1,5 +1,7 @@
-"""Second-generation drill sets (engine/generators/drill_sets). No network —
-LLMs are fakes; annotation runs local-first against the in-memory DB."""
+"""Second-generation drill sets: the engine drafts, `services/authoring.py`
+gathers the context and shelves the result. The tests drive the real path
+(authoring), because that is what a room calls. No network — the LLMs are
+fakes and annotation runs local-first against the in-memory DB."""
 from __future__ import annotations
 
 import json
@@ -11,6 +13,7 @@ from sqlalchemy import select
 from app.core.models import Content
 from app.engine import localtok
 from app.engine.generators import drill_sets
+from app.services import authoring
 
 ja = pytest.mark.skipif(not localtok.available("ja"),
                         reason="sudachipy not installed")
@@ -28,12 +31,13 @@ def wired(db_session, monkeypatch):
     @contextmanager
     def scope():
         yield db_session
-    import app.engine.generators as gen_pkg   # _known_sample's sessions
-    from app.engine import twopass
-    for mod in (drill_sets, annotate, gen_pkg, twopass, wing_pool):
+    import app.engine.generators as gen_pkg
+    # `twopass` is NOT in this list any more: the two-pass engine stopped
+    # opening sessions when the turn moved to `services/conversation.py`.
+    for mod in (authoring, annotate, gen_pkg, wing_pool):
         monkeypatch.setattr(mod, "session_scope", scope)
     monkeypatch.setattr(core_db, "session_scope", scope)
-    # _known_sample falls back to the wing pool when known words are thin
+    # the known sample falls back to the wing pool when known words are thin
     # (true here — these fixtures seed no lexemes) — pre-cache an empty pool
     # so ensure_pool() never reaches for the real generation LLM.
     set_state(db_session, "wing_pool:ja", {"emoji": {}, "kana": {}, "ids": []})
@@ -75,7 +79,7 @@ def test_cloze_set_validates_and_stores(wired):
              "distractors": ["a", "b"]},
         ]}, ensure_ascii=False)
 
-    stored = drill_sets.gen_cloze_set("ja", llm=llm)
+    stored = authoring.drill_set("cloze", "ja", llm=llm)
     assert stored == 1
     row = _rows(wired, "drill2_cloze")[0]
     meta = row.envelope["meta"]["drill2"]
@@ -94,7 +98,7 @@ def test_stranger_set_marks_clickable_span(wired):
              "why": "に marks the destination."},
         ]}, ensure_ascii=False)
 
-    assert drill_sets.gen_stranger_set("ja", llm=llm) == 1
+    assert authoring.drill_set("stranger", "ja", llm=llm) == 1
     meta = _rows(wired, "drill2_stranger")[0].envelope["meta"]["drill2"]
     tiles = [t["t"] for t in meta["tiles"]]
     assert tiles[meta["wrong_from"]] == "で"
@@ -111,7 +115,7 @@ def test_reorder_set_keeps_extras_out_of_order(wired):
              "extras": ["猫", "学校", "犬"]},   # 犬 IS in the sentence: dropped
         ]}, ensure_ascii=False)
 
-    assert drill_sets.gen_reorder_set("ja", llm=llm) == 1
+    assert authoring.drill_set("reorder", "ja", llm=llm) == 1
     meta = _rows(wired, "drill2_reorder")[0].envelope["meta"]["drill2"]
     assert "犬" in meta["order"] and "犬" not in meta["extras"]
     assert set(meta["extras"]) == {"猫", "学校"}
@@ -138,7 +142,7 @@ def test_advice_set_requires_exactly_one_genuine(wired):
                 {"text": "b", "genuine": True}]},
         ]}, ensure_ascii=False)
 
-    assert drill_sets.gen_advice_set("ja", llm=llm) == 1
+    assert authoring.drill_set("advice", "ja", llm=llm) == 1
     meta = _rows(wired, "drill2_advice")[0].envelope["meta"]["drill2"]
     assert len(meta["options"]) == 3
     assert meta["options"][meta["right"]]["text"] == \
@@ -164,7 +168,7 @@ def test_hoard_block_lists_every_status(db_session):
         made[status] = lx
     s.add(BlackBook(user=1, language="ja", lexeme=made["learning"].id))
     s.flush()
-    block = drill_sets._hoard_block(s, 1, "ja")
+    block = authoring._hoard_block(s, 1, "ja")
     assert "MASTERED (use freely): 犬" in block
     assert "FAMILIAR (good to reinforce): 猫" in block
     assert "LEARNING (actively acquiring — weave these in): 鳥" in block
@@ -176,8 +180,8 @@ def test_hoard_block_lists_every_status(db_session):
 def test_active_set_persists_and_resumes(wired, monkeypatch):
     from app.web.routes import drills as dr
     monkeypatch.setattr(dr, "session_scope",
-                        drill_sets.session_scope)   # already routed to test DB
-    monkeypatch.setattr(drill_sets, "kick_refill_async",
+                        authoring.session_scope)   # already routed to test DB
+    monkeypatch.setattr(authoring, "kick_drill_refill_async",
                         lambda *a, **k: None)
 
     def llm(_m):
@@ -187,7 +191,7 @@ def test_active_set_persists_and_resumes(wired, monkeypatch):
             ensure_ascii=False)
 
     for _ in range(3):   # 30 buffered items: serve/serve-fresh never forge
-        drill_sets.gen_cloze_set("ja", llm=llm)
+        authoring.drill_set("cloze", "ja", llm=llm)
 
     first = dr.drill_set("cloze", "ja", 1)
     assert len(first["items"]) == 10 and first["resume"] is None
@@ -228,8 +232,8 @@ def test_ensure_buffer_skips_when_full(wired):
              "distractors": ["A", "B"]} for k in range(10)]},
             ensure_ascii=False)
 
-    assert drill_sets.ensure_buffer("cloze", "ja", min_items=10, llm=llm) > 0
+    assert authoring.ensure_drill_buffer("cloze", "ja", min_items=10, llm=llm) > 0
     assert calls["n"] == 1
     # buffer full now — no further generation
-    assert drill_sets.ensure_buffer("cloze", "ja", min_items=10, llm=llm) == 0
+    assert authoring.ensure_drill_buffer("cloze", "ja", min_items=10, llm=llm) == 0
     assert calls["n"] == 1

@@ -118,6 +118,25 @@ def known_rate(env: dict, known_check: Callable[[dict], bool]) -> float:
     return sum(1 for t in content if known_check(t)) / len(content)
 
 
+def lexeme_id_for(env: dict, surface: str) -> int | None:
+    """Which lexeme a surface string resolved to inside this envelope.
+
+    An exact token match first, then the smallest token the surface
+    contains — a drill target is often a conjugated form whose token is a
+    substring of what the model called the target.
+    """
+    if not surface:
+        return None
+    for tok in env.get("tokens", []):
+        if tok.get("surface") == surface and tok.get("lexeme_id"):
+            return tok["lexeme_id"]
+    for tok in env.get("tokens", []):
+        if tok.get("lexeme_id") and tok.get("surface") \
+                and tok["surface"] in surface:
+            return tok["lexeme_id"]
+    return None
+
+
 def parse_llm_json(raw: str) -> dict:
     """LLM output → dict, tolerating markdown fences and truncated closers."""
     raw = raw.strip()

@@ -153,15 +153,8 @@ async def annotate_text(req: Request):
     text = (b.get("text") or "").strip()[:500]
     if not text:
         return {"error": "empty"}
-    from app.services import content_pool
-    with session_scope() as s:
-        row = content_pool.by_text(s, lang, text, kind="ui_text")
-        if row is not None:
-            return {"envelope": words.decorate_envelope(
-                s, user, dict(row.envelope), lang)}
-    from app.engine import twopass
-    envs = twopass.annotate_batch([text], lang, store_kind="ui_text")
-    env = envs[0] if envs else None
+    from app.services import authoring
+    env = authoring.annotated_ui_text(lang, text)
     if env is None:
         return {"error": "annotate_failed"}
     with session_scope() as s:

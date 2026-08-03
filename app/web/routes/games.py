@@ -14,7 +14,8 @@ from app.core import config, evidence
 from app.core.db import get_state, session_scope, set_state
 from app.engine import envelope as eng_envelope
 from app.engine import identity, prompts
-from app.services import celebrations, content_pool, languages, wing_pool
+from app.services import (authoring, celebrations, content_pool, languages,
+                          wing_pool)
 from app.platform import providers
 from app.web import render
 
@@ -257,7 +258,6 @@ def _gen_rounds(game: str, lang: str, user: int, extra: str = "") -> dict:
 def _envelope_rounds(game: str, lang: str, data: dict):
     """No-raw-text law: every multi-word TL string in a round batch passes
     the envelope and enters the pool (DECISIONS-BUILD batch form)."""
-    from app.engine import twopass
     texts = []
     if game == "rush":
         texts = ["".join(x["words"]) for x in data.get("sentences", [])]
@@ -273,7 +273,7 @@ def _envelope_rounds(game: str, lang: str, data: dict):
 
         def worker():
             try:
-                twopass.annotate_batch(texts, lang, store_kind=f"wing_{game}")
+                authoring.annotate_and_store(texts, lang, f"wing_{game}")
             except Exception:
                 pass  # rounds still playable; batch re-annotates on refresh
 
@@ -385,7 +385,6 @@ def _gen_picture_rounds(lang: str, user: int) -> dict:
 
 def _envelope_picture_scenes(lang: str, scenes: list[dict]):
     """No-raw-text law: every multi-word TL string enters the pool."""
-    from app.engine import twopass
     texts = [t for sc in scenes for st in sc.get("steps", [])
              if (t := st.get("q", ""))]
     if not texts:
@@ -394,7 +393,7 @@ def _envelope_picture_scenes(lang: str, scenes: list[dict]):
 
     def worker():
         try:
-            twopass.annotate_batch(texts, lang, store_kind="wing_picture")
+            authoring.annotate_and_store(texts, lang, "wing_picture")
         except Exception:
             pass  # rounds still playable; batch re-annotates on refresh
 

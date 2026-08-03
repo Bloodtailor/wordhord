@@ -44,6 +44,16 @@ def around(s: OrmSession, user: int, language: str, chat: str, msg_id: int,
         .order_by(ChatMessage.id.desc()).limit(limit)).scalars())[::-1]
 
 
+def before(s: OrmSession, user: int, language: str, chat: str, msg_id: int,
+           limit: int = 6) -> list[ChatMessage]:
+    """The turns leading up to but NOT including one message, oldest first
+    — the conversation a reply was written into."""
+    return list(s.execute(select(ChatMessage).where(
+        ChatMessage.user == user, ChatMessage.language == language,
+        ChatMessage.chat == chat, ChatMessage.id < msg_id)
+        .order_by(ChatMessage.id.desc()).limit(limit)).scalars())[::-1]
+
+
 def last_teacher(s: OrmSession, user: int, language: str,
                  chat: str = MAIN) -> ChatMessage | None:
     """What the teacher said last — the thing a student reply is a reply
@@ -51,6 +61,17 @@ def last_teacher(s: OrmSession, user: int, language: str,
     return s.execute(select(ChatMessage).where(
         ChatMessage.user == user, ChatMessage.language == language,
         ChatMessage.chat == chat, ChatMessage.role == "teacher")
+        .order_by(ChatMessage.id.desc())).scalars().first()
+
+
+def last_teacher_before(s: OrmSession, user: int, language: str, chat: str,
+                        msg_id: int) -> ChatMessage | None:
+    """The teacher turn a given message was replying to — the one whose
+    words a coherent reply is evidence of having understood."""
+    return s.execute(select(ChatMessage).where(
+        ChatMessage.user == user, ChatMessage.language == language,
+        ChatMessage.chat == chat, ChatMessage.role == "teacher",
+        ChatMessage.id < msg_id)
         .order_by(ChatMessage.id.desc())).scalars().first()
 
 

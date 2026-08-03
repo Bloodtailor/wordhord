@@ -41,9 +41,8 @@ def ensure(kind: str, lang: str, count: int) -> int:
     from app.services import authoring
     added = 0
     if kind.startswith("drill2_"):
-        from app.engine.generators import drill_sets
-        added = drill_sets.ensure_buffer(kind.removeprefix("drill2_"),
-                                         lang, min_items=count)
+        added = authoring.ensure_drill_buffer(kind.removeprefix("drill2_"),
+                                              lang, min_items=count)
     elif kind == "drill_item":
         added = authoring.drill_items(lang, n=min(10, count - have))
     elif kind == "reader":

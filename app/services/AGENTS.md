@@ -33,10 +33,14 @@ outside world, not a capability the rooms share, and the engine has to be able t
   `all_of_kind` (the Reader's whole shelf, which is grouped into stories and so cannot be
   truncated) / `recent` / `by_text` (the `ui_text` annotation cache) / `chapters_for_story` /
   `consume` / `buffer_count`.
-- `authoring.py` — **the seam between a room and the content machinery.** `learner_context`
-  gathers everything a generator is allowed to know (in one session, before any provider call),
-  then `reader_chapter` / `drill_items` / `eavesdrop` / `listening_episode` run the generator and
-  shelve what comes back. **A room calls these; a room never imports a generator** — that is what
+- `authoring.py` — **the seam between a room and the content machinery.** `learner_context` /
+  `drill_context` gather everything a generator is allowed to know (in one session, before any
+  provider call), then `reader_chapter` / `drill_items` / `drill_set` / `eavesdrop` /
+  `listening_episode` / `pimsleur_episode` run the generator and shelve what comes back. Also
+  `annotate_and_store` (the no-raw-text path for text a room made) and `annotated_ui_text` (the
+  `ui_text` cache — each unique string annotates once for the life of the database), plus the
+  drill buffers, which are single-flight per kind+language so a page load and a set-fetch never
+  stack generations. **A room calls these; a room never imports a generator** — that is what
   lets a room move into a module folder without dragging the engine with it. `want_facts` is
   opt-in because the student-facts document is personal: an original story may be flavoured by it,
   a retelling follows the work, and the strangers in an eavesdrop must never see it.
@@ -55,13 +59,19 @@ outside world, not a capability the rooms share, and the engine has to be able t
   `commonest_sense` / `gloss`. Two orderings had grown up under one name: `primary_sense` is the
   earliest recorded meaning (what a gloss surface shows — it does not move under the learner) and
   `commonest_sense` is the most attested (what a definition should describe).
-- `transcript.py` — **the conversations.** `recent` / `around` / `last_teacher` /
-  `student_turns` / `get` / `add` / `clear`. **Reads come back oldest-first**; the query has to run
+- `transcript.py` — **the conversations.** `recent` / `around` / `before` / `last_teacher` /
+  `last_teacher_before` / `student_turns` / `get` / `add` / `clear`. **Reads come back oldest-first**; the query has to run
   newest-first to take the last N, and five rooms each reversed it by hand.
 - `profiles.py` — **who the learner is.** `active` / `started` / `all_runs` / `by_id` / `create` /
   `user` / `native_language`, plus the `Language` settings rows. `active` filters
   `archived == False` and that is the whole point — an archived run's rows stay in the database
   forever so a restore can be lossless.
+- `conversation.py` — **a chat turn, start to finish.** `turn_context` gathers what the teacher
+  needs to speak, `converse_stream` streams pass 1, `annotate_teacher_turn` and
+  `annotate_student_reply` run pass 2 and write down what it meant — the envelope onto the message,
+  exposure and produce evidence, the coherence credit that upgrades the previous turn's *unclicked*
+  words, the register ladder, and the unlock check. `close_session` keeps the last-session snapshot.
+  Chat is the sun of the app and all of this used to live inside the engine.
 - `unlocks.py` — evaluates each room's own precondition. It does **not** own the thresholds and
   must not import the web layer to find them: `main.py` calls `set_rules_provider(...)` with the
   registry's collector. `dev_unlock_all()` is the testing bypass (env default,

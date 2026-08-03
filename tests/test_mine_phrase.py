@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from app.core.models import Card, Profile
-from app.engine import twopass
+from app.services import conversation
 from app.services import words
 
 PARAGRAPH = ("昨日は雨でした。今日は公園で犬と遊びました。とても楽しかったです。")
@@ -235,7 +235,7 @@ def test_translate_descends_the_register(db_session):
     db_session.add(prof)
     db_session.flush()
     # what /api/chat/translate posts on a fresh translation
-    twopass.update_register(db_session, prof, reveal_rate=None,
+    conversation.update_register(db_session, prof, reveal_rate=None,
                             coherent=None, said_confused=True)
     assert prof.register == 1
     assert (prof.trigger_snapshot or {}).get("reg_good_turns") == 0

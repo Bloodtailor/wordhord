@@ -15,11 +15,12 @@ result is shelved — `services/authoring.py` gathers the first two and does the
 is frozen plain data on purpose: there is nothing in it the engine could use to go fetching more.
 When a generator needs something new, add a field and fill it in `authoring.py`.
 
-**Two files still import `app/services/`**, listed in
-`tests/test_architecture_law.py::INVERSION_DEBT`: `generators/drill_sets.py` (which builds its own
-four-part prompt context) and `twopass.py` (which also keeps its own `ChatMessage` queries rather
-than going through `services/transcript.py`). Step 5c-2b inverts both and empties the list. It may
-only shrink — a new file fails the suite immediately.
+**Nothing here imports `app/services/`, and there is no exception list.** `twopass.py` is
+generation only — the turn (transcript, evidence, unlocks, the register ladder) belongs to
+`services/conversation.py`. `tests/test_engine_is_pure.py` is the behavioural half of that rule:
+no engine file opens a database session (three named exceptions, each with its reason), the
+context types are frozen plain data so a generator cannot go fetching, and a default context still
+produces a working prompt.
 
 ## Ownership
 
@@ -28,12 +29,12 @@ only shrink — a new file fails the suite immediately.
 | `prompts.py` | `load(task, lang)` — reads `prompts/{lang}/{task}.md`, **falls back to `prompts/shared/`**, auto-fills `LANGUAGE_NAME` / `READING_HELP`. |
 | `envelope.py` | The envelope contract: `validate`, `canonicalize`, `known_rate`, `parse_llm_json`, `generate_validated`. Each takes `language` as a **required** argument — the engine is below the language layer and must never guess. |
 | `rulebook.py` | Japanese conventions enforced in code (`RULEBOOK_VERSION = "ja-0.1"`). Mirrors `prompts/ja/_rulebook.md`. |
-| `context.py` | `LearnerContext` — the handover between a service and a generator. Frozen, defaulted, plain data. |
+| `context.py` | The handovers between a service and the engine: `LearnerContext` (generators), `DrillContext` (drill sets, which need the whole hoard by status), `TurnContext` (a chat turn). Frozen, defaulted, plain data. |
 | `identity.py` | Token → lexeme resolution, steps 0–3, near-miss arbitration, MWE and kanji-link registration. `ensure_grammar(s, language, canonical_id, …)` is the one place grammar-point identity is decided — the Eavesdropper's decoder used to mint its own rows beside it. |
 | `localtok.py` | Offline tokenization. |
 | `annotate.py` | Local-first annotation: local tokens matched read-only against the database, one small LLM call for the rest. |
-| `twopass.py` | Chat: `converse_stream` (pass 1) and `annotate_teacher_turn` / `annotate_student_reply` / `annotate_batch` (pass 2), plus `update_register` and `close_session`. |
-| `generators/` | Parent-owned, no child rail. `__init__.py` drafts reader chapters and drill items; `eavesdrop.py` and `extensive_listening.py` draft two-voice scripts; `drill_sets.py` holds the four drill set generators and their buffer. Every `draft_*` returns an envelope and stores nothing. |
+| `twopass.py` | Chat, speaking only: `build_converse_messages` / `stream_turn` (pass 1), `draft_teacher_turn` / `draft_student_reply` / `annotate_batch` (pass 2), and `register_step` — the ladder as arithmetic, testable without a database. |
+| `generators/` | Parent-owned, no child rail. `__init__.py` drafts reader chapters and drill items; `eavesdrop.py` and `extensive_listening.py` draft two-voice scripts; `episode.py` drafts a Pimsleur audio lesson (and raises `EpisodeUnusable` with the reason when the script runs into the token ceiling); `drill_sets.py` drafts the four drill sets. Every `draft_*` returns envelopes and stores nothing. |
 
 ## Local Contracts
 

@@ -3,17 +3,12 @@ recall. NL narrator prompts are the documented audio exception. Generation:
 on-demand button + auto when ≥15 due items (scheduler hook)."""
 from __future__ import annotations
 
-import json
-
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse
 
 from app.core import evidence
 from app.core.db import get_state, session_scope
-from app.engine import envelope as eng_envelope
-from app.engine import prompts
-from app.services import content_pool, frontier, jobs, languages, profiles
-from app.platform import providers
+from app.services import content_pool, frontier, jobs, languages
 from app.web import render
 
 router = APIRouter()
@@ -55,81 +50,11 @@ async def generate(req: Request):
     lang, user = languages.req_lang(b), b.get("user", 1)
 
     def work():
-        cid = _generate_episode(lang, user)
+        from app.services import authoring
+        cid = authoring.pimsleur_episode(lang, user)
         return {"content_id": cid} if cid else None
 
     return jobs.start(jobs.key("episode", user, lang), work)
-
-
-EPISODE_MAX_TOKENS = 8000
-MIN_SEGMENTS = 20
-
-
-class EpisodeUnusable(RuntimeError):
-    """The model answered but the script can't be used. Raised, not returned
-    as None, so the reason reaches the poll state — a bare "failed" after a
-    full-price generation call tells the learner (and the next session)
-    nothing about what went wrong."""
-
-
-def _script_from(raw: str) -> dict:
-    """Parse an episode script and say plainly why it isn't usable.
-
-    Both failures here are the same underlying event: a long script runs
-    into the token ceiling and stops mid-JSON. `parse_llm_json` repairs the
-    brackets, so it usually surfaces as a short segment list rather than a
-    parse error.
-    """
-    try:
-        script = eng_envelope.parse_llm_json(raw)
-    except (json.JSONDecodeError, ValueError) as e:
-        raise EpisodeUnusable(
-            f"the episode script came back unreadable after {len(raw)} "
-            f"characters ({e}) — the model most likely ran into the "
-            f"{EPISODE_MAX_TOKENS}-token ceiling mid-script") from e
-    segments = script.get("segments", [])
-    if len(segments) < MIN_SEGMENTS:
-        raise EpisodeUnusable(
-            f"the episode script stopped short — {len(segments)} segments "
-            f"from {len(raw)} characters, and an episode needs at least "
-            f"{MIN_SEGMENTS}")
-    return script
-
-
-def _generate_episode(lang: str, user: int) -> int | None:
-    # TODO(5c-2b): an episode is authored, not routed — this belongs in
-    # `services/authoring.py` beside the other generators.
-    from app.services import authoring
-    known_sample = authoring.learner_context(lang, user).known_sample
-    with session_scope() as s:
-        due = frontier.frontier(s, 15, "due", lang, user)
-        narrator_lang = profiles.native_language(s, user)
-        native = languages.native_name(s, user)
-        due_ids = [w.id for w in due]
-    due_words = "・".join(w.lemma for w in due) or "基本のあいさつ"
-    raw = providers.deepseek_chat(
-        [{"role": "user", "content": prompts.load(
-            lang, "generate_episode", DUE_WORDS=due_words,
-            KNOWN_SAMPLE=known_sample,
-            NATIVE_NAME=native)}],
-        json_mode=True, temperature=0.7,
-        max_tokens=EPISODE_MAX_TOKENS)["text"]
-    script = _script_from(raw)
-    segments = script["segments"]
-    ja_lines = [sg["text"] for sg in segments
-                if sg.get("type") == "target" and sg.get("text")]
-    from app.engine import twopass
-    # no-raw-text law: unique JA lines pass the envelope in one batch
-    uniq = list(dict.fromkeys(ja_lines))[:30]
-    twopass.annotate_batch(uniq, lang)
-    env = {"text": " ".join(uniq)[:2000], "tokens": [],
-           "meta": {"episode_title": script.get("title", "Episode"),
-                    "segments": segments, "language": lang,
-                    "narrator_lang": narrator_lang,
-                    "due_lexeme_ids": due_ids}}
-    with session_scope() as s:
-        return content_pool.store(s, env, "episode", lang, verified=True,
-                                  provenance={"generator": "pimsleur"}).id
 
 
 @router.get("/api/pimsleur/job")

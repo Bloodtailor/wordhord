@@ -11,8 +11,9 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from app.core.db import session_scope
-from app.engine import prompts, twopass
-from app.services import cards, languages, memories, transcript
+from app.engine import prompts
+from app.services import (cards, conversation, languages, memories,
+                          transcript)
 from app.platform import providers
 from app.web import render
 
@@ -67,7 +68,7 @@ async def send(req: Request):
 
     def retro():
         try:
-            twopass.annotate_student_reply(user, lang, msg_id, prev_text)
+            conversation.annotate_student_reply(user, lang, msg_id, prev_text)
         except Exception:
             pass  # underdetermined/offline: reply stays plain, never blocks
         try:
@@ -89,7 +90,7 @@ def stream(chat: str = "main", lang: str = Depends(render.lang_param), user: int
     def gen():
         text_parts = []
         try:
-            for chunk in twopass.converse_stream(user, lang, chat):
+            for chunk in conversation.converse_stream(user, lang, chat):
                 if chunk.get("delta"):
                     text_parts.append(chunk["delta"])
                     yield "data: " + json.dumps({"delta": chunk["delta"]},
@@ -117,7 +118,7 @@ def stream(chat: str = "main", lang: str = Depends(render.lang_param), user: int
 def annotate(msg_id: int, lang: str = Depends(render.lang_param), user: int = 1):
     """Pass 2 on a teacher turn (also the history-repair path)."""
     try:
-        return twopass.annotate_teacher_turn(user, lang, msg_id)
+        return conversation.annotate_teacher_turn(user, lang, msg_id)
     except Exception as e:
         return {"error": "annotate_failed", "detail": str(e)[:200]}
 
@@ -149,7 +150,7 @@ async def queue_pattern(req: Request):
 async def close(req: Request):
     b = await req.json()
     lang = languages.req_lang(b)
-    twopass.close_session(b.get("user", 1), lang, b.get("chat", "main"))
+    conversation.close_session(b.get("user", 1), lang, b.get("chat", "main"))
     from app.services import scheduler
     scheduler.kick_async(lang)  # session close = top-up moment (build bible)
     return {"ok": True}
@@ -223,7 +224,7 @@ async def translate(req: Request):
                 from app.services import profiles
                 prof = profiles.active(s, user, msg.language)
                 if prof is not None:
-                    twopass.update_register(s, prof, reveal_rate=None,
+                    conversation.update_register(s, prof, reveal_rate=None,
                                             coherent=None, said_confused=True)
     return {"translation": translation, "cached": False}
 

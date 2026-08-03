@@ -136,6 +136,19 @@ def fail_tallies(s: OrmSession, user: int, language: str,
         .group_by(Evidence.item_id)).all()]
 
 
+def revealed_item_ids(s: OrmSession, user: int) -> set[int]:
+    """Words this learner has ever clicked to reveal.
+
+    Deliberately a cheap over-approximation, and it has always been one:
+    the comprehension credit it guards only needs "did they ask for help
+    with this word", and counting a reveal from last week as a reveal
+    costs the learner nothing but a little credit they can earn again.
+    """
+    return set(s.execute(select(Evidence.item_id).where(
+        Evidence.user == user, Evidence.signal == "reveal_click",
+        Evidence.context_ref.like("%content:%"))).scalars())
+
+
 def explain(s: OrmSession, user: int, item_type: str, item_id: int,
             limit: int = 50) -> dict:
     """The receipts: powers the Atlas trail + the popover's 'why this?'."""

@@ -154,6 +154,19 @@ def familiar_plus_count(s: OrmSession, user: int, language: str,
         KnowledgeState.status.in_(("familiar", "mastered")))).scalar() or 0
 
 
+def p_known_for(s: OrmSession, user: int, language: str, item_type: str,
+                item_id: int) -> float | None:
+    """P(known) for one item, or None if there is no belief yet. The chat
+    director asks this to find the words worth probing — the ones where an
+    answer actually tells us something."""
+    ks = s.execute(select(KnowledgeState).where(
+        KnowledgeState.user == user, KnowledgeState.language == language,
+        KnowledgeState.item_type == item_type,
+        KnowledgeState.item_id == item_id,
+        KnowledgeState.channel == OVERALL)).scalars().first()
+    return p_known(ks.alpha, ks.beta) if ks else None
+
+
 def item_ids_with_status(s: OrmSession, user: int, language: str, statuses,
                          item_type: str = "lexeme") -> set[int]:
     """Which items sit at one of these statuses — the wing's known-word

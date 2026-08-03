@@ -40,10 +40,13 @@ app/core/           the spine   — schema, evidence, beliefs. Imports nothing.
 app/platform/       the ground  — the outside world (paid provider APIs, the
                                   spend meter) and the static language
                                   registry. Imports core only.
-app/engine/         content     — generation, the envelope, identity.
-                                  Imports core + platform.
-app/services/       capabilities— the behaviours rooms share, and the only
-                                  way to the spine's tables. Adds engine.
+app/engine/         content     — generation, the envelope, identity. Takes
+                                  a context, hands back an envelope; never
+                                  fetches or stores. Imports core+platform.
+app/services/       capabilities— the behaviours rooms share, the only way
+                                  to the spine's tables, and the side that
+                                  gathers context and writes results down.
+                                  Adds engine.
 app/web/            delivery    — routes, templates, JS. Sits on top; rooms
                                   never import rooms, never name a spine
                                   table, and stay thin.

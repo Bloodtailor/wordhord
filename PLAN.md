@@ -247,11 +247,11 @@ never import each other (enforced). The distance to the vision is concentrated i
   - **Done when:** the law test is green in enforce mode; suite green; e2e green; the rooms
     with the heaviest ORM use (atlas, home, flashcards, dev) played in preview. ✔ all met.
 
-- [ ] **Step 5c — The layer chain, made true** *(size L — inserted by Aaron 2026-08-02, see
+- [x] **Step 5c — The layer chain, made true** *(size L — inserted by Aaron 2026-08-02, see
   Decision Log; split into 5c-1 / 5c-2)*
   `app/engine/` imports `app/services/` at 20 sites across 9 files, while both the project rail and
   the engine's own rail claimed "core only". Measured, that is **two** problems:
-  - [ ] **5c-1 — extract `app/platform/`.** `providers.py` and `spend.py` move there, and the pure
+  - [x] **5c-1 — extract `app/platform/`.** `providers.py` and `spend.py` move there, and the pure
     half of `languages.py` (`features` / `name_en` / `autonym` / `tl_share` / `has_tl_text` — no
     database, no learner) becomes `platform/language_registry.py`. These were never "capabilities
     the rooms reuse"; they are the outside world and a static registry, and the engine reaching
@@ -264,13 +264,11 @@ never import each other (enforced). The distance to the vision is concentrated i
     `draft_*` functions take a `LearnerContext` and return an envelope; `services/authoring.py`
     gathers and shelves. Reader, drill items, eavesdrop and the listening episode are done, and
     the rooms call `authoring` instead of importing a generator.
-  - [ ] **5c-2b — the last two.** `generators/drill_sets.py` builds its own four-part prompt
-    context (`_context_vars`: facts, profile, targets, hoard, native name) and `twopass.py` is the
-    two-pass chat machinery, which also keeps its own `ChatMessage` queries instead of using
-    `services/transcript.py`. Both carry a `TODO(5c-2b)` at the site. Also move Pimsleur's
-    `_generate_episode` into `authoring` — an episode is authored, not routed, and the room
-    currently calls the LLM and builds the row itself.
-    - When this lands, `INVERSION_DEBT` is empty and the layer chain has no exceptions at all.
+  - [x] **5c-2b — the last two** — done 2026-08-02, see Session log. `twopass.py` split: the
+    engine speaks, `services/conversation.py` runs the turn. `drill_sets.py` drafts against a
+    `DrillContext`. Pimsleur's episode became `engine/generators/episode.py` +
+    `authoring.pimsleur_episode`. **`INVERSION_DEBT` is gone and the layer chain has no
+    exceptions.**
   - **Done when:** the layering test is green in enforce mode with no exemptions; no `app/engine/`
     file imports `app/services/`; suite + e2e green; chat, reader, a drill set and a listening
     episode played on a real-DB copy (generation paths — they must be exercised, not just 200-ed).
@@ -651,6 +649,46 @@ never import each other (enforced). The distance to the vision is concentrated i
   **For 5b.** Work the `SPINE_DEBT` list, biggest table first. `cards.py` is the shape to copy:
   name the operations rooms actually perform, not the table. Watch for the same class of bug —
   two rooms with "the same" query that have quietly come to mean different things.
+
+- **2026-08-02 · Step 5c-2b — SHIPPED. Step 5c is closed and the chain has no exceptions.**
+  **`twopass.py` was two things wearing one coat**, and that is why it was the last hard one. Half
+  of it was generation; the other half was the app deciding what a turn *means* — reading the
+  transcript, storing the envelope back onto the message, posting exposure and produce evidence,
+  crediting comprehension, moving the register ladder, checking unlocks. So the file split by what
+  it actually does: the engine speaks (`build_converse_messages`, `stream_turn`,
+  `draft_teacher_turn`, `draft_student_reply`, `annotate_batch`, and `register_step` — the ladder
+  as pure arithmetic), and **`services/conversation.py` runs the turn**. Chat is the sun of the app
+  and all of that orchestration had been living inside the engine.
+  **`drill_sets.py`** now drafts against a `DrillContext` and returns `DraftedItem`s; `authoring`
+  builds the context (including the hoard block, which is the expensive part) and stores them. The
+  `target_lexeme_id` re-stamp stayed with the storer, because it can only be read *after* identity
+  resolution happens inside `content_pool.store` — that ordering is the subtle bit.
+  **Pimsleur's episode became a real generator.** It was being written inside the *room*: the
+  route called the model, parsed the script, and built the content row. Now
+  `engine/generators/episode.py` drafts and `authoring.pimsleur_episode` shelves; the room is 118
+  lines and does nothing but start a job.
+  **Two new seams fell out of doing it properly**, both of which the old code had inline:
+  `evidence.revealed_item_ids` (with its "cheap over-approximation" honestly labelled — it has
+  always been one) and `transcript.before` / `last_teacher_before`, which say in their names what
+  `ChatMessage.id < msg_id` meant.
+  **`INVERSION_DEBT` is deleted.** `test_layers_only_depend_downward` now has no exception list at
+  all, and `tests/test_engine_is_pure.py` is the behavioural half: no engine file opens a database
+  session (three named exceptions — `identity.py`, `generators/__init__.py` and `annotate.py`,
+  each with its reason), the context types are frozen plain data so a generator *cannot* go
+  fetching, a default context still produces a working prompt, and the register descends at once
+  but climbs slowly. Verified both bite: adding `from app.services import memories` plus a
+  `session_scope` to `twopass.py` failed both tests; removing it went green.
+  **Verification.** Suite **192 green** · pyflakes clean · e2e 20/20 with live calls · played on a
+  copy of the real DB: a real chat turn end to end — pass 1 streamed a contextually coherent reply
+  (it picked up coffee *and* chess, so the dossier reached the prompt), pass 2 annotated 64 tokens
+  with 5 known-word chips, the student reply got its ✎ rewrite, and the evidence landed exactly as
+  before the split: 65 `exposure`, 70 `unclicked_comprehended`, 5 `produce_success`, with the
+  register ladder moving. Also a 10-item cloze set through the inverted drill path (with
+  `target_lexeme_id` resolved), a 377-segment Pimsleur episode, and all 31 routes. $0.22.
+  **One thing in Aaron's data, not the code.** `User.native_language` is **`'ko'`** in the real
+  database — so every prompt that injects NATIVE_NAME has been telling the model he is a Korean
+  speaker (ask-teacher answers, ✎ explanations, journal replies, the Pimsleur narrator). Almost
+  certainly a stray pick during ko testing. One field; his call, not mine.
 
 - **2026-08-02 · Step 5c-1 + the size rule + 5c-2a — SHIPPED. The chain is enforced.**
   **`app/platform/` exists**, holding what was never a "capability the rooms reuse": the provider

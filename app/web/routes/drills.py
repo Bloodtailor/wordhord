@@ -72,12 +72,12 @@ SERVER_KIND = {"cloze": "cloze", "reorder": "reorder",
 def page(kind: str, request: Request):
     if kind not in DRILLS:
         kind = "cloze"
-    from app.engine.generators import drill_sets
+    from app.services import authoring
     from app.services import languages
     with session_scope() as s:
         lang = languages.active_language(s)
         resp = render.page(request, s, "drills.html", active=kind, drill=kind)
-    drill_sets.kick_refill_async(SERVER_KIND[kind], lang)  # preload ahead
+    authoring.kick_drill_refill_async(SERVER_KIND[kind], lang)  # preload ahead
     return resp
 
 
@@ -115,7 +115,7 @@ def drill_set(kind: str = "cloze", lang: str = Depends(render.lang_param), user:
     If another thread is mid-forge (the page load kicks one — that race
     shipped an empty set once), WAIT for its items instead of bailing."""
     import time
-    from app.engine.generators import drill_sets
+    from app.services import authoring
     gen_kind = SERVER_KIND.get(kind)
     if gen_kind is None:
         return {"error": "unknown drill"}
@@ -130,7 +130,7 @@ def drill_set(kind: str = "cloze", lang: str = Depends(render.lang_param), user:
                                "right": int(active.get("right") or 0)}}
     items = _collect(gen_kind, lang, 10, user)
     if len(items) < 10:
-        drill_sets.ensure_buffer(gen_kind, lang, user, min_items=10)
+        authoring.ensure_drill_buffer(gen_kind, lang, user, min_items=10)
         for _ in range(60):                    # a forge takes ~30-60s
             items += _collect(gen_kind, lang, 10 - len(items), user)
             if len(items) >= 10:
@@ -140,7 +140,7 @@ def drill_set(kind: str = "cloze", lang: str = Depends(render.lang_param), user:
     if items:
         with session_scope() as s:
             set_state(s, key, {"items": items, "index": 0, "right": 0})
-    drill_sets.kick_refill_async(gen_kind, lang, user)
+    authoring.kick_drill_refill_async(gen_kind, lang, user)
     return {"items": items, "kind": kind, "resume": None,
             "note": "" if items else
             "Couldn't forge a set — check spend caps and try again."}
