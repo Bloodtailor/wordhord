@@ -652,6 +652,43 @@ never import each other (enforced). The distance to the vision is concentrated i
   name the operations rooms actually perform, not the table. Watch for the same class of bug —
   two rooms with "the same" query that have quietly come to mean different things.
 
+- **2026-08-02 · Step 5c-1 + the size rule + 5c-2a — SHIPPED. The chain is enforced.**
+  **`app/platform/` exists**, holding what was never a "capability the rooms reuse": the provider
+  gateway, the spend meter, and the static language registry. `services/languages.py` kept its name
+  and its learner-aware half — the split worked because **the engine only ever used the pure half**
+  (`features` / `name_en` / `autonym`; the two DB-touching calls it made were prompt context, which
+  is exactly what 5c-2 moved out anyway).
+  **The gate is the deliverable.** `test_layers_only_depend_downward` walks every file in `app/`
+  and asserts core → platform → engine → services → web, counting deferred imports inside
+  functions. The chain had been prose since the beginning and the prose was wrong.
+  **The 500-line ceiling landed with no grandfather list** (Aaron's call). The wing games went
+  837 → four files (`game-kit.js` exposes `GameKit` the way `WS`/`UI` do; match games; turn games;
+  and `games.js`, now only `GameKit.start()`, because load order is a contract worth seeing in the
+  template). `kanji_service.py` went 630 → a package of three concepts. Splitting it surfaced
+  something a single file had hidden: the LLM temperature and token ceiling were a private helper
+  two concepts happened to share, so they are `_llm.py` now, owned by neither.
+  **5c-2a inverted four of the five.** `engine/context.py` carries a frozen `LearnerContext`;
+  `services/authoring.py` gathers it, runs the generator, and shelves the result. **Rooms call
+  `authoring` and no longer import a generator** — that is the module seam Step 6 needs.
+  `INVERSION_DEBT` is down to `drill_sets.py` and `twopass.py`, both with a `TODO(5c-2b)` at the
+  site.
+  **The miss worth remembering.** `render.py` reached for `languages.features` through an aliased
+  import (`_l.features`) that the rewrite didn't catch. **Every page in the app returned 500 with
+  the entire unit suite green** — the mirror image of the route-200 lesson already in the rail.
+  `tests/test_pages_render.py` is the gate that would have caught it; verified it bites (39 of 41
+  pages fail with the bug put back). It takes its paths from the manifests, so a new room is
+  covered the day it is declared.
+  **Verification.** Suite 183 green · pyflakes clean · e2e 20/20 with live calls · on a copy of the
+  real DB: 31 routes, Sound Safari and Simon Says played (one game from each new file) with
+  press-and-hold lookup working across the shared kit, and the inverted generators run for real —
+  a 桃太郎 chapter (269 annotated tokens, known_rate 0.306 from the context's `known_ids`), a
+  35-turn listening episode, a 17-turn eavesdrop. $0.21.
+  **For 5c-2b.** `drill_sets._context_vars` is the same gathering problem in a fourth shape (facts,
+  profile, targets, hoard, native name) — it wants fields on `LearnerContext`, not its own
+  function. `twopass.py` is the delicate one: invert it in a commit where the e2e run is the point,
+  and move its `ChatMessage` queries onto `services/transcript.py` at the same time. And Pimsleur's
+  `_generate_episode` belongs in `authoring` — an episode is authored, not routed.
+
 - **2026-08-02 · Step 5b · Migrate the rooms — SHIPPED. Step 5 is closed.**
   **What shipped**, in five commits, one per table family. 61 room→table pairs across 22 rooms →
   **zero**. Four new services plus reads added where the writes already lived:
