@@ -104,7 +104,15 @@ def _discover():
         raw = getattr(mod, "MANIFEST", None)
         if raw is None:
             continue
-        for m in (raw if isinstance(raw, list) else [raw]):
+        entries = raw if isinstance(raw, list) else [raw]
+        # A room declared inside a LANGUAGE module belongs to that language.
+        # Kanji Genesis is Japanese's, and a Korean learner should not be
+        # offered a tile that opens onto "switch to 日本語". Inherited from
+        # the folder's own language declaration rather than repeated on the
+        # room, so there is nothing to keep in step.
+        owner = next((m.get("language") for m in entries
+                      if m.get("kind") == "language"), None)
+        for m in entries:
             # A language module is not a room: no tile, no href, no unlock.
             # It declares which language it serves and is reached through
             # `platform/language_modules.py`, never through this list.
@@ -121,7 +129,8 @@ def _discover():
             if missing:
                 raise ValueError(
                     f"{manifest_at}: MANIFEST is missing {missing}")
-            found.append({**m, "module": name})
+            found.append({**m, "module": name,
+                          **({"language": owner} if owner else {})})
     _cache = found
     _routers = routers
     _languages = languages
@@ -195,9 +204,16 @@ def label(room_id: str) -> tuple[str, str]:
 def unlock_rules() -> dict[str, dict]:
     """{room id: its own precondition} — replaces config.UNLOCK_THRESHOLDS.
     This is what `main.py` hands to `services.unlocks`; services must not
-    import the web layer, so the composition root wires them together."""
-    return {m["id"]: dict(m["unlock"], **({"gate": m["gate"]} if m.get("gate")
-                                          else {}))
+    import the web layer, so the composition root wires them together.
+
+    `language` rides along for a room that belongs to one, so `unlocks` can
+    leave it out entirely for a learner studying something else — absent,
+    not locked, exactly as a deleted room is.
+    """
+    return {m["id"]: dict(m["unlock"],
+                          **({"gate": m["gate"]} if m.get("gate") else {}),
+                          **({"language": m["language"]} if m.get("language")
+                             else {}))
             for m in manifests()}
 
 

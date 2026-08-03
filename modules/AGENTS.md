@@ -64,6 +64,11 @@ beside its router, which is where its behaviour lives.
   `app/services/`.
 - **A module reaches the spine through services**, exactly as a core room does. `OWN_TABLES` in
   `tests/test_architecture_law.py` is the complete list of tables it may name.
+- **A room declared inside a language module belongs to that language.** The registry stamps it
+  from the folder's own language declaration, and `services/unlocks.py` leaves it out entirely for
+  a learner studying something else — **absent, not locked**, the same answer an uninstalled module
+  gets. A Korean learner is not offered a Kanji Genesis tile that opens onto "switch to 日本語".
+  The room says nothing about this; there is nothing to keep in step.
 - **The module owns its unlock threshold** (Aaron, A2). A threshold is what the activity needs to
   work, not a reward — so it is declared in `manifest.py` and nowhere else. A precondition core
   cannot measure (ja's `kanji_bearing`) is named by the room and answered by the language module's

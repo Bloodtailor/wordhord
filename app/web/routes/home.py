@@ -221,6 +221,8 @@ def _hoard_ctx(s, user, lang, prof) -> dict:
     state = unlocks.unlocked(s, user, lang)
     tree = []
     for m in registry.home_rooms():
+        if m["id"] not in state:
+            continue      # another language's room; this one doesn't have it
         gate = m.get("gate")
         if gate and not (get_state(s, gate) or {}).get("pass"):
             continue  # a failed data gate hides the room (pitch: V-4)

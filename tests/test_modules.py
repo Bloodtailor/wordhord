@@ -244,6 +244,28 @@ def test_a_language_module_may_also_serve_a_room():
     assert dict(registry.routers())["lang-ja"] is not None
 
 
+def test_a_language_modules_room_belongs_to_that_language(db_session,
+                                                          monkeypatch):
+    """Kanji Genesis is Japanese's. For a Korean learner it is **absent**,
+    not locked — the same answer as an uninstalled module, because a tile
+    that opens onto "switch to 日本語" is not worth showing. The room says
+    nothing about this: the language is inherited from the folder's own
+    language declaration."""
+    from app.services import unlocks
+
+    assert registry.unlock_rules()["kanji_genesis"]["language"] == "ja"
+    assert "language" not in registry.unlock_rules()["flashcards"]
+
+    monkeypatch.setattr(unlocks, "_rules_provider", registry.unlock_rules)
+    assert "kanji_genesis" in unlocks.unlocked(db_session, 1, "ja")
+    assert "kanji_genesis" not in unlocks.unlocked(db_session, 1, "de")
+    # and the bypass does not resurrect it — it skips grinding, not languages
+    from app.core.db import set_state
+    set_state(db_session, unlocks.DEV_UNLOCK_STATE_KEY, {"on": True})
+    assert "kanji_genesis" not in unlocks.unlocked(db_session, 1, "de")
+    assert unlocks.unlocked(db_session, 1, "ja")["kanji_genesis"] is True
+
+
 def test_deleting_the_language_module_leaves_the_language_working(
         tmp_path, monkeypatch):
     """A3: with lang-ja gone, Japanese is a plain language. The pages still

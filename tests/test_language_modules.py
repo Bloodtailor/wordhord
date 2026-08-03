@@ -330,6 +330,34 @@ def test_the_popover_offers_the_kanji_view_only_where_there_is_kanji(db_session)
     assert sections("Hund", "Hund", "de") == []    # no module, no sections
 
 
+def test_a_card_back_carries_what_the_language_adds(db_session):
+    """Flashcards used to import the ja kanji service by name to put
+    `kanji: 食（eat）物（thing）` on a card back. It appends what the language
+    hands it now, and gets "" from a language that has nothing to add —
+    the reason this is a hook and not a branch."""
+    from app.core.models import Lexeme
+    from app.engine import identity
+    from sqlalchemy import select
+
+    lexeme_id = identity.resolve_token(db_session, "ja", {
+        "surface": "食物", "lemma": "食物", "lemma_reading": "しょくもつ",
+        "pos": "noun", "reading": "しょくもつ", "gloss_en": "food"})
+    ja_models = importlib.import_module("modules.lang-ja.models")
+    for char, meanings in (("食", ["eat"]), ("物", ["thing"])):
+        k = db_session.execute(select(ja_models.Kanji).where(
+            ja_models.Kanji.char == char)).scalars().first()
+        k.core_meanings = meanings
+    db_session.flush()
+
+    lexeme = db_session.get(Lexeme, lexeme_id)
+    extra = language_modules.hook("ja", "card_back_extra")
+    assert extra(db_session, 1, "ja", lexeme, "kanji") == \
+        "\nkanji: 食（eat） 物（thing）"
+    # every other intent, and every other language, adds nothing
+    assert extra(db_session, 1, "ja", lexeme, "whole-word") == ""
+    assert language_modules.hook("de", "card_back_extra") is None
+
+
 def test_furigana_is_off_for_a_language_with_no_reading_layer(no_modules):
     """Spanish has no ruby. Every token comes back explicitly not-furigana
     rather than missing the field, so the renderer never has to guess."""

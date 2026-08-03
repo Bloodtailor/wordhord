@@ -46,7 +46,7 @@ def dev_unlock_all(s: OrmSession) -> bool:
     return bool(stored.get("on"))
 
 
-CORE_GATES = ("familiar_plus", "queued", "gate")
+CORE_GATES = ("familiar_plus", "queued", "gate", "language")
 
 
 def _module_gates(s: OrmSession, user: int, language: str) -> dict[str, int]:
@@ -61,8 +61,20 @@ def _module_gates(s: OrmSession, user: int, language: str) -> dict[str, int]:
     return fn(s, user, language) if fn is not None else {}
 
 
+def _for_language(known: dict[str, dict], language: str) -> dict[str, dict]:
+    """Rooms this learner's language actually has.
+
+    A room that lives inside a language module belongs to that language
+    (Kanji Genesis is Japanese's). For anyone else it is **absent**, not
+    locked — the same answer as an uninstalled module, because "switch to
+    日本語 to use it" is not a tile worth showing a Korean learner.
+    """
+    return {f: req for f, req in known.items()
+            if req.get("language") in (None, language)}
+
+
 def unlocked(s: OrmSession, user: int, language: str) -> dict[str, bool]:
-    known = rules()
+    known = _for_language(rules(), language)
     if dev_unlock_all(s):
         return {feature: True for feature in known}
     fam = estimator.familiar_plus_count(s, user, language)
