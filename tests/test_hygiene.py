@@ -54,6 +54,10 @@ def test_no_append_chain_in_frontend():
 JA_DEFAULT = re.compile(
     r"""(?x)
     (?:lang|language)\s*:\s*str\s*=\s*["']ja["']      # def f(lang: str = "ja")
+    # ...and the same lie wearing a FastAPI wrapper. `lang: str = Form("ja")`
+    # sat in two dojo handlers through the whole Step 1 sweep because the
+    # pattern only looked for a bare literal.
+    | (?:lang|language)\s*:\s*str\s*=\s*\w+\(\s*["']ja["']
     | \.get\(\s*["'](?:lang|language|target)["']\s*,\s*["']ja["']\s*\)
     | (?:lang|language)\s*=\s*["']ja["']\s*$          # lang = "ja"
     | \|\|\s*["']ja["']                               # JS: opts.lang || "ja"

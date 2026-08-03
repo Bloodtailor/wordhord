@@ -289,18 +289,33 @@ never import each other (enforced). The distance to the vision is concentrated i
     a real-DB copy); the without-module test passes; e2e green (it exercises the reader);
     module has its own `AGENTS.md`; the rail's Child DOX Index gains `modules/`. ✔ all met.
 
-- [ ] **Step 7 — LanguageModule hook protocol** *(size M)*
-  - Define the protocol (hooks listed in the target architecture) in `services/languages.py` or
-    a new `services/language_modules.py`, every hook defaulting to no-op. Per A3, **when a leak
-    site doesn't fit an existing hook, add the hook to core** — the core's job is to carry
-    whatever seam makes the language module integrate seamlessly. Never special-case ja to avoid
-    designing a seam.
-  - Convert the six leak sites (baseline item 4) into hook calls. `engine/localtok.py`'s
-    Sudachi path becomes the ja tokenizer plug; `rulebook.py` stays where it is for now but is
-    reached through the hook.
+- [x] **Step 7 — LanguageModule hook protocol** *(size L, not M — split taken; see Decision Log)*
+  - Define the protocol (hooks listed in the target architecture), every hook optional with a
+    documented fallback. Per A3, **when a leak site doesn't fit an existing hook, add the hook to
+    core** — the core's job is to carry whatever seam makes the language module integrate
+    seamlessly. Never special-case ja to avoid designing a seam.
+  - [x] **7a — the seam, and the hooks that stand alone** — done 2026-08-03, see Session log.
+    `app/platform/language_modules.py` (**not** `services/`: the engine needs the tokenizer hook
+    and the services need the rest, so the seam sits below both, injected at the composition
+    root). `modules/lang-ja/` is the first language module. Five leak sites converted: the
+    Sudachi tokenizer (out of `engine/localtok.py` entirely), the TTS respell, the kana
+    curriculum, the `kanji_bearing` unlock gate, and the scheduler's ja-only top-up.
+  - [ ] **7b — the envelope conventions and the render policy** *(the rulebook surgery)*
+    `engine/rulebook.py` is `ja-0.1` wearing a generic name, reached from 20 files and 55 call
+    sites. Split what is actually generic (`is_punct_token`, `is_content_word` — they read
+    `pos`) from what is ja (`HAS_KANJI`, `kata_to_hira`, `canonicalize_token`,
+    `valid_reading_script`, `suru_verb_mwe`, `normalize_kana`, `RULEBOOK_VERSION`), and put the
+    second half behind an `envelope_conventions()` hook. Then convert what remains:
+    `engine/envelope.py` (3 branches), `engine/identity.py`, `words.decorate_envelope` (the
+    furigana policy), `word_services` popover kanji rows (`popover_sections`, plus the
+    `word_services.js` `=== "ja"`), the Atlas's kanji search, `dojo`/`islands`
+    `normalize_kana` for STT comparison, and `basics_chat._tl_words` (which is a *script* fact —
+    it may belong in `language_registry` rather than a hook; ko has one and has no module).
+    `kanji_genesis._ja_only()` and `prompts/ja/` go with the room in Step 8.
   - **Done when:** no `== "ja"` branch remains outside the ja domain (gate it with a grep test,
     allowing the registry); ja behaves identically in preview (furigana, popover, TTS respell
     verified by STT round-trip if audio touched); ko still boots and plays a garden lesson.
+    *(7a met the ja/ko halves for what it converted; the grep gate lands with 7b.)*
 
 - [ ] **Step 8 — Pilot language module: lang-ja** *(size L)*
   - Move into `modules/lang-ja/`: `kanji_service`, the `kanji_genesis` room + template,
@@ -374,6 +389,23 @@ never import each other (enforced). The distance to the vision is concentrated i
 - **A6 — SETTLED: yes.** Distribution is a folder drop-in. No package manager, no pip.
 
 ## Decision Log
+
+- **2026-08-03 (Step 7a session):** Three amendments.
+  1. **Step 7 is L, not M, and is split 7a/7b.** Measured before acting, as the plan's own
+     instructions require: `rulebook.py` is reached from **20 files at 55 call sites**, and it is
+     `ja-0.1` wearing a generic name. Separating the genuinely generic token predicates from the
+     Japanese conventions is a different job from plugging in a tokenizer, and it is the one where
+     the e2e run is the point — the same reasoning that split 5c-2a from 5c-2b. 7a shipped whole;
+     7b is the surgery.
+  2. **The seam lives in `platform/`, not `services/`.** The plan said "`services/languages.py` or
+     a new `services/language_modules.py`" — written before the layer chain existed. The engine
+     needs the tokenizer hook and cannot import services, so the seam has to sit below both, with
+     the implementations injected at the composition root. The code wins.
+  3. **Unlock gates went general rather than ja-shaped.** Core counts `familiar_plus` and
+     `queued`; **any other numeric key in a manifest** is a precondition only the language can
+     measure, answered by the `unlock_gates` hook. That is stronger than a `kanji_bearing` hook
+     would have been, and it is what A2 and A3 together imply: the room names its requirement, the
+     language answers it, core knows neither.
 
 - **2026-08-03 (Step 6 session):** Five amendments, none of them weakening a Definition of Done.
   1. **The module's `tests/` folder became real, and that cost a move.** The anatomy says a module
@@ -455,6 +487,56 @@ never import each other (enforced). The distance to the vision is concentrated i
 ## Session log
 
 *(append entries here: date · step · what shipped · surprises · guidance for the next session)*
+
+- **2026-08-03 · Step 7a · The LanguageModule seam — SHIPPED. Core stops asking "is this ja?".**
+  **What shipped.** `app/platform/language_modules.py` holds the protocol: `hook(language, name)`
+  returns the active language's implementation or None, and **every absence has a documented
+  fallback** written next to the call rather than hidden in a dispatcher. `modules/lang-ja/` is
+  the first language module — `kind: "language"`, so no room, no tile, no unlock, and the registry
+  keeps it out of every room list. Five leak sites converted: the Sudachi tokenizer (which left
+  `engine/localtok.py` entirely — core now knows *one* segmenter, for spaced scripts, and asks for
+  anything better), the kanji→kana TTS respell, the hand-built kana curriculum, the
+  `kanji_bearing` unlock gate, and the scheduler's ja-only kanji top-up.
+  **Three things fell out that were not the brief.**
+  1. **Symbol ids are now stamped by core for every language.** The ja path computed its own and
+     landed on the same numbers *by agreement* — and those are `knowledge_state.item_id` values, so
+     a module could have collided with core's key space. The curriculum arrives as characters and
+     sounds and comes back numbered. Verified on Aaron's data: hiragana still 1000–1056, katakana
+     still 1100–1145, with his real evidence (`い` at familiar, p=0.8) still attached.
+  2. **`tts_respell` is gone from the language registry.** A static flag beside the ja code that
+     read it was two declarations of one fact; the module's presence is the honest one.
+  3. **Seventeen Japanese tests silently became skips.** Nothing wired the provider outside
+     `create_app`, so `skipif(not localtok.available("ja"))` — evaluated at test-module import —
+     read as "sudachipy not installed" and the run still looked green at 204 passed. The wiring
+     moved into `conftest.py` at import time, and `test_the_ja_module_is_wired_in_this_test_run`
+     is the gate. **This is the failure mode to watch for in 7b**: a hook that goes unwired does
+     not crash, it quietly makes the language ordinary.
+  **The STT round-trip, with a control.** The respell claim is "ElevenLabs hallucinates kanji
+  readings", so measuring only the respelled version proves nothing. Both were synthesized and
+  heard back: respelled `けいにくのスムージーをのみました。` → STT heard **鶏肉**のスムージーを飲みました。
+  (right); raw kanji → STT heard **筋肉**のスムージーを飲みました。 — *muscle* smoothie. The hook still
+  earns its place, and now there is a measurement saying so rather than a comment.
+  **Verification.** Suite **229 green**, no skips · pyflakes clean · e2e 20/20 with live calls ·
+  on a **copy of the real DB** (port 8794, caps raised): 25 routes 200; Home's unlock tree
+  identical to yesterday's including Kanji Genesis still open (so the gate, now measured through
+  the hook, gives the same answer); a fresh ja annotation with Sudachi tokens, hiragana readings
+  and lexeme ids resolved against the real hoard; a **full chat turn** — pass 1 coherent (it knew
+  about his guitar), the ✎ rewrite suggesting のんびり, pass 2 annotating 2136 tokens with furigana
+  and real statuses; then **ko**: the Garden's generated curriculum (three groups, ids 1000/1100/
+  1200), a lesson serving four new symbols, and audio at 200 through the **no-hook** path. No
+  console errors, no server errors, $0.0147.
+  **For 7b.** The measurement that matters: `rulebook.py` is imported by 20 files at 55 call
+  sites, but only three symbols are used widely — `is_content_word` (8 files), `is_punct_token`
+  (4), `normalize_kana` (2). The first two read `pos` and are generic *except* that
+  `is_content_word` excludes a hardcoded list of ja conjunctions; that list is the conventions
+  hook's business and the predicate is not. Everything else (`HAS_KANJI`, `kata_to_hira`,
+  `canonicalize_token`, `valid_reading_script`, `suru_verb_mwe`, `RULEBOOK_VERSION`) is used only
+  by `envelope.py`, `identity.py`, `words.py`, `atlas.py` and the ja module — a small blast radius
+  once the predicates are out of the way.
+  **One Step 1 leftover, found and fixed here.** `dojo.py`'s wizard and attempt handlers took
+  `lang: str = Form("ja")` — the exact lie Step 1 was written to kill, wearing a FastAPI wrapper
+  its gate did not match. Both now resolve through `languages.resolve`, and the pattern catches
+  `Form("ja")` / any `Wrapper("ja")` shape. Verified it bites.
 
 - **2026-08-03 · Step 6 · Pilot room module: the Reader — SHIPPED. `modules/` exists.**
   **What shipped.** `modules/reader/` holds the room entirely: `manifest.py` (the whole

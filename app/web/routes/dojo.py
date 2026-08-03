@@ -14,7 +14,7 @@ from app.core import config, evidence
 from app.core.db import get_state, session_scope, set_state
 from app.core.models import PronArchive
 from app.engine import rulebook
-from app.services import content_pool
+from app.services import content_pool, languages
 from app.platform import providers
 from app.web import render
 
@@ -78,10 +78,11 @@ async def set_voice(req: Request):
 
 
 @router.post("/api/dojo/wizard")
-async def wizard(user: int = Form(1), lang: str = Form("ja"),
+async def wizard(user: int = Form(1), lang: str = Form(""),
                  line_index: int = Form(...),
                  audio: UploadFile = File(...)):
     """One wizard recording. After the last line: V-3 runs live."""
+    lang = languages.resolve(lang, user)
     data = await audio.read()
     rec_dir = config.RECORDINGS_DIR / f"user{user}"
     rec_dir.mkdir(parents=True, exist_ok=True)
@@ -152,12 +153,13 @@ def practice_set(user: int = 1, lang: str = Depends(render.lang_param)):
 
 
 @router.post("/api/dojo/attempt")
-async def attempt(user: int = Form(1), lang: str = Form("ja"),
+async def attempt(user: int = Form(1), lang: str = Form(""),
                   line: str = Form(...), mode: str = Form("echo"),
                   confirmed_text: str = Form(""),
                   audio: UploadFile = File(...)):
     """One take: STT → per-word match (or verified-transcript confirmation
     round-trip) → coaching observations, never scores."""
+    lang = languages.resolve(lang, user)
     data = await audio.read()
     rec_dir = config.RECORDINGS_DIR / f"user{user}"
     rec_dir.mkdir(parents=True, exist_ok=True)
