@@ -12,16 +12,6 @@ from app.web import registry, render
 
 router = APIRouter()
 
-MANIFEST = {
-    "id": "daily_set",
-    "title": "Daily Set",
-    "emoji": "📅",
-    "href": "/daily-set",
-    "kind": "room",
-    "wing": "main",
-    "unlock": {"familiar_plus": 30},
-    "home": True,
-}
 
 
 # (room id, label, href) — the FIRST field is the room this step sends you

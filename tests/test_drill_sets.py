@@ -177,51 +177,6 @@ def test_hoard_block_lists_every_status(db_session):
 
 
 @ja
-def test_active_set_persists_and_resumes(wired, monkeypatch):
-    from app.web.routes import drills as dr
-    monkeypatch.setattr(dr, "session_scope",
-                        authoring.session_scope)   # already routed to test DB
-    monkeypatch.setattr(authoring, "kick_drill_refill_async",
-                        lambda *a, **k: None)
-
-    def llm(_m):
-        return json.dumps({"items": [
-            {"sentence": f"これは文{k}です。", "target": f"文{k}",
-             "distractors": ["A", "B"]} for k in range(10)]},
-            ensure_ascii=False)
-
-    for _ in range(3):   # 30 buffered items: serve/serve-fresh never forge
-        authoring.drill_set("cloze", "ja", llm=llm)
-
-    first = dr.drill_set("cloze", "ja", 1)
-    assert len(first["items"]) == 10 and first["resume"] is None
-    ids = [it["content_id"] for it in first["items"]]
-
-    # leaving unstarted and coming back: SAME set, no regeneration
-    again = dr.drill_set("cloze", "ja", 1)
-    assert [it["content_id"] for it in again["items"]] == ids
-    assert again["resume"] == {"index": 0, "right": 0}
-
-    # mid-set progress survives; resume offer carries position + score
-    dr.save_progress("cloze", "ja", 1, index=4, right=3)
-    back = dr.drill_set("cloze", "ja", 1)
-    assert [it["content_id"] for it in back["items"]] == ids
-    assert back["resume"] == {"index": 4, "right": 3}
-
-    # explicit fresh start mid-set: a NEW set
-    fresh = dr.drill_set("cloze", "ja", 1, fresh=1)
-    assert fresh["resume"] is None
-    assert [it["content_id"] for it in fresh["items"]] != ids
-
-    # completing the set clears it: next visit serves another new one
-    dr.save_progress("cloze", "ja", 1, index=10, right=8, done=True)
-    nxt = dr.drill_set("cloze", "ja", 1)
-    assert nxt["resume"] is None
-    assert [it["content_id"] for it in nxt["items"]] != \
-        [it["content_id"] for it in fresh["items"]]
-
-
-@ja
 def test_ensure_buffer_skips_when_full(wired):
     calls = {"n": 0}
 

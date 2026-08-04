@@ -166,15 +166,13 @@ def _registry_without_module(tmp_path, monkeypatch, drop: str):
     return registry
 
 
-@pytest.mark.parametrize("room", ["drills", "pitch"])
+@pytest.mark.parametrize("room", ["games", "garden"])
 def test_a_deleted_room_disappears_everywhere(tmp_path, monkeypatch, room):
-    """Core route files still in `app/web/routes/`. The rooms that have
-    become folders are covered by the module case below — `pimsleur` and
-    `goldlist` were here until Step 9 moved them. `drills` is the one file
-    serving four rooms, which is the case worth keeping."""
+    """Core route files still in `app/web/routes/`. Almost everything that
+    was here has become a folder and is covered by the module case below;
+    what is left are the Beginner Wing's two, which go in batch ①."""
     reg = _registry_without_room(tmp_path, monkeypatch, room)
-    gone = {"pitch": ["pitch"],
-            "drills": ["cloze", "reorder", "stranger", "dictation"]}[room]
+    gone = {"games": ["games"], "garden": ["garden"]}[room]
 
     ids = {m["id"] for m in reg.manifests()}
     rules = reg.unlock_rules()
@@ -194,10 +192,10 @@ def test_a_deleted_room_disappears_everywhere(tmp_path, monkeypatch, room):
 def test_the_app_still_builds_with_a_room_missing(tmp_path, monkeypatch):
     """The whole point: no crash, and the unlock evaluation simply has one
     fewer room in it."""
-    reg = _registry_without_room(tmp_path, monkeypatch, "pitch")
+    reg = _registry_without_room(tmp_path, monkeypatch, "garden")
     from app.services import unlocks
     monkeypatch.setattr(unlocks, "_rules_provider", reg.unlock_rules)
-    assert "pitch" not in unlocks.rules()
+    assert "garden" not in unlocks.rules()
     assert "cloze" in unlocks.rules()
 
 
@@ -223,6 +221,9 @@ def test_a_module_is_discovered_from_its_folder():
     ("roleplay", "roleplay"),
     ("bidirectional", "bidirectional"),
     ("goldlist", "goldlist"),
+    ("drills", "cloze"),
+    ("daily_set", "daily_set"),
+    ("pitch", "pitch"),
 ])
 def test_deleting_the_module_folder_removes_the_room(tmp_path, monkeypatch,
                                                      module, room):
@@ -371,7 +372,8 @@ def test_a_missing_module_is_never_pre_generated_for(tmp_path, monkeypatch,
     ("pimsleur", "/pimsleur"), ("eavesdropper", "/eavesdropper"),
     ("dojo", "/dojo"), ("journal", "/journal"), ("islands", "/islands"),
     ("roleplay", "/roleplay"), ("bidirectional", "/bidirectional"),
-    ("goldlist", "/goldlist"),
+    ("goldlist", "/goldlist"), ("drills", "/drills/cloze"),
+    ("daily_set", "/daily-set"), ("pitch", "/pitch"),
 ])
 def test_the_app_serves_every_page_without_the_module(tmp_path, monkeypatch,
                                                       module, href):
@@ -388,7 +390,10 @@ def test_the_app_serves_every_page_without_the_module(tmp_path, monkeypatch,
     client = TestClient(create_app())
 
     assert client.get(href).status_code == 404
-    for path in ("/", "/daily-set", "/atlas", "/chat"):
+    # the Daily Set is itself a module now, so it is only a page to check
+    # when it is not the one that was removed
+    others = [p for p in ("/", "/daily-set", "/atlas", "/chat") if p != href]
+    for path in others:
         r = client.get(path, follow_redirects=False)
         assert r.status_code in (200, 302, 307), f"{path} → {r.status_code}"
         if r.status_code == 200:

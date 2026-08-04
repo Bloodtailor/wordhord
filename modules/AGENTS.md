@@ -24,6 +24,9 @@ The full plan and its remaining steps are [`PLAN.md`](../PLAN.md).
 | `roleplay/` | Roleplay — scenes against a stranger. Has its own rail. | Live |
 | `bidirectional/` | Translation both ways. No table of its own. Has its own rail. | Live |
 | `goldlist/` | The Goldlist — anti-SRS distillation. Has its own rail. | Live |
+| `drills/` | Cloze · Reorder · Spot the Stranger · Advice Line — four rooms, one folder. Has its own rail. | Live |
+| `daily_set/` | The Daily Set — a composer, not a room. Has its own rail. | Live |
+| `pitch/` | Pitch Focus — hidden behind its own data gate. Has its own rail. | Live |
 
 ### Two kinds of module
 
@@ -140,3 +143,6 @@ against a copy of the real database — route-200s have repeatedly lied in this 
 - [`bidirectional/AGENTS.md`](bidirectional/AGENTS.md) — the Birkenbihl loop; the module with no
   table at all.
 - [`goldlist/AGENTS.md`](goldlist/AGENTS.md) — distillation, and the app's only child table.
+- [`drills/AGENTS.md`](drills/AGENTS.md) — four rooms from one manifest list.
+- [`daily_set/AGENTS.md`](daily_set/AGENTS.md) — the composer, and the dead-link guard.
+- [`pitch/AGENTS.md`](pitch/AGENTS.md) — a room that declares its own data gate and stays shut.

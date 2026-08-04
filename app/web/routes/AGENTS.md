@@ -4,11 +4,14 @@
 
 One file per room. Each owns its page, its API surface, and its own evidence writing.
 
-**Rooms are moving out.** The core rooms — Home, Chat, Basics Chat, Flashcards, the Black Book,
-the Atlas, Word Services, and the plumbing (onboarding, placement, settings, dev, media, health) —
-stay here forever. Everything else becomes a folder in [`modules/`](../../../modules/AGENTS.md),
-starting with the Reader and then Kanji Genesis, which went with the language it belongs to
-(`modules/lang-ja/`). The rules below apply there unchanged; `PLAN.md` has the running order.
+**Almost every room has moved out.** What stays here forever is Home, Chat, Basics Chat,
+Flashcards, the Black Book, the Atlas, Word Services, and the plumbing (onboarding, placement,
+settings, dev, media, health). Everything else is a folder in
+[`modules/`](../../../modules/AGENTS.md) — the Reader first, then Kanji Genesis with the language
+it belongs to, then the audio rooms, the production rooms, the drills, the Daily Set and Pitch.
+**Only the Beginner Wing's two files are left to go** (`garden.py`, `games.py`, batch ①, which is
+a content project as much as a move — see `PLAN.md` ⛑ Q2). The rules below apply in a module
+unchanged.
 
 This replaces what were 27 separate activity specs; the pedagogy behind them is
 [`docs/01-assessment-design.md`](../../../docs/01-assessment-design.md) and
@@ -43,8 +46,11 @@ exactly this reason.
 | `atlas.py` | Words / Truth / Spend / About-you. Always open from day one — the motivation engine is never locked. | The two living documents are editable here. Thin data says "calibrating", never plots noise. Hoard search asks the language's `search_item_ids` hook first — ja returns every word containing ALL the query's kanji — and falls back to lemma/reading/gloss text when it returns None. |
 | `flashcards.py` | FSRS review of words the learner chose. Describe-an-edit (✎) proposes, the learner keeps or discards. | `revise_card` **writes nothing** — applying is a separate call. Review keyboard shortcuts must skip when focus is in an input. |
 | `black_book.py` | The learner's ritual object: suggest, keep, get out of the way. | No scheduler, no ratings, no evidence rows. An unstruck entry caps a word at `familiar`. |
-| `drills.py` | Cloze · Reorder · Spot the Stranger · The Advice Line. Sets of 10, generated ahead by the scheduler, playable offline. | The route **waits for an in-flight forge** — shipping an empty set is a race, not an edge case. Active sets persist per `drill_active:` key; only completion or an explicit `?fresh=1` regenerates. |
-| `daily_set.py` | A composer, not a room: one tap assembles today's micro-routine from what's unlocked. | Writes nothing of its own. Each step names the **room id** it sends you to and is dropped if that room is not installed — it is the one place that can hand out a dead link to a deleted module. |
+
+The drills and the Daily Set left in Step 9's batch ④ —
+[`modules/drills/`](../../../modules/drills/AGENTS.md) (four rooms from one manifest list) and
+[`modules/daily_set/`](../../../modules/daily_set/AGENTS.md) (the composer, and the one place that
+can hand out a dead link). [`modules/pitch/`](../../../modules/pitch/AGENTS.md) went with them.
 
 ### Reading, listening, speech
 
@@ -57,10 +63,6 @@ speaking record the Dojo writes and the profile pass reads, and `elevenlabs_stt`
 `app/platform/providers.py` is still reachable only from the Dojo. **The mic is a core capability, not a Dojo feature and never
 an unlock gate** — it is only heaviest there. Capture is still hand-rolled in the Dojo's template
 and in `settings.html`; making it genuinely shared is Step 10's.
-
-| Room | What it is | Notes that bite |
-|---|---|---|
-| `pitch.py` | **HIDDEN.** Data-gated on the V-4 audit, which failed at 60% against a 95% bar. | The room shows an honest banner. No pitch field is stored anywhere. Reopening it requires a passing audit, not a code change. |
 
 ### The Beginner Wing
 
