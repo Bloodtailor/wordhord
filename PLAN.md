@@ -464,6 +464,9 @@ never import each other (enforced). The distance to the vision is concentrated i
   one room per batch; audio batch on a real-DB copy.
   - [x] **② audio rooms** — done 2026-08-03, see Session log. `listening`, `pimsleur`,
     `eavesdropper`, `dojo`.
+  - [x] **③ production rooms** — done 2026-08-03, see Session log. `journal`, `islands`,
+    `roleplay`, `bidirectional`, `goldlist`, with four module `models.py` and the archive made
+    generic.
   - **⚑ Batch ① is SETTLED (Aaron, 2026-08-03): keep the framework, cut the generators.**
     The wing is not a placeholder — it is 1,774 lines the e2e drives every run and the only path a
     true zero-start learner has in. What Q2 replaces is its *content*, not its mechanics. So batch
@@ -656,6 +659,49 @@ never import each other (enforced). The distance to the vision is concentrated i
 ## Session log
 
 *(append entries here: date · step · what shipped · surprises · guidance for the next session)*
+
+- **2026-08-03 · Step 9 batch ③ · The production rooms become folders — SHIPPED.**
+  **What shipped.** `modules/journal/`, `modules/islands/`, `modules/roleplay/`,
+  `modules/bidirectional/`, `modules/goldlist/`. Four carry their own `models.py` —
+  `JournalEntry`, `Island`, `SceneRecord`, `GoldList`+`GoldListEntry` all left
+  `app/core/models.py` — and `bidirectional` owns no table at all, which turns out to be the
+  cheapest module shape there is. **`OWN_TABLES` is down to one entry**: `placement`, which is core.
+  **The question batch ② left, asked of each table: does anything outside the room read this?**
+  For all four, no — with one twist that was worth the whole batch.
+  **The archive reads every one of them, and nothing tested it.** `profile_archive` finds learner
+  tables *by inspection* (the ones carrying `user` + `language`), so module tables were already
+  covered by construction — a genuinely good design decision made long before modules existed.
+  But `goldlist_entry` carries neither column: it belongs to the app because its parent does, and
+  it was named in core **by hand, in three places** (export, wipe, restore). Core cannot name a
+  module's class. So child tables are discovered **by foreign key** now — generic, exactly
+  equivalent to what the hardcoded version did, and measured: `goldlist_entry` is the only such
+  table in the entire schema. A restored parent gets a new primary key, so its children are
+  re-pointed; that link is the one value that cannot survive being re-inserted as it was.
+  **`tests/test_profile_archive.py` is new, and writing it first is what made the refactor safe.**
+  Archive & restart had **no test at all**, and it is the one piece of machinery that touches every
+  learner table at once — the thing most likely to be quietly broken by a table moving house, which
+  is precisely what this batch did to four of them. It also now skips a table this build does not
+  know rather than failing the restore, which is what "delete the folder, reinstall later, your
+  data is still there" actually requires.
+  **Two things found while reading, flagged not fixed.** `SceneRecord` is **written and never
+  read** — the roleplay history is kept and nothing consumes it; deleting a learner's saved scenes
+  is not a refactor, so it is in the module's rail instead. And `goldlist_entry.distilled_to`, a
+  self-referential link, is still dropped on restore ("not worth remapping") — preserved from the
+  original behaviour, now stated in code rather than implied.
+  **Verification.** Suite **281 green** · pyflakes clean · e2e 20/20 with live calls · on a **copy
+  of the real DB** (port 8805): 26 routes 200, then played — a journal entry answered by the
+  teacher in Japanese, an 8-sentence 自己紹介 island built from his real profile, a roleplay turn in
+  character (「いらっしゃいませ！」, not ジョージ先生), a bidirectional judge writing evidence on `produce`
+  and on the language's own reading channel, and a goldlist distilled 4 → 2 across two generations.
+  Then the round trip: restart archived **15 tables including all four module ones**, wiped them,
+  and "bring back" restored 495 cards, 2,675 evidence rows, 1,322 knowledge states and 79 memories,
+  with the goldlist entries re-pointed at the list's new id. No console errors.
+  **For batch ④** (`drills`, `daily_set`, `pitch`): none of the three owns a table, so this batch's
+  hard part does not repeat. `drills.py` declares a **list** of four manifests and stays one file —
+  that shape was chosen in Step 4 precisely so it could move as one folder. `daily_set` is the
+  composer that names other rooms by id and is the one place that can hand out a dead link, so its
+  deletion case deserves care. `pitch` is data-gated on the failing V-4 audit and shows an honest
+  banner; moving it must not quietly open it.
 
 - **2026-08-03 · Step 9 batch ② · The audio rooms become folders — SHIPPED.**
   **What shipped.** `modules/listening/`, `modules/pimsleur/`, `modules/eavesdropper/`,
