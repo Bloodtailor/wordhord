@@ -181,9 +181,14 @@ OWN_TABLES = {
     "islands": {"Island"},
     "journal": {"JournalEntry"},
     "roleplay": {"SceneRecord"},
-    "dojo": {"PronArchive"},
     "placement": {"PlacementRecord"},
 }
+# `PronArchive` used to be listed here as the Dojo's own. It is not: the
+# Dojo writes it and the learning-profile pass reads it, which makes it the
+# app's speaking record rather than one room's activity table — so it stays
+# in core and both sides go through `services/pronunciation.py`. That is the
+# law working, not an exception to it.
+#
 # `kanji`, `component` and `lexeme_kanji` used to be listed above as Kanji
 # Genesis's own. Step 8 moved them out of `app/core/models.py` entirely, into
 # `modules/lang-ja/models.py` (A4) — so there is nothing to allow: this check

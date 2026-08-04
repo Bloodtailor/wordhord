@@ -15,6 +15,10 @@ The full plan and its remaining steps are [`PLAN.md`](../PLAN.md).
 |---|---|---|
 | `reader/` | The Reader — the pilot **room** module. Has its own rail. | Live |
 | `lang-ja/` | Japanese — the pilot **language** module: the hooks, the rulebook, the kanji tables, AND the Kanji Genesis room. Has its own rail. | Live |
+| `listening/` | Extensive Listening — two-voice episodes for gist. Has its own rail. | Live |
+| `pimsleur/` | Audio Sessions — graduated-recall audio lessons. Has its own rail. | Live |
+| `eavesdropper/` | The Eavesdropping Machine — the reveal ladder. Has its own rail. | Live |
+| `dojo/` | The Shadowing Dojo — the app's only speaking evidence. Has its own rail. | Live |
 
 ### Two kinds of module
 
@@ -121,3 +125,7 @@ against a copy of the real database — route-200s have repeatedly lied in this 
 - [`reader/AGENTS.md`](reader/AGENTS.md) — the Reader: canon shelf, chapter chains, karaoke.
 - [`lang-ja/AGENTS.md`](lang-ja/AGENTS.md) — Japanese: the hooks, the ja-0.1 rulebook, the kanji
   tables and map, and Kanji Genesis.
+- [`listening/AGENTS.md`](listening/AGENTS.md) — Extensive Listening: two voices, four questions.
+- [`pimsleur/AGENTS.md`](pimsleur/AGENTS.md) — Audio Sessions: the L1-narrator exception, two jobs.
+- [`eavesdropper/AGENTS.md`](eavesdropper/AGENTS.md) — the reveal ladder and the decoder codex.
+- [`dojo/AGENTS.md`](dojo/AGENTS.md) — shadowing, V-3 live, and the authored setup lines.

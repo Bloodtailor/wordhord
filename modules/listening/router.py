@@ -19,16 +19,6 @@ from app.web import render
 
 router = APIRouter()
 
-MANIFEST = {
-    "id": "extensive_listening",
-    "title": "Listening",
-    "emoji": "🎧",
-    "href": "/listening",
-    "kind": "room",
-    "wing": "main",
-    "unlock": {"familiar_plus": 100},
-    "home": True,
-}
 
 VOICE_CACHE: dict = {}
 

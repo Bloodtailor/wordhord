@@ -173,6 +173,13 @@ outside world, not a capability the rooms share, and the engine has to be able t
   (rail invariant 8). Do not hand-roll a thread and a poll key — that is how five copies with
   four incompatible key schemes happened, two of them missing the language.
 
+- `pronunciation.py` — **the speaking record.** `record` (the Dojo writes a take) and
+  `recent_hit_rates` (the learning-profile pass reads them). It exists because `PronArchive` is
+  written by one room and read by a core service, which makes it spine rather than that room's own
+  table — and when the Dojo became a drop-in folder in Step 9, a module-owned table would have put
+  it out of `memories.py`'s reach and the speaking grade would have gone quietly null. **It is the
+  only speaking evidence in the app**: empty means the grade is null, never zero.
+
 ### The kanji package is not here any more
 
 It was a `kanji/` package here until Step 8 and is `modules/lang-ja/kanji/` now, with the tables it

@@ -101,13 +101,6 @@ async def mine(req: Request):
     word = (b.get("word") or "").strip()
     if not sentence:
         return {"error": "empty"}
-    if b.get("to") == "dojo":
-        from app.core.db import get_state, set_state
-        with session_scope() as s:
-            mined = get_state(s, f"dojo_mined:{user}:{lang}") or []
-            mined.append(sentence)
-            set_state(s, f"dojo_mined:{user}:{lang}", mined[-20:])
-        return {"ok": True}
     lexeme_id, context_ref = b.get("lexeme_id") or 0, b.get("context_ref", "")
 
     def worker():

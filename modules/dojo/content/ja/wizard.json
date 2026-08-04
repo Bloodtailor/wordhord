@@ -1,0 +1,8 @@
+{
+  "_note": "Three short lines the learner reads aloud once, so V-3 can measure ASR accuracy on THIS voice. Words are whitespace-separated on purpose: the accuracy check splits on spaces. Authored, not generated — a mis-transcribed setup line would mis-set the feedback mode for good.",
+  "lines": [
+    "こんにちは、よろしく おねがいします。",
+    "きょうは いい てんきですね。",
+    "にほんごを べんきょうしています。"
+  ]
+}

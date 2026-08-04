@@ -6,35 +6,42 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+from functools import lru_cache
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse
 
 from app.core import config, evidence
 from app.core.db import get_state, session_scope, set_state
-from app.core.models import PronArchive
 from app.engine.tokens import is_content_word
-from app.services import content_pool, languages
+from app.platform import language_registry
+from app.services import content_pool, languages, pronunciation
 from app.platform import language_modules, providers
 from app.web import render
 
 router = APIRouter()
 
-MANIFEST = {
-    "id": "dojo",
-    "title": "Shadowing Dojo",
-    "emoji": "🥋",
-    "href": "/dojo",
-    "kind": "room",
-    "wing": "main",
-    "unlock": {"familiar_plus": 50},
-    "home": True,
-}
 
 
-WIZARD_LINES = ["こんにちは、よろしくおねがいします。",
-                "きょうは いい てんきですね。",
-                "にほんごを べんきょうしています。"]
+CONTENT = Path(__file__).parent / "content"
+
+
+@lru_cache(maxsize=8)
+def wizard_lines(lang: str) -> list[str]:
+    """The three lines the learner reads aloud once so V-3 can measure ASR
+    accuracy on THIS voice.
+
+    Authored per language, in `content/<lang>/wizard.json` — the shape the
+    Reader's canon set. They used to be three Japanese sentences hardcoded
+    here, which meant a Korean learner was asked to read Japanese aloud and
+    then had their microphone judged on the result. A language with no file
+    gets none, and the room says so rather than measuring nonsense.
+    """
+    p = CONTENT / lang / "wizard.json"
+    if not p.exists():
+        return []
+    return list(json.loads(p.read_text(encoding="utf-8")).get("lines", []))
 
 
 def _wizard_key(user, lang):
@@ -56,11 +63,18 @@ def state(user: int = 1, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
         wiz = get_state(s, _wizard_key(user, lang)) or {}
         voice_id = get_state(s, _voice_key(user)) or ""
+    lines = wizard_lines(lang)
     return {"setup_done": bool(wiz.get("done")),
             "feedback_mode": wiz.get("feedback_mode"),
             "v3_accuracy": wiz.get("v3_accuracy"),
             "voice_id": voice_id,
-            "wizard_lines": WIZARD_LINES,
+            "wizard_lines": lines,
+            # honest, rather than measuring a microphone against the wrong
+            # language: no authored setup lines, no Dojo for this language
+            "unavailable": "" if lines else
+                           f"The Dojo needs setup lines in "
+                           f"{language_registry.name_en(lang)} before it can "
+                           f"listen to you, and none are installed yet.",
             "elevenlabs": bool(config.ELEVENLABS_API_KEY)}
 
 
@@ -92,13 +106,14 @@ async def wizard(user: int = Form(1), lang: str = Form(""),
         wiz = get_state(s, _wizard_key(user, lang)) or {"recordings": {}}
         wiz.setdefault("recordings", {})[str(line_index)] = str(path)
         set_state(s, _wizard_key(user, lang), wiz)
-    if line_index < len(WIZARD_LINES) - 1:
+    lines = wizard_lines(lang)
+    if line_index < len(lines) - 1:
         return {"ok": True, "next": line_index + 1}
     # --- V-3, live: ASR each recording, measure word accuracy vs script ---
     results = []
     with session_scope() as s:
         wiz = get_state(s, _wizard_key(user, lang)) or {}
-    for idx, script in enumerate(WIZARD_LINES):
+    for idx, script in enumerate(lines):
         p = (wiz.get("recordings") or {}).get(str(idx))
         if not p:
             continue
@@ -124,6 +139,31 @@ async def wizard(user: int = Form(1), lang: str = Form(""),
                                   "ts": dt.datetime.now().isoformat()})
     return {"ok": True, "done": True, "v3_accuracy": accuracy,
             "feedback_mode": mode}
+
+
+@router.post("/api/dojo/mine")
+async def mine(req: Request):
+    """Send a sentence you met anywhere into the Dojo's practice set.
+
+    The writer used to be a `to == "dojo"` branch inside core's
+    `/api/words/mine`, which meant Word Services knew a room by name. It is
+    the Dojo’s endpoint now, and it goes when the folder does.
+
+    **⛑ Half-built, and it was already:** `practice_set` below reads these
+    mined lines, but no surface has ever offered the action — nothing in the
+    UI sent `to: "dojo"`. Wiring the ⛏ menu to it is a small, wanted
+    follow-up (sentence mining is core, per Aaron 2026-08-02).
+    """
+    b = await req.json()
+    user, lang = b.get("user", 1), languages.req_lang(b)
+    sentence = (b.get("sentence") or "").strip()
+    if not sentence:
+        return {"error": "empty"}
+    with session_scope() as s:
+        mined = get_state(s, f"dojo_mined:{user}:{lang}") or []
+        mined.append(sentence)
+        set_state(s, f"dojo_mined:{user}:{lang}", mined[-20:])
+    return {"ok": True}
 
 
 SET_SIZE = 10
@@ -185,7 +225,8 @@ async def attempt(user: int = Form(1), lang: str = Form(""),
         try:
             import base64
             res = providers.gemini_generate(
-                "A Japanese learner shadowed this line: " + line +
+                f"A {language_registry.name_en(lang)} learner shadowed this "
+                f"line: " + line +
                 "\nGive at MOST two short coaching observations about their "
                 "pronunciation/prosody (audio attached) — friendly, concrete, "
                 "no scores, no grades. Reply JSON {\"observations\": [\"...\"]}",
@@ -195,9 +236,9 @@ async def attempt(user: int = Form(1), lang: str = Form(""),
         except Exception:
             observations = []
     with session_scope() as s:
-        s.add(PronArchive(user=user, language=lang, text=line,
-                          audio_path=str(path), kind="dojo",
-                          meta={"mode": mode, "hit_rate": round(hit_rate, 2)}))
+        pronunciation.record(s, user, lang, text=line, audio_path=str(path),
+                             meta={"mode": mode,
+                                   "hit_rate": round(hit_rate, 2)})
         # produce evidence on the line's known words when the take landed
         if hit_rate >= 0.7:
             row = content_pool.by_text(s, lang, line)

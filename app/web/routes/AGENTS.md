@@ -48,12 +48,18 @@ exactly this reason.
 
 ### Reading, listening, speech
 
+The four audio rooms left in Step 9's batch ② — [`modules/listening/`](../../../modules/listening/AGENTS.md),
+[`modules/pimsleur/`](../../../modules/pimsleur/AGENTS.md),
+[`modules/eavesdropper/`](../../../modules/eavesdropper/AGENTS.md) and
+[`modules/dojo/`](../../../modules/dojo/AGENTS.md) — each with its own rail. The Reader went in
+Step 6. What stayed behind here is the part core owns: `services/pronunciation.py` holds the
+speaking record the Dojo writes and the profile pass reads, and `elevenlabs_stt` in
+`app/platform/providers.py` is still reachable only from the Dojo. **The mic is a core capability, not a Dojo feature and never
+an unlock gate** — it is only heaviest there. Capture is still hand-rolled in the Dojo's template
+and in `settings.html`; making it genuinely shared is Step 10's.
+
 | Room | What it is | Notes that bite |
 |---|---|---|
-| `listening.py` | Extensive listening — long fitted audio at +1. | **The reference background-job caller** — `jobs.start(...)` plus a `/api/listening/job` endpoint that just returns `jobs.status(key)`. Its synchronous version froze the entire event loop. |
-| `eavesdropper.py` | Two natives at real speed; a reveal ladder from blur to caught. Decoding is tap-per-contraction. | Topics come from *interests*, never personal facts. `make()` still generates synchronously — convert it if it ever freezes the app. |
-| `pimsleur.py` | Hands-free ten-minute audio lessons with expanding pauses. | Production evidence is tagged self-reported-weak, honestly. Whole-episode WAV is stitched by `services/lesson_audio.py`. |
-| `dojo.py` | Shadowing and chorusing against a model voice. No scores — observations. | Runs the V-3 ASR audit **live at first use** by design. The stock native voice is always available; a trained voice id is optional. **The mic is a core capability, not a Dojo feature and never an unlock gate** — it is only heaviest here. Capture is still hand-rolled in `dojo.html` and `settings.html`, and `elevenlabs_stt` is still reachable only from this file; making it genuinely shared is a known open item. STT comparison folds through `language_modules.normalize_for_compare`. |
 | `pitch.py` | **HIDDEN.** Data-gated on the V-4 audit, which failed at 60% against a 95% bar. | The room shows an honest banner. No pitch field is stored anywhere. Reopening it requires a passing audit, not a code change. |
 
 ### The Beginner Wing

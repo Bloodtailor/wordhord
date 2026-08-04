@@ -337,14 +337,11 @@ def _profile_evidence(s: OrmSession, user: int,
         f"{k}={v}" for k, v in sorted(counts.items()))
         + f"; deliberate learn-list size={len(frontier.learn_list(s, user, language))}")
     # the ONLY speaking evidence in the app — the grades pass may not grade
-    # speaking from anything else
-    from app.core.models import PronArchive
-    metas = s.execute(select(PronArchive.meta).where(
-        PronArchive.user == user, PronArchive.language == language,
-        PronArchive.kind == "dojo")
-        .order_by(PronArchive.id.desc()).limit(50)).scalars().all()
-    hits = [m.get("hit_rate") for m in metas
-            if isinstance(m, dict) and m.get("hit_rate") is not None]
+    # speaking from anything else. Through a service since Step 9: the Dojo
+    # that writes it is a drop-in folder now, and this read must survive it
+    # being deleted (it returns empty, and the grade is honestly null).
+    from app.services import pronunciation
+    hits = pronunciation.recent_hit_rates(s, user, language)
     sig.append(f"SHADOWING DOJO: {len(hits)} recent attempts, mean hit rate "
                f"{round(100 * sum(hits) / len(hits))}%" if hits else
                "SHADOWING DOJO: no attempts yet — there is NO speaking "

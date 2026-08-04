@@ -13,16 +13,6 @@ from app.web import render
 
 router = APIRouter()
 
-MANIFEST = {
-    "id": "eavesdropper",
-    "title": "Eavesdropper",
-    "emoji": "🍜",
-    "href": "/eavesdropper",
-    "kind": "room",
-    "wing": "main",
-    "unlock": {"familiar_plus": 300},
-    "home": True,
-}
 
 VOICE_CACHE: dict = {}
 
