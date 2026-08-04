@@ -25,7 +25,7 @@
   document.getElementById('atlas-export').onclick = async () => {
     const note = document.getElementById('export-note');
     note.textContent = 'exporting…';
-    const d = await fetch('/api/settings/export?lang=' + LANG).then(r => r.json());
+    const d = await WS.api('/api/settings/export?lang=' + LANG) || {};
     note.textContent = d.ok
       ? `✓ exported ${d.lexemes} words / ${d.evidence} evidence rows → ${d.path}`
       : '✗ export failed';

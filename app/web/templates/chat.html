@@ -19,7 +19,8 @@
   <div class="chat-log" id="log"></div>
   <div class="chips" id="chips"></div>
   <div class="chat-input">
-    <input type="text" id="box" placeholder="type anything — English, Japanese, mix…" autocomplete="off">
+    <input type="text" id="box" placeholder="type anything — English, {{ lang_name }}, mix…" autocomplete="off">
+    <button class="btn" id="mic-btn" title="speak instead — it types into the box for you to check and send">🎙</button>
     <button class="btn primary" id="send">▶</button>
   </div>
 </div>
@@ -47,4 +48,7 @@
   <div id="ask-log" class="ask-log"></div>
 </aside>
 {% endblock %}
-{% block scripts %}<script src="/static/chat.js?v={{ static_v }}"></script>{% endblock %}
+{% block scripts %}
+<script src="/static/chat.js?v={{ static_v }}"></script>
+<script src="/static/chat-ask.js?v={{ static_v }}"></script>
+{% endblock %}

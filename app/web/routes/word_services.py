@@ -1,12 +1,12 @@
 """Word Services routes — the popover API every screen consumes."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 
 from app.core.db import session_scope
 from app.core import evidence
-from app.platform import language_registry
+from app.platform import language_registry, providers
 from app.services import languages, tts_cache, words
 from app.web import render
 
@@ -59,6 +59,28 @@ async def post_peek(req: Request):
                       activity=b.get("activity", "chat"),
                       context_ref=b.get("context_ref", ""))
     return {"ok": True}
+
+
+@router.post("/stt")
+async def post_stt(user: int = Form(1), lang: str = Form(""),
+                   audio: UploadFile = File(...)):
+    """The core ear (Step 10): any room may transcribe the learner's
+    speech. The mic itself is `UI.mic` in `ui.js`; this is the server half
+    of the seam. Always sends the active language as the STT hint — a
+    short clip without one gets language-ID'd almost at random (measured
+    2026-08-04)."""
+    lang = languages.resolve(lang, user)
+    data = await audio.read()
+    if not data:
+        return {"error": "empty"}
+    try:
+        out = providers.elevenlabs_stt(
+            data, mime=audio.content_type or "audio/webm",
+            language_code=lang)
+    except Exception as e:
+        return {"error": str(e)[:200]}
+    return {"text": (out.get("text") or "").strip(),
+            "language_code": out.get("language_code", "")}
 
 
 @router.post("/learn")

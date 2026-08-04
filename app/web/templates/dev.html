@@ -59,9 +59,7 @@
   <script>
     document.getElementById('dev-unlock-all').onchange = async (e) => {
       const on = e.target.checked;
-      await fetch('/api/dev/unlock_all', {method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({on})});
+      await WS.api('/api/dev/unlock_all', {on});
       document.getElementById('dev-unlock-all-note').textContent =
         on ? 'every room open — reload Home to see it'
            : 'thresholds back in force — reload Home to see it';
@@ -104,14 +102,10 @@
   const out = document.getElementById('dev-out');
   async function post(url, body) {
     out.textContent = '… ' + url;
-    try {
-      const r = await fetch(url, {method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(body || {})});
-      const d = await r.json();
-      out.textContent = url + ' → ' + JSON.stringify(d);
-      return d;
-    } catch (e) { out.textContent = url + ' failed: ' + e; }
+    const d = await WS.api(url, body || {});
+    if (d === null) { out.textContent = url + ' failed'; return null; }
+    out.textContent = url + ' → ' + JSON.stringify(d);
+    return d;
   }
   document.querySelectorAll('[data-post]').forEach(b => {
     b.onclick = async () => {

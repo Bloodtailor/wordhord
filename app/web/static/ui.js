@@ -234,9 +234,8 @@ const UI = (() => {
 
   async function pollCelebrations() {
     try {
-      const r = await fetch("/api/notifications");
-      if (!r.ok) return;
-      const d = await r.json();
+      const d = await WS.api("/api/notifications");
+      if (!d) return;
       healthBanner(d);
       if (location.pathname === "/") return;   // home runs the ceremony
       const seen = JSON.parse(localStorage.getItem("toast_seen") || "[]");
@@ -385,5 +384,51 @@ const UI = (() => {
       showHelp();
   });
 
-  return {toast, SFX, showHelp, askAbout};
+  /* ------------------------------------------------------------- mic
+     The shared microphone (Step 10): the mic is a core capability any
+     room may use, never an unlock gate. Honors the device picked in
+     Settings (localStorage mic_device); transcription goes through the
+     one core ear, /api/words/stt, which always sends the language hint. */
+  const mic = (() => {
+    let rec = null, stream = null, chunks = [];
+
+    async function getStream() {
+      const dev = localStorage.getItem("mic_device");
+      const constraints = {audio: dev ? {deviceId: {exact: dev}} : true};
+      try { return await navigator.mediaDevices.getUserMedia(constraints); }
+      catch (e) { return await navigator.mediaDevices.getUserMedia({audio: true}); }
+    }
+
+    async function start() {
+      if (rec) return;
+      stream = await getStream();
+      rec = new MediaRecorder(stream);
+      chunks = [];
+      rec.ondataavailable = e => chunks.push(e.data);
+      rec.start();
+    }
+
+    async function stop() {
+      if (!rec) return null;
+      const r = rec;
+      rec = null;
+      r.stop();
+      await new Promise(res => r.onstop = res);
+      stream.getTracks().forEach(t => t.stop());
+      stream = null;
+      return new Blob(chunks, {type: "audio/webm"});
+    }
+
+    async function transcribe(blob, lang) {
+      const fd = new FormData();
+      fd.append("lang", lang || document.documentElement.dataset.tl || "");
+      fd.append("audio", blob, "speech.webm");
+      const res = await fetch("/api/words/stt", {method: "POST", body: fd});
+      return res.ok ? res.json() : {error: "stt failed"};
+    }
+
+    return {start, stop, transcribe, get recording() { return !!rec; }};
+  })();
+
+  return {toast, SFX, showHelp, askAbout, mic};
 })();

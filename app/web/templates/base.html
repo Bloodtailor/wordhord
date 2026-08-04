@@ -33,9 +33,7 @@
     document.getElementById('lang-switch').onchange = async (e) => {
       const v = e.target.value;
       if (v === '__new__') { location.href = '/onboarding'; return; }
-      await fetch('/api/settings/active_language', {method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({language: v})});
+      await WS.api('/api/settings/active_language', {language: v});
       location.href = '/';
     };
     </script>

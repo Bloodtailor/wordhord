@@ -42,10 +42,7 @@
     document.getElementById('dots').textContent = '·'.repeat(Math.min(answered, 30));
     feedback.textContent = correct ? '✓' : '— that one comes later; no harm done';
     feedback.style.color = correct ? 'var(--accent2)' : 'var(--ink-dim)';
-    const r = await fetch('/api/placement/answer', {method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({lang: LANG, correct})});
-    const d = await r.json();
+    const d = await WS.api('/api/placement/answer', {lang: LANG, correct}) || {};
     if (d.next === false) { window.location.href = '/results'; return; }
     setTimeout(() => { feedback.textContent = ''; next(); }, correct ? 450 : 900);
   }
@@ -68,14 +65,11 @@
 
   let autostarted = false;
   async function next() {
-    const r = await fetch('/api/placement/next?lang=' + LANG);
-    const d = await r.json();
+    const d = await WS.api('/api/placement/next?lang=' + LANG) || {error: 'unreachable'};
     if (d.error) {
       if (!autostarted) {          // fresh visit: start a run right here
         autostarted = true;
-        const st = await fetch('/api/placement/start', {method:'POST',
-          headers:{'Content-Type':'application/json'},
-          body: JSON.stringify({lang: LANG})}).then(r => r.json());
+        const st = await WS.api('/api/placement/start', {lang: LANG});
         if (st && st.error) {      // pack missing / generation failed: say so
           probe.innerHTML = '';
           probe.append(h('div', '', '🚧'));

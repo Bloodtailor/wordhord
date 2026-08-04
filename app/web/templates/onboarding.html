@@ -1,4 +1,7 @@
 <!doctype html>
+{# Standalone on purpose: this page runs before any key exists, so it loads
+   no app JS — its two fetch() calls are the exception to the WS.api rule,
+   because WS is not on this page to call. #}
 <html lang="en">
 <head>
 <meta charset="utf-8"><title>Wordhord</title>

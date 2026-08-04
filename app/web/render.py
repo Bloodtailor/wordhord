@@ -92,6 +92,8 @@ def page(req: Request, s: OrmSession, template: str, active: str = "",
     ctx.setdefault("nav", build_nav(s, user, language, active))
     ctx.setdefault("lang", language)
     ctx.setdefault("lang_features", language_registry.features(language))
+    ctx.setdefault("lang_name", language_registry.name_en(language))
+    ctx.setdefault("autonym", language_registry.autonym(language))
     ctx.setdefault("started_langs", languages.started_languages(s, user))
     ctx.setdefault("teacher_name", languages.teacher_name(s, language))
     return templates.TemplateResponse(req, template, ctx)

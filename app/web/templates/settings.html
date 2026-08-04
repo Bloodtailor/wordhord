@@ -130,8 +130,7 @@
 <script>
 (() => {
   const LANG = '{{ lang }}';
-  const api = (p, b) => fetch(p, {method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify(b || {})}).then(r => r.json());
+  const api = (p, b) => WS.api(p, b || {});   // always a POST here
 
   // ------- language switching / retest -------
   document.querySelectorAll('[data-switch]').forEach(b => b.onclick = async () => {
@@ -234,7 +233,8 @@
   };
   document.querySelectorAll('[data-voice-lang]').forEach(sel => sel.onchange = () =>
     api('/api/settings/voice', {language: sel.dataset.voiceLang, voice_id: sel.value}));
-  fetch('/api/settings/voices').then(r => r.json()).then(d => {
+  WS.api('/api/settings/voices').then(d => {
+    if (!d) throw new Error('voices unavailable');
     document.querySelectorAll('.voice-loading').forEach(el => el.remove());
     document.querySelectorAll('[data-voice-lang]').forEach(sel => {
       (d.voices || []).forEach(v => {
@@ -255,7 +255,7 @@
   document.getElementById('export-json').onclick = async () => {
     const el = document.getElementById('backup-res');
     el.textContent = 'exporting…';
-    const d = await fetch('/api/settings/export?lang=' + LANG).then(r => r.json());
+    const d = await WS.api('/api/settings/export?lang=' + LANG) || {};
     el.textContent = d.ok
       ? `✓ exported ${d.lexemes} words / ${d.evidence} evidence rows to ${d.path}`
       : '✗ export failed';

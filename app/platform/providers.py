@@ -442,14 +442,22 @@ def elevenlabs_sfx(prompt: str, *, duration_seconds: float | None = None,
 
 @pay_once
 def elevenlabs_stt(audio: bytes, mime: str = "audio/webm",
-                   timeout: float = 120.0) -> dict:
-    """Scribe ASR — the Dojo's V-3 instrument."""
+                   timeout: float = 120.0, language_code: str = "") -> dict:
+    """Scribe ASR — the Dojo's V-3 instrument, and the chat box's ear.
+
+    Pass `language_code` whenever the language is known: a short clip
+    without the hint gets language-ID'd almost at random (measured
+    2026-08-04 — the Korean curriculum sounds came back labelled eng/zho/
+    hin without it, and clean Korean with it)."""
     if not config.ELEVENLABS_API_KEY:
         raise ProviderError("elevenlabs", "no API key configured")
+    data = {"model_id": "scribe_v1"}
+    if language_code:
+        data["language_code"] = language_code
     r = httpx.post(
         f"{config.ELEVENLABS_BASE}/speech-to-text",
         headers={"xi-api-key": config.ELEVENLABS_API_KEY},
-        data={"model_id": "scribe_v1"},
+        data=data,
         files={"file": ("audio.webm", audio, mime)}, timeout=timeout)
     if r.status_code != 200:
         raise ProviderError("elevenlabs", f"HTTP {r.status_code}: {r.text[:200]}",
