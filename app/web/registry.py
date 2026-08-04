@@ -178,6 +178,26 @@ def module_models() -> list:
     return out
 
 
+def module_buffers() -> list[tuple]:
+    """Every installed module's pre-generation buffers, discovered from its
+    `buffers.py`: `(kind, target, fill)` where `fill(lang, need) -> int`.
+
+    This is what lets a generator live INSIDE the module it feeds (the
+    Reader's chapter pipeline, since Step 10) while the scheduler still
+    tops the buffer up: `main.py` hands this to
+    `scheduler.set_buffers_provider` at the composition root, the same
+    shape as `unlock_rules`. A deleted folder takes its buffers with it,
+    so nothing pre-generates for a room that cannot show the result —
+    no installed-room check needed, the absence IS the check.
+    """
+    out: list[tuple] = []
+    for _name, manifest_at, _router_at in _module_sources():
+        mod = _import(manifest_at.rsplit(".", 1)[0] + ".buffers")
+        if mod is not None:
+            out.extend(getattr(mod, "BUFFERS", []))
+    return out
+
+
 def manifests() -> list[dict]:
     _discover()
     return list(_cache or [])

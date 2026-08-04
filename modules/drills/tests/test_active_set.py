@@ -35,10 +35,11 @@ def wired(db_session, monkeypatch):
     @contextmanager
     def scope():
         yield db_session
-    import app.engine.generators as gen_pkg
     # `twopass` is NOT in this list any more: the two-pass engine stopped
     # opening sessions when the turn moved to `services/conversation.py`.
-    for mod in (authoring, annotate, gen_pkg, wing_pool):
+    # Neither is the generators package — its last session-opener was the
+    # reader chapter, which lives in `modules/reader/chapters.py` now.
+    for mod in (authoring, annotate, wing_pool):
         monkeypatch.setattr(mod, "session_scope", scope)
     monkeypatch.setattr(core_db, "session_scope", scope)
     # the known sample falls back to the wing pool when known words are thin

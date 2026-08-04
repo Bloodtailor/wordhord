@@ -17,11 +17,14 @@ they hold.
 |---|---|
 | `manifest.py` | The room's whole declaration. 150 familiar+ words, `wing: main`, on Home. |
 | `router.py` | The routes. Thin: parse, resolve the language, call one thing, shape the reply. |
-| `canon.py` | The catalogue of what there *could* be to read: seed file or one-time LLM bootstrap, cached in `app_state` under `reader_canon:{lang}`, grown by "suggest more". The only file here that calls a provider. |
+| `canon.py` | The catalogue of what there *could* be to read: seed file or one-time LLM bootstrap, cached in `app_state` under `reader_canon:{lang}`, grown by "suggest more". |
 | `shelf.py` | What *has* been written: chapters grouped into stories, versions hung off the work they retell, weaver stories from the wing. |
+| `chapters.py` | Chapter generation, whole (Step 10): draft against a `LearnerContext`, shelve through `content_pool`. `reader_chapter` is what the router's jobs and the buffer call. |
+| `buffers.py` | `BUFFERS = [("reader", 2, fill)]` — the scheduler discovers it (`registry.module_buffers`), keeps the count check and the spend guard, and calls `fill`. Delete the folder and nothing pre-generates for it. |
+| `karaoke_audio.py` | Whole-chapter TTS with character timestamps mapped to token spans (Step 10 — it was single-consumer in services). Word-sync at ≥95% fitness, sentence-level fallback. Bypasses the TTS respell on purpose: timestamps must align to the ORIGINAL text. |
 | `templates/reader.html` | The screen. Carries `#reader-panel` with `data-lang` / `data-sentence-end` — an external script has no Jinja. |
 | `static/reader.js` | The screen's behaviour. Served at `/modules/reader/static/`. |
-| `prompts/shared/generate_canon*.md` | Bootstrap the shelf, add a genre, add works. No `ja/` overrides — Japanese is seeded from a curated file instead. |
+| `prompts/shared/` | `generate_canon*.md`, plus `generate_reader.md` / `generate_reader_text.md` — the chapter prompts moved here with their consumer. No `ja/` overrides — Japanese is seeded from a curated file instead. |
 | `content/ja/canon.json` | The one hand-curated shelf. Every other language generates its own. |
 | `tests/` | The module's own tests. Deleting the folder deletes them. |
 
@@ -34,11 +37,11 @@ they hold.
   inside `async def`.
 - **A page turn is exposure evidence** for the page's content words (capped at 80), through
   `evidence.post`. That is the room's only write to the learner model.
-- **The chapter itself is authored by core**: `authoring.reader_chapter` →
-  `generators.draft_reader_chapter`, against the `generate_reader` prompts in `prompts/`. It is
-  still core because `services/scheduler.py` pre-generates chapters into the buffer. **This is the
-  one part of the Reader that does not live here**, and it is logged in `PLAN.md` for Step 10.
-- **Karaoke audio** is `services/karaoke_audio.py`, also still core and also single-consumer.
+- **The whole pipeline lives here now** (Step 10). Learner context still comes from
+  `authoring.learner_context` and shelving still goes through `content_pool` — gather and shelve
+  are services' verbs; drafting is this module's.
+- **The module says what to make, never whether money may be spent.** `buffers.py` declares; the
+  scheduler counts, guards the meter, and calls.
 
 ## Work Guidance
 

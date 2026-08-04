@@ -48,6 +48,11 @@ def create_app() -> FastAPI:
     from app.platform import language_modules
     language_modules.set_provider(registry.language_module)
 
+    # And for module-declared pre-generation buffers (the Reader's chapter
+    # pipeline lives in its own folder; the scheduler still tops it up).
+    from app.services import scheduler
+    scheduler.set_buffers_provider(registry.module_buffers)
+
     app.mount("/static", StaticFiles(
         directory=str(config.REPO_ROOT / "app" / "web" / "static")), name="static")
 
@@ -60,7 +65,6 @@ def create_app() -> FastAPI:
                   StaticFiles(directory=str(static_dir)),
                   name=f"static-{module_id}")
 
-    from app.services import scheduler
     scheduler.start_idle_loop()
     return app
 

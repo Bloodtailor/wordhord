@@ -103,29 +103,6 @@ def annotated_ui_text(lang: str, text: str) -> dict | None:
     return (annotate_and_store([text], lang, "ui_text") or [None])[0]
 
 
-def reader_chapter(lang: str, user: int = 1, *, retelling_of: str = "",
-                   work_title: str = "", topic: str = "",
-                   intensive: bool = False, chapter: int = 1,
-                   story_id: str = "", story_title: str = "",
-                   prior_chapters: list[dict] | None = None) -> int | None:
-    """One reader chapter, shelved. Returns its content id."""
-    from app.engine import generators
-    ctx = learner_context(lang, user, want_facts=not retelling_of)
-    drafted = generators.draft_reader_chapter(
-        lang, ctx, retelling_of=retelling_of, work_title=work_title,
-        topic=topic, intensive=intensive, chapter=chapter,
-        story_id=story_id, story_title=story_title,
-        prior_chapters=prior_chapters)
-    if drafted is None:
-        return None
-    env, story_id = drafted
-    with session_scope() as s:
-        return content_pool.store(s, env, "reader", lang,
-                                  topics=[topic] if topic else [],
-                                  retelling_of=retelling_of,
-                                  story_id=story_id, verified=True).id
-
-
 def drill_items(lang: str, user: int = 1, n: int = 10) -> int:
     """A batch of drill sentences for the pool. Returns how many landed."""
     from app.engine import generators

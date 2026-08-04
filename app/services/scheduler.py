@@ -26,15 +26,30 @@ BUFFERS = [
     # is a folder anyone may delete, and pre-generating for a room that is
     # gone would quietly spend real money every ten minutes on content
     # nothing can show (rail invariant 7).
+    #
+    # Only buffers whose GENERATOR is core belong here. A module whose
+    # generator lives in its own folder declares the buffer itself in
+    # `modules/<id>/buffers.py` (the Reader does), discovered through the
+    # provider below — a deleted folder takes its buffer with it.
     ("drill2_cloze", 10, ("cloze",)),   # one full set preloaded per drill
     ("drill2_stranger", 10, ("stranger",)),
     ("drill2_reorder", 10, ("reorder",)),
     ("drill2_advice", 10, ("dictation",)),   # the Advice Line's unlock key
     ("drill_item", 20, ("dojo", "bidirectional")),
-    ("reader", 2, ("reader",)),        # 2 original stories shelved
     ("eavesdrop", 1, ("eavesdropper",)),
     ("episode", 0, ("pimsleur",)),     # stage 8: only when >= 15 due
 ]
+
+# Module-declared buffers: (kind, target, fill(lang, need) -> int). Wired
+# by `main.py` from `registry.module_buffers()` — services may not import
+# the web layer, so the composition root points this downward, exactly
+# like `unlocks.set_rules_provider`.
+_module_buffers = lambda: []           # noqa: E731 — replaced at startup
+
+
+def set_buffers_provider(fn) -> None:
+    global _module_buffers
+    _module_buffers = fn
 
 
 def ensure(kind: str, lang: str, count: int) -> int:
@@ -52,13 +67,22 @@ def ensure(kind: str, lang: str, count: int) -> int:
                                               lang, min_items=count)
     elif kind == "drill_item":
         added = authoring.drill_items(lang, n=min(10, count - have))
-    elif kind == "reader":
-        for _ in range(count - have):
-            if authoring.reader_chapter(lang, topic="") is not None:
-                added += 1
     elif kind == "eavesdrop":
         added = authoring.eavesdrop(lang, n=count - have)
     return added
+
+
+def ensure_module_buffer(fill, kind: str, lang: str, target: int) -> int:
+    """Top up one module-declared buffer. The count check and the spend
+    guard stay HERE: a module says what to make, never whether money may
+    be spent."""
+    with session_scope() as s:
+        have = content_pool.buffer_count(s, kind, lang)
+    if have >= target:
+        return 0
+    if spend.guard(0.01) != spend.ALLOWED:
+        return 0
+    return fill(lang, target - have)
 
 
 def top_up(lang: str):
@@ -78,6 +102,13 @@ def top_up(lang: str):
                 ensure(kind, lang, target)
             except Exception:
                 continue  # a failed buffer never takes the loop down
+        for kind, target, fill in _module_buffers():
+            if target <= 0:
+                continue
+            try:
+                ensure_module_buffer(fill, kind, lang, target)
+            except Exception:
+                continue  # same rule: one module never takes the loop down
         # Whatever else this language pre-generates for itself — ja keeps
         # the kanji map level with the hoard. Core does not know what that
         # means, only that the module gets its turn on the same pass.

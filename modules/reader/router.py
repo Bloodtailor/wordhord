@@ -17,10 +17,12 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from app.core import evidence
 from app.core.db import get_state, session_scope, set_state
 from app.platform import language_registry
-from app.services import content_pool, jobs, karaoke_audio, languages
+from app.services import content_pool, jobs, languages
 from app.web import render
 
 from . import canon as canon_svc
+from . import chapters as chapters_svc
+from . import karaoke_audio
 from . import shelf as shelf_svc
 
 router = APIRouter()
@@ -70,8 +72,7 @@ async def retell(req: Request):
     topic = b.get("topic", "")
     intensive = bool(b.get("intensive"))
     def work():
-        from app.services import authoring
-        cid = authoring.reader_chapter(
+        cid = chapters_svc.reader_chapter(
             lang, user,
             retelling_of="" if original else work_id,
             work_title=title, topic=topic, intensive=intensive,
@@ -106,8 +107,7 @@ async def continue_story(req: Request):
         intensive = bool((chapters[-1].difficulty_meta or {}).get("intensive"))
         topic = (chapters[-1].topics or [""])[0]
     def work():
-        from app.services import authoring
-        cid = authoring.reader_chapter(
+        cid = chapters_svc.reader_chapter(
             lang, user, retelling_of=retelling_of, work_title=story_title,
             topic=topic, intensive=intensive, chapter=next_chapter,
             story_id=story_id, story_title=story_title,

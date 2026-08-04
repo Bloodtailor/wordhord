@@ -1,6 +1,6 @@
 """Karaoke listen-along audio — whole-chapter TTS with character timestamps
-mapped to token spans. Lives in services (not the reader route) per the
-architecture law: rooms never import rooms.
+mapped to token spans. The Reader's own since Step 10: it lived in services
+only while a second consumer was imaginable, and none ever arrived.
 
 Word-level sync when character timestamps map to tokens cleanly (≥95%);
 sentence-level is the acceptable permanent fallback (ledger). The synthesis
@@ -19,9 +19,8 @@ import hashlib
 
 from app.core import config
 from app.core.db import get_state, session_scope, set_state
-from app.core.models import Content
 from app.platform import providers
-from app.services import tts_cache
+from app.services import content_pool, tts_cache
 
 AUDIO_URL = "/api/reader/karaoke/audio/{content_id}"
 
@@ -31,7 +30,7 @@ def prepare(content_id: int, lang: str, user: int = 1) -> dict:
     Returns {content_id, audio, spans, mode, fitness, duration, envelope}
     or {"error": ...}."""
     with session_scope() as s:
-        c = s.get(Content, content_id)
+        c = content_pool.get(s, content_id)
         if c is None:
             return {"error": "not found"}
         cached = get_state(s, f"karaoke:{content_id}")

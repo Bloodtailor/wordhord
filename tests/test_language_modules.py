@@ -451,29 +451,3 @@ class _NoSession:
     """decorate_envelope only queries when a token carries a lexeme_id."""
     def execute(self, *a, **k):                        # pragma: no cover
         raise AssertionError("should not query for tokens with no lexeme_id")
-
-
-# --------------------------------------------------------- the scheduler
-
-def test_the_module_gets_its_turn_on_the_top_up_pass(monkeypatch):
-    from app.services import scheduler
-    seen = []
-    monkeypatch.setattr(scheduler, "ensure", lambda *a: 0)
-    monkeypatch.setattr(language_modules, "_provider",
-                        lambda lang: type("M", (), {"top_up": staticmethod(
-                            lambda language: seen.append(language))})())
-    scheduler.top_up("ja")
-    assert seen == ["ja"]
-
-
-def test_a_failing_module_never_takes_the_loop_down(monkeypatch):
-    from app.services import scheduler
-
-    def boom(_language):
-        raise RuntimeError("dictionary on fire")
-
-    monkeypatch.setattr(scheduler, "ensure", lambda *a: 0)
-    monkeypatch.setattr(language_modules, "_provider",
-                        lambda lang: type("M", (), {
-                            "top_up": staticmethod(boom)})())
-    scheduler.top_up("ja")      # must not raise

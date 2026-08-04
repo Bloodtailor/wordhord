@@ -293,12 +293,7 @@ def test_a_module_adds_its_own_client_code_to_every_page():
     assert "kanjiView" not in core_js and "componentRow" not in core_js
 
 
-@pytest.mark.parametrize("module,buffer", [
-    ("reader", "reader"),
-    ("eavesdropper", "eavesdrop"),
-])
-def test_a_missing_module_is_never_pre_generated_for(tmp_path, monkeypatch,
-                                                     module, buffer):
+def test_a_missing_module_is_never_pre_generated_for(tmp_path, monkeypatch):
     """The scheduler tops buffers up every ten minutes and each top-up is a
     paid LLM call. With a module's folder gone there is nothing to show what
     it makes, so it must not run — money spent on content no room can show
@@ -309,15 +304,33 @@ def test_a_missing_module_is_never_pre_generated_for(tmp_path, monkeypatch,
     BUFFERS row, not a coincidence of spelling."""
     from app.services import scheduler, unlocks
 
-    reg = _registry_without_module(tmp_path, monkeypatch, module)
+    reg = _registry_without_module(tmp_path, monkeypatch, "eavesdropper")
     monkeypatch.setattr(unlocks, "_rules_provider", reg.unlock_rules)
+    monkeypatch.setattr(scheduler, "_module_buffers", lambda: [])
     asked: list[str] = []
     monkeypatch.setattr(scheduler, "ensure",
                         lambda kind, lang, count: asked.append(kind) or 0)
 
     scheduler.top_up("de")             # not ja: skips the kanji top-up
-    assert buffer not in asked
+    assert "eavesdrop" not in asked
     assert "drill2_cloze" in asked      # the rooms that are still here do run
+
+
+def test_a_module_declared_buffer_leaves_with_its_folder(tmp_path,
+                                                         monkeypatch):
+    """The Reader's generator lives in its own folder now, and the buffer
+    is declared beside it (`modules/reader/buffers.py`). Installed, the
+    scheduler discovers it; deleted, there is nothing to discover — the
+    absence IS the installed-room check."""
+    kinds = [k for k, _t, _f in registry.module_buffers()]
+    assert "reader" in kinds
+
+    reg = _registry_without_module(tmp_path, monkeypatch, "reader")
+    kinds = [k for k, _t, _f in reg.module_buffers()]
+    assert "reader" not in kinds
+    # and the scheduler's own core table no longer names it either
+    from app.services import scheduler
+    assert all(kind != "reader" for kind, _t, _rooms in scheduler.BUFFERS)
 
 
 @pytest.mark.parametrize("module,href", [
