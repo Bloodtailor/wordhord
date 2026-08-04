@@ -1,32 +1,26 @@
 """Script Garden — audio-only sound↔symbol binding, for ANY language.
 Symbols ride knowledge_state with item_type='symbol'; the curriculum comes
-from script_service (ja hand-built, others generated once). Coverage of the
-first group feeds graduation trigger #1. No romanization, ever."""
+from script_service (a language module's hook or its authored script.json —
+never generated). Coverage of the first group feeds graduation trigger #1.
+No romanization, ever."""
 from __future__ import annotations
 
 import random
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
-from app.core import config, estimator, evidence
+from app.core import estimator, evidence
 from app.core.db import session_scope
+from app.platform import language_registry
 from app.services import languages, script_service
 from app.web import render
 
 router = APIRouter()
 
-MANIFEST = {
-    "id": "garden",
-    "title": "Script Garden",
-    "emoji": "🌱",
-    "href": "/garden",
-    "kind": "room",
-    "wing": "beginner",
-    "unlock": {},
-    "home": False,
-}
+LESSON_NEW = 4        # new symbols per micro-lesson
+LESSON_REVIEW = 7     # ~7 review items per lesson (ledger)
 
 
 def _states(s, user: int, lang: str) -> dict[int, dict]:
@@ -39,6 +33,16 @@ def _states(s, user: int, lang: str) -> dict[int, dict]:
                         "p": estimator.p_known(r.alpha, r.beta)} for r in rows}
 
 
+def _unavailable(lang: str) -> dict:
+    """The honest empty state: no curriculum is installed, and the fix is
+    authored content, not a retry (Aaron, Q2)."""
+    return {"error": "script_unavailable",
+            "message": f"No script curriculum is installed for "
+                       f"{language_registry.name_en(lang)} yet — a language "
+                       f"module supplies one (see "
+                       f"modules/beginner-wing/AUTHORING.md)."}
+
+
 @router.get("/garden", response_class=HTMLResponse)
 def garden_page(request: Request):
     with session_scope() as s:
@@ -46,18 +50,13 @@ def garden_page(request: Request):
 
 
 @router.get("/api/garden/state")
-def garden_state(user: int = 1, lang: str = ""):
+def garden_state(user: int = 1, lang: str = Depends(render.lang_param)):
     with session_scope() as s:
-        if not lang:
-            from app.services import languages
-            lang = languages.active_language(s, user)
         states = _states(s, user, lang)
     try:
         script = script_service.ensure_script(lang)
-    except Exception:
-        return {"error": "script_unavailable",
-                "message": "The script curriculum for this language couldn't "
-                           "be generated — check your DeepSeek key and retry."}
+    except script_service.ScriptUnavailable:
+        return _unavailable(lang)
     out_groups = []
     prev_coverage = 1.0
     for gi, g in enumerate(script.get("groups", [])):
@@ -83,25 +82,22 @@ def garden_state(user: int = 1, lang: str = ""):
 
 
 @router.get("/api/garden/lesson")
-def lesson(user: int = 1, lang: str = ""):
+def lesson(user: int = 1, lang: str = Depends(render.lang_param)):
     """Introduce 3–5 unmet (in group order) + ~7 weakest review symbols."""
     with session_scope() as s:
-        if not lang:
-            from app.services import languages
-            lang = languages.active_language(s, user)
         states = _states(s, user, lang)
     try:
         script = script_service.ensure_script(lang)
-    except Exception:
-        return {"error": "script_unavailable"}
+    except script_service.ScriptUnavailable:
+        return _unavailable(lang)
     all_syms: list[dict] = []
     for g in script.get("groups", []):
         all_syms.extend(g.get("symbols", []))
     unmet = [sym for sym in all_syms if sym["id"] not in states]
-    new = unmet[:config.GARDEN_LESSON_NEW]
+    new = unmet[:LESSON_NEW]
     met = [sym for sym in all_syms if sym["id"] in states]
     met.sort(key=lambda x: states[x["id"]]["p"])  # weakest first
-    review = met[:config.GARDEN_LESSON_REVIEW]
+    review = met[:LESSON_REVIEW]
     random.shuffle(review)
     def pack(sym):
         return {"id": sym["id"], "char": sym["char"],

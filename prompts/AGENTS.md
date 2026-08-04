@@ -25,7 +25,9 @@ laid out identically, and the search runs on two axes:
 - **There is no `ja/` here.** Japanese's 19 overrides and its `_rulebook.md` moved to
   `modules/lang-ja/prompts/ja/` in Step 8, with the rest of the language. Tasks with no ja file
   still resolve to `shared/` on purpose — including `chips_only`, `facts_update`,
-  `profile_update`, `hoard_portrait`, the four drill-set prompts, and `generate_script`.
+  `profile_update`, `hoard_portrait`, and the four drill-set prompts. (The three wing generators —
+  `generate_script`, `generate_wing_pool`, `generate_wing_rounds` — were deleted in Step 9 ①: the
+  wing's content is authored per language now, per `modules/beginner-wing/AUTHORING.md`.)
 
 `app/engine/prompts.py` auto-fills `LANGUAGE_NAME` and `READING_HELP`; the rest of the variables are
 the caller's.

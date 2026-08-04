@@ -86,7 +86,7 @@ A fixed decision cascade, cheap, no LLM call, reading only the `profile` flags:
 | Settings | spine | always | keys, caps, languages, voices, mic, restart/restore, backups |
 | `/dev` Dev Tools | spine | always (dev) | grant words/symbols, fire ceremonies, jump stages, reset |
 
-## 5. Graduation triggers (all tunable — `config.GRADUATION`)
+## 5. Graduation triggers (all tunable — `GRADUATION` in `modules/beginner-wing/dashboard.py`)
 
 Ready = the teacher speaks entirely in the target language and the student writes their own replies.
 Signals: garden coverage (≥0.8), familiar+ words (≥50), the teacher's target-language share (≥0.75),

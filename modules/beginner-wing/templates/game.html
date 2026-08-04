@@ -8,6 +8,7 @@
 </div>
 <div class="card" id="game-panel" data-game="{{ gid }}" data-lang="{{ lang }}"
      data-images="{{ 'true' if generate_images else 'false' }}"
+     data-ui="{{ game_ui }}"
      style="min-height:380px"></div>
 <div class="lookup-hint">press-and-hold anything to look it up ·
   or turn on 🔍 look-up mode above and just tap · ? for how to play</div>
@@ -15,8 +16,8 @@
 {# load order is the contract: the kit defines GameKit, the game files
    register into it, games.js starts the one this page asked for #}
 {% block scripts %}
-<script src="/static/game-kit.js?v={{ static_v }}"></script>
-<script src="/static/games-match.js?v={{ static_v }}"></script>
-<script src="/static/games-turns.js?v={{ static_v }}"></script>
-<script src="/static/games.js?v={{ static_v }}"></script>
+<script src="/modules/beginner-wing/static/game-kit.js?v={{ static_v }}"></script>
+<script src="/modules/beginner-wing/static/games-match.js?v={{ static_v }}"></script>
+<script src="/modules/beginner-wing/static/games-turns.js?v={{ static_v }}"></script>
+<script src="/modules/beginner-wing/static/games.js?v={{ static_v }}"></script>
 {% endblock %}

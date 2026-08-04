@@ -111,16 +111,19 @@ outside world, not a capability the rooms share, and the engine has to be able t
   language.** Every answer here needs the database — the static facts about a language (the
   registry, `features`, `name_en`, `autonym`, `tl_share`) live in
   `platform/language_registry.py`, below the engine, where generation can reach them.
-- `script_service.py` — garden curricula. A language module may hand one over ready-made (ja does);
-  otherwise one is generated once into `script_config:{lang}`. **⚑ The generated path is on notice
-  and its `sound` field is measurably wrong for Korean** (`그.` → 「はい、こう。」, 2026-08-03): a lone
-  symbol is mis-synthesized on every model, the carrier that fixes it is LLM-authored per language
-  and nobody verified it. The Beginner Wing is moving to hand-authored, STT-verified content per
-  language module (PLAN.md, QUEUED NEXT → Q2). **Ids are stamped here for both
-  paths** — they are `knowledge_state.item_id` values, so the key space is core's and a module
-  never gets to choose. A hand-built curriculum is not cached: it costs nothing to rebuild and a
-  cache would outlive the module that supplied it.
-- `wing_pool.py` · `placement_items.py` — generate-once pools per language.
+- `script_service.py` — garden curricula, AUTHORED never generated (Q2, shipped in Step 9 ①): the
+  language module's hook (ja), its authored `content/script.json` (ko), or what a pre-authored
+  build left in `script_config:{lang}` — else `ScriptUnavailable`, surfaced honestly (the Garden
+  says so; placement's P1 probe is skipped). The generated path whose Korean `sound` field was
+  measurably wrong (`그.` → 「はい、こう。」, 2026-08-03) is gone. **Ids are stamped here for every
+  path** — they are `knowledge_state.item_id` values, positional per group, so the key space is
+  core's and a module never gets to choose. An authored curriculum is not cached: it costs nothing
+  to read and a cache would outlive the module that supplied it.
+- `wing_pool.py` — the wing's word pool, imported from the language module's authored
+  `wing/pool.json` (fingerprinted, so a revised file re-imports itself; a pre-authored cache with
+  no fingerprint is served as-is). No file, no cache → an empty pool and honest empty games.
+- `placement_items.py` — generate-once P2–P5 items per language (placement is core plumbing, not
+  wing content — its generation stayed).
 - `localization.py` — `t()`, and `voice_check` (the banned-word gate on English copy).
 
 **Lifecycle**
@@ -155,9 +158,9 @@ outside world, not a capability the rooms share, and the engine has to be able t
 - **Money is `app/platform/`'s contract, not this layer's.** `@pay_once`, the spend guard and the
   never-silent degradation rule live in [`../platform/AGENTS.md`](../platform/AGENTS.md). A service
   that adds a paid call reads that rail first.
-- **Never hold a database session across an LLM call.** `wing_pool.ensure_pool` is the reference:
-  read session → close → call the model bare → new write session. This is a measured SQLite WAL
-  deadlock, not a style preference.
+- **Never hold a database session across an LLM call.** `placement_items.ensure_items` is the
+  reference: read session → close → call the model bare → new write session. This is a measured
+  SQLite WAL deadlock, not a style preference.
 - **Degradation is never silent.** Anything that stops working because of `spend.guard` must
   surface through `/api/notifications` and the health banner.
 - **Media and pools are per-language.** Image dirs, scene keys, audio paths, and every generated

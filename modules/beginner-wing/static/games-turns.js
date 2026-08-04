@@ -4,10 +4,11 @@
    Shared machinery lives in game-kit.js. */
 "use strict";
 (() => {
-  const {panel, GAME, LANG, GENERATE_IMAGES, SFX, h, shuffle, play, api,
+  const {panel, GAME, LANG, GENERATE_IMAGES, SFX, UIW, h, shuffle, play, api,
           evid, complete, getWords, lookup, showCard, bind,
           lookupable, wordFace, sceneArt, mark, endCard, progress,
-          hearBtn, needWords, register} = GameKit;
+          hearBtn, needWords, notInstalled, register} = GameKit;
+  const AGAIN = "🔊 " + (UIW.hear_again || "again");
 
 
   /* ══════════ WEATHER REPORT ⛅ ══════════ */
@@ -34,6 +35,7 @@
 
   async function weather() {
     const d = await api(`/api/games/weather?lang=${LANG}`);
+    if (d.unavailable) { notInstalled(d.unavailable); return; }
     panel.innerHTML = "";
     panel.append(weatherGrid(d.week, d.icons));
     if (d.done_today) {
@@ -67,7 +69,10 @@
   /* ══════════ SIMON SAYS 🎏 ══════════ */
   async function simon() {
     const d = await api(`/api/games/simon?lang=${LANG}`);
-    const verbs = d.verbs;
+    const verbs = d.verbs || [];
+    if (d.unavailable || !verbs.length) {
+      notInstalled(d.unavailable || "no commands installed"); return;
+    }
     let round = 0, current = null;
     const TOTAL = 8;
     panel.innerHTML = "";
@@ -77,7 +82,7 @@
     dog.style.cssText = "text-align:center;font-size:84px;margin:10px 0;transition:transform .5s";
     panel.append(dog);
     const row = h("div", "game-opts");
-    const hear = h("button", "btn", "🔊 もういちど");
+    const hear = h("button", "btn", AGAIN);
     hear.onclick = () => current && play(current.cmd);
     row.append(hear);
     panel.append(row);
@@ -163,15 +168,20 @@
   }
 
 
-  /* ══════════ FORK IN THE ROAD 🔀 (generated scene art) ══════════ */
+  /* ══════════ FORK IN THE ROAD 🔀 (authored batches, hero rides in) ══════════ */
   async function fork() {
     panel.innerHTML = "";
     panel.append(progress("pick your hero"));
+    const meta = await api(`/api/games/rounds/fork?lang=${LANG}`);
+    if (meta.unavailable) { notInstalled(meta.unavailable); return; }
+    const hp = meta.hero_prompt || {};
+    const heroes = hp.heroes || [];
+    if (!heroes.length) { notInstalled("this story has no heroes to pick"); return; }
     panel.append(h("div", "game-art", "🛤️"));
-    const q = "だれと いきますか？ いぬですか、ねこですか？";
+    const q = hp.q || "";
     panel.append(h("div", "game-line", q));
     const row = h("div", "game-opts");
-    [["🐕", "いぬ"], ["🐈", "ねこ"]].forEach(([e, name]) => {
+    heroes.forEach(([e, name]) => {
       const b = h("button", "btn big", e + " " + name);
       bind(b, {text: name, kana: name}, async () => {
         panel.innerHTML = "";
@@ -182,15 +192,15 @@
       row.append(b);
     });
     panel.append(row);
-    play(q);
+    if (q) play(q);
     function playStory(data, he, hero) {
       const scenes = data.scenes || [];
       if (!scenes.length) { panel.textContent = "the road washed out — try again"; return; }
       let s = 0, absurdStreak = 0;
       function render() {
         if (s >= scenes.length) {
-          endCard(he + " 🎁", "おわり！", [data.end_line || ""]);
-          play(data.end_line || "おわり");
+          endCard(he + " 🎁", UIW.the_end || "The end!", [data.end_line || ""]);
+          if (data.end_line) play(data.end_line);
           return;
         }
         const sc = scenes[s];
@@ -211,8 +221,9 @@
               setTimeout(() => { s++; render(); }, 750); }
             else {
               b.classList.add("wrong"); b.style.opacity = .5;
-              comic.textContent = o.comic || "えっ？";
-              play(o.comic || "えっ？");
+              const surprise = UIW.surprise || "!?";
+              comic.textContent = o.comic || surprise;
+              if (o.comic || UIW.surprise) play(o.comic || UIW.surprise);
               if (++absurdStreak >= 3) {  // quiet 🔊 hint of the sensible option
                 const good = sc.opts.find(x => x.ok);
                 if (good) setTimeout(() => play(good.text), 1200);
@@ -235,6 +246,7 @@
     panel.innerHTML = "";
     panel.append(progress("the story begins…"));
     let turnData = await api("/api/games/weaver", {story, lang: LANG});
+    if (turnData.unavailable) { notInstalled(turnData.unavailable); return; }
     function render() {
       panel.innerHTML = "";
       panel.append(progress(`turn ${story.length} — pick the next word of the story`));
@@ -254,7 +266,8 @@
       }
       if (turnData.done || !(turnData.options || []).length) {
         const all = story.join(" ");
-        const hearAll = h("button", "btn primary", "🔊 ぜんぶ きく");
+        const hearAll = h("button", "btn primary",
+          "🔊 " + (UIW.hear_all || "hear it all"));
         hearAll.onclick = () => play(all);
         endCard("🧶", "Your story is woven!", story, [hearAll]);
         api("/api/games/weaver_save", {story, lang: LANG});

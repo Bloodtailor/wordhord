@@ -4,14 +4,13 @@
 
 One file per room. Each owns its page, its API surface, and its own evidence writing.
 
-**Almost every room has moved out.** What stays here forever is Home, Chat, Basics Chat,
+**Every room that can move out has.** What stays here forever is Home, Chat, Basics Chat,
 Flashcards, the Black Book, the Atlas, Word Services, and the plumbing (onboarding, placement,
 settings, dev, media, health). Everything else is a folder in
 [`modules/`](../../../modules/AGENTS.md) — the Reader first, then Kanji Genesis with the language
-it belongs to, then the audio rooms, the production rooms, the drills, the Daily Set and Pitch.
-**Only the Beginner Wing's two files are left to go** (`garden.py`, `games.py`, batch ①, which is
-a content project as much as a move — see `PLAN.md` ⛑ Q2). The rules below apply in a module
-unchanged.
+it belongs to, then the audio rooms, the production rooms, the drills, the Daily Set and Pitch,
+and finally the Beginner Wing (batch ①, which also made the wing's content authored — see
+`modules/beginner-wing/AUTHORING.md`). The rules below apply in a module unchanged.
 
 This replaces what were 27 separate activity specs; the pedagogy behind them is
 [`docs/01-assessment-design.md`](../../../docs/01-assessment-design.md) and
@@ -21,8 +20,8 @@ This replaces what were 27 separate activity specs; the pedagogy behind them is
 
 **The law: rooms never import rooms.** `tests/test_architecture_law.py` enforces it. When a room
 needs something another room has, it goes to `services/` (behavior) or `core/config.py` (facts) —
-`register_scene` lives in `services/media.py` and `WEATHER_QUESTIONS_PER_DAY` lives in config for
-exactly this reason.
+`register_scene` lives in `services/media.py` for exactly this reason. (And when only ONE room
+reads a fact, it belongs to that room: the wing's knobs moved into its module with it.)
 
 ### Spine and first run
 
@@ -66,10 +65,10 @@ and in `settings.html`; making it genuinely shared is Step 10's.
 
 ### The Beginner Wing
 
-| Room | What it is | Notes that bite |
-|---|---|---|
-| `garden.py` | Script Garden — symbol bound directly to sound, audio only, **no romanization ever**. | Lone-kana clips synthesize as elongated mora forms (いー/んー); a bare い once came out as noise. A group opens at 90% of the previous group or on touch. |
-| `games.py` | All 11 wing games plus the weather grid. Every game is open from day one (`WING_GAMES` min = 0). | `config.GAMES_GENERATE_IMAGES` is **off** — emoji is the art. Picture Talk is the one deliberate exception and generates its image synchronously, then grounds its questions in what Gemini vision actually sees. Hidden Object places 3 copies of each target and requires all 3, with a legend — the one-real-instance version was unfair. |
+The Garden and the 11 games left in Step 9's batch ① —
+[`modules/beginner-wing/`](../../../modules/beginner-wing/AGENTS.md), which also serves Home's
+Basics view as a fragment. Their content is authored per language now (Q2), never generated.
+`basics_chat.py` stays here by design (A1: same teacher persona as Chat).
 
 ### Production and immersion
 

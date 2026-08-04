@@ -10,8 +10,6 @@ package (or of `modules/`) rather than deleting Aaron's files.
 """
 from __future__ import annotations
 
-import shutil
-import sys
 from pathlib import Path
 
 import pytest
@@ -19,7 +17,6 @@ import pytest
 from app.web import registry
 
 REPO = Path(__file__).resolve().parents[1]
-ROUTES = REPO / "app" / "web" / "routes"
 MODULES = REPO / "modules"
 
 
@@ -111,27 +108,7 @@ def test_the_env_var_sets_the_launch_default(db_session, monkeypatch):
     assert unlocks.unlocked(db_session, 1, "ja")["reader"] is True
 
 
-# ------------------------------------------------ deleting a room's file
-
-def _registry_without_room(tmp_path, monkeypatch, drop: str):
-    """Point the registry at a copy of routes/ with one core room removed."""
-    pkg = tmp_path / "routes_copy"
-    shutil.copytree(ROUTES, pkg, ignore=shutil.ignore_patterns("__pycache__"))
-    (pkg / f"{drop}.py").unlink()
-    monkeypatch.syspath_prepend(str(tmp_path))
-    for name in list(sys.modules):
-        if name.startswith("routes_copy"):
-            del sys.modules[name]
-
-    import pkgutil
-    def sources():
-        return [(n, f"routes_copy.{n}", f"routes_copy.{n}")
-                for _, n, _ in pkgutil.iter_modules([str(pkg)])]
-
-    monkeypatch.setattr(registry, "_room_sources", sources)
-    registry.reset()
-    return registry
-
+# ------------------------------------------- deleting a module's FOLDER
 
 def _registry_without_module(tmp_path, monkeypatch, drop: str):
     """Discovery with one module's folder gone — which is exactly how a
@@ -166,41 +143,6 @@ def _registry_without_module(tmp_path, monkeypatch, drop: str):
     return registry
 
 
-@pytest.mark.parametrize("room", ["games", "garden"])
-def test_a_deleted_room_disappears_everywhere(tmp_path, monkeypatch, room):
-    """Core route files still in `app/web/routes/`. Almost everything that
-    was here has become a folder and is covered by the module case below;
-    what is left are the Beginner Wing's two, which go in batch ①."""
-    reg = _registry_without_room(tmp_path, monkeypatch, room)
-    gone = {"games": ["games"], "garden": ["garden"]}[room]
-
-    ids = {m["id"] for m in reg.manifests()}
-    rules = reg.unlock_rules()
-    tiles = {m["id"] for m in reg.home_rooms()}
-    for room_id in gone:
-        assert room_id not in ids, f"{room_id} still declared"
-        assert room_id not in rules, f"{room_id} still has a threshold"
-        assert room_id not in tiles, f"{room_id} still shows a Home tile"
-        # no dead link: the label falls back rather than pointing nowhere
-        assert reg.label(room_id) == (room_id, "#")
-
-    # and the rest of the app is untouched
-    assert "chat" in ids and "atlas" in ids and "reader" in ids
-    assert len(reg.routers()) > 20
-
-
-def test_the_app_still_builds_with_a_room_missing(tmp_path, monkeypatch):
-    """The whole point: no crash, and the unlock evaluation simply has one
-    fewer room in it."""
-    reg = _registry_without_room(tmp_path, monkeypatch, "garden")
-    from app.services import unlocks
-    monkeypatch.setattr(unlocks, "_rules_provider", reg.unlock_rules)
-    assert "garden" not in unlocks.rules()
-    assert "cloze" in unlocks.rules()
-
-
-# ------------------------------------------- deleting a module's FOLDER
-
 def test_a_module_is_discovered_from_its_folder():
     """`modules/reader/manifest.py` is the only declaration the Reader has —
     no entry in `app/`, nothing importing it by name."""
@@ -224,6 +166,8 @@ def test_a_module_is_discovered_from_its_folder():
     ("drills", "cloze"),
     ("daily_set", "daily_set"),
     ("pitch", "pitch"),
+    ("beginner-wing", "garden"),
+    ("beginner-wing", "games"),
 ])
 def test_deleting_the_module_folder_removes_the_room(tmp_path, monkeypatch,
                                                      module, room):
@@ -239,6 +183,15 @@ def test_deleting_the_module_folder_removes_the_room(tmp_path, monkeypatch,
     assert module not in dict(reg.routers())
     # the core rooms are untouched
     assert {"chat", "atlas", "home"} <= ids
+
+
+def test_a_content_only_language_module_is_legal():
+    """lang-ko has no hooks.py, no room, no tables — it exists for its
+    authored content alone (Q2). It must be discovered without error, never
+    appear as a room, and resolve to no hooks module."""
+    assert registry.by_id("lang-ko") is None
+    assert registry.language_module("ko") is None
+    assert "lang-ko" not in {m["module"] for m in registry.manifests()}
 
 
 def test_a_language_declaration_is_not_a_room():
@@ -374,6 +327,7 @@ def test_a_missing_module_is_never_pre_generated_for(tmp_path, monkeypatch,
     ("roleplay", "/roleplay"), ("bidirectional", "/bidirectional"),
     ("goldlist", "/goldlist"), ("drills", "/drills/cloze"),
     ("daily_set", "/daily-set"), ("pitch", "/pitch"),
+    ("beginner-wing", "/garden"), ("beginner-wing", "/games"),
 ])
 def test_the_app_serves_every_page_without_the_module(tmp_path, monkeypatch,
                                                       module, href):

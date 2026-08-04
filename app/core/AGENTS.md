@@ -9,7 +9,7 @@ Everything else in the app is a view over what lives here.
 
 | File | Owns |
 |---|---|
-| `config.py` | **Every** tunable: paths, provider models, price table, spend caps, `SIGNAL_WEIGHTS`, mastery gates, register knobs, `WING_GAMES`, `GRADUATION`, symbol id bases, `DEV_UNLOCK_ALL`. Also `write_env_key`. Unlock thresholds are **not** here — each room states its own in its `MANIFEST`. |
+| `config.py` | **Every** tunable: paths, provider models, price table, spend caps, `SIGNAL_WEIGHTS`, mastery gates, register knobs, symbol id bases, `DEV_UNLOCK_ALL`. Also `write_env_key`. Unlock thresholds are **not** here — each room states its own in its `MANIFEST` — and the wing's knobs (its games table, `GRADUATION`, lesson sizes) live in `modules/beginner-wing/` with the rooms that read them. |
 | `models.py` | The SQLAlchemy schema — 31 tables, one portable `data/compendium.db`. |
 | `db.py` | Engine, `session_scope`, `init_db`, the `_migrate_vN` chain, staged backup restore, and `get_state`/`set_state` over the `app_state` KV table. |
 | `estimator.py` | Beta-belief knowledge model: `p_known`, `apply_signal`, `derive_item_status`, `familiar_plus_count`, `mastered_count`. Plus the knowledge **reads** the rooms use — `item_ids_with_status`, `seen_item_ids`, `status_counts`, `states`, `browse` — so no room selects from `knowledge_state` itself. (CEFR is graded by the LLM into the learning profile — the old counting estimate went in v8.) |
@@ -93,7 +93,7 @@ required by invariant 3.
 | `student_facts:{user}:{lang}` | the living student-facts document |
 | `learning_profile:{user}:{lang}` | the living learning-profile document, plus skill grades |
 | `ask_log:{user}:{lang}` | ask-teacher Q&A history (cap 100), feeds the profile |
-| `wing_pool:{lang}` · `placement_items:{lang}` · `script_config:{lang}` | generate-once pools and curricula |
+| `wing_pool:{lang}` · `placement_items:{lang}` · `script_config:{lang}` | the wing pool's import cache (fingerprinted against the authored file), placement's generate-once items, and legacy pre-authored curricula |
 | `game_rounds:{kind}:{lang}` · `drill_active:{gen_kind}:{lang}:{user}` | round state · active-set persistence |
 | `reader_canon:{lang}` | the Canon Shelf blob |
 | `weather:{user}:{lang}` · `tl_def:{lang}:{lexeme_id}` | weather answers · cached target-language definitions |

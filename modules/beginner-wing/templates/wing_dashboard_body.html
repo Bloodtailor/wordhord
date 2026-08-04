@@ -1,0 +1,80 @@
+{# The Basics view of Home's one dashboard — a FRAGMENT, fetched from
+   /api/wing/home and injected into Home's mount point. Inline onclick
+   attributes work through innerHTML; the graduation door and self-serve
+   link are wired by delegation in home.html, so no <script> lives here
+   (injected scripts never run). #}
+{% if not graduated %}
+<div class="page-head">
+  <h2>{{ greeting }}</h2>
+  <div class="dim">You're in <b>the Basics</b> — Wordhord's starting wing.
+    Learn the sounds, meet your first words, talk with your teacher.
+    When the meters below fill, the main app opens.</div>
+</div>
+
+<div class="stepper">
+  <span class="step {{ 'done' if garden_pct >= 80 else 'now' }}"><span class="n">1</span> learn the sounds</span>
+  <span class="step {{ 'done' if words_known >= 50 else ('now' if garden_pct >= 30 else '') }}"><span class="n">2</span> meet words in games</span>
+  <span class="step {{ 'now' if garden_pct >= 30 else '' }}"><span class="n">3</span> talk with your teacher</span>
+  <span class="step {{ 'now' if grad_ready else '' }}"><span class="n">4</span> graduate to real conversation</span>
+</div>
+{% else %}
+<div class="page-head">
+  <h2>The Basics — always yours</h2>
+  <div class="dim">The playroom stays open after graduation: sounds, games,
+    and the gentlest chat in the house.</div>
+</div>
+{% endif %}
+
+<div class="card" style="border-color:var(--accent)">
+  <div class="small dim" style="text-transform:uppercase;letter-spacing:.08em">✦ suggested right now</div>
+  <div style="display:flex;align-items:center;gap:14px;margin-top:6px;flex-wrap:wrap">
+    <span style="font-size:34px">{{ suggest_card.emoji }}</span>
+    <div style="flex:1;min-width:220px">
+      <b style="font-size:18px">{{ suggest_card.name }}</b>
+      <div class="dim small">{{ suggest_card.why }}</div>
+    </div>
+    <button class="btn primary" onclick="location.href='{{ suggest_card.href }}'">start →</button>
+  </div>
+</div>
+
+{% if not graduated %}
+<div class="card">
+  <h3>On the way to conversation</h3>
+  <p class="small dim" style="margin-top:-6px">Fill all four and your teacher
+  switches to {{ lang_name }} — the whole app opens. Each meter says how to move it.</p>
+  {% for b in bars %}
+  <div class="meter-row">
+    <span class="lbl">{{ b.label }}</span>
+    <div class="progress {{ 'done' if b.value >= 1.0 }}" style="flex:1"><div style="width:{{ (b.value*100)|round }}%"></div></div>
+    <span class="val"><b>{{ b.now }}</b> / {{ b.goal }}</span>
+    <a class="small" href="{{ b.href }}" title="{{ b.how }}">how?</a>
+  </div>
+  {% endfor %}
+  {% if grad_ready %}
+  <button class="btn primary big" id="grad-door" style="margin-top:12px">
+    ✨ Your teacher has something to tell you</button>
+  {% else %}
+  <div class="small dim" style="margin-top:8px">
+    {% if door_enabled %}<a href="#" id="self-serve">ready sooner? enter the main app now</a> — the Basics stay yours either way
+    {% else %}<span title="The door opens once you can sound out words — the Garden gets you there.">the door opens once you can sound out words</span>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+<h3 style="margin:20px 0 10px">Your rooms</h3>
+<div class="grid">
+  <div class="tile {{ 'suggested' if suggested == 'garden' }}" onclick="location.href='/garden'">
+    <span class="emoji">🌱</span> <b>Script Garden</b> {% if suggested == 'garden' %}✦{% endif %}
+    <div class="small dim">learn to read the sounds · {{ garden_pct }}% grown</div>
+  </div>
+  <div class="tile {{ 'suggested' if suggested == 'basics_chat' }}" onclick="location.href='/basics-chat'">
+    <span class="emoji">💬</span> <b>Basics Chat</b> {% if suggested == 'basics_chat' %}✦{% endif %}
+    <div class="small dim">your teacher meets you in English and walks you into {{ lang_name }}</div>
+  </div>
+  {% for g in games %}
+  <div class="tile {{ 'suggested' if suggested == g.id }}" onclick="location.href='/games/{{ g.id }}'">
+    <span class="emoji">{{ g.emoji }}</span> {{ g.name }} {% if suggested == g.id %}✦{% endif %}
+    <div class="small dim">{{ g.blurb }}</div></div>
+  {% endfor %}
+</div>

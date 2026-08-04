@@ -1,6 +1,8 @@
-"""Home — ONE shell, two states (ledger X1): wing = games grid + graduation
-panel; graduated = the hoard shrine. Session-start cascade lives here.
-Celebrations fire here, one at a time, tap-through-or-past."""
+"""Home — ONE shell, two states (ledger X1): wing = the Basics view;
+graduated = the hoard shrine. Celebrations fire here, one at a time,
+tap-through-or-past. The Basics view's CONTENT is the Beginner Wing
+module's (`/api/wing/home`, fetched into a mount point) — with the module
+deleted, Home shows Basics Chat alone and says so honestly."""
 from __future__ import annotations
 
 import datetime as dt
@@ -51,103 +53,19 @@ def home(request: Request, user: int = 1, lang: str = ""):
             return RedirectResponse("/onboarding")
         pend = [_celebration(c) for c in celebrations.pending(s, user, lang)]
         # both views render on one dashboard (Basics/Hoard toggle) — the
-        # default follows wing_stage; graduation flips it, never walls it
+        # default follows wing_stage; graduation flips it, never walls it.
+        # The Basics view's content comes from the Beginner Wing module;
+        # whether it is installed is a registry fact, not an import.
         ctx = {"celebrations": pend, "state": prof.wing_stage or "graduated",
                "graduated": prof.wing_stage == "graduated",
                "default_view": "basics" if prof.wing_stage == "wing"
-               else "main"}
-        ctx.update(_wing_ctx(s, user, lang, prof))
+               else "main",
+               "wing_installed": registry.by_id("games") is not None}
         ctx.update(_hoard_ctx(s, user, lang, prof))
         from app.services import hoard_portrait
         hoard_portrait.maybe_refresh(user, lang)   # fire-and-forget repaint
         return render.page(request, s, "home.html", active="home",
                            user=user, language=lang, **ctx)
-
-
-def _garden_coverage(s, user, lang) -> float:
-    """Coverage of the FIRST script group (hiragana for ja) — trigger #1."""
-    from app.services import script_service
-    try:
-        first = script_service.ensure_script(lang)["groups"][0]["symbols"]
-    except Exception:
-        return 0.0
-    ids = {sym["id"] for sym in first}
-    rows = estimator.item_ids_with_status(
-        s, user, lang, ("familiar", "mastered"), item_type="symbol")
-    known = len(rows & ids)
-    return min(1.0, known / max(1, len(ids)))
-
-
-def _wing_ctx(s, user, lang, prof) -> dict:
-    fam = estimator.familiar_plus_count(s, user, lang)
-    coverage = _garden_coverage(s, user, lang)
-    snap = prof.trigger_snapshot or {}
-    tl_share = snap.get("tl_share", 0.0)
-    typed_share = snap.get("typed_share", 0.0)
-    g = config.GRADUATION
-    bars = [
-        {"label": "sounds you can read", "value": coverage / g["garden_coverage"],
-         "now": f"{round(coverage * 100)}%", "goal": f"{round(g['garden_coverage'] * 100)}%",
-         "how": "Script Garden lessons", "href": "/garden"},
-        {"label": "words you know", "value": fam / g["words"],
-         "now": str(fam), "goal": str(g["words"]),
-         "how": "games and Basics Chat", "href": "/games"},
-        {"label": "teacher speaks 日本語", "value": tl_share / g["tl_share"],
-         "now": f"{round(tl_share * 100)}%", "goal": f"{round(g['tl_share'] * 100)}%",
-         "how": "keep talking — the teacher shifts as you grow", "href": "/basics-chat"},
-        {"label": "you reply in Japanese", "value": typed_share / g["typed_share"],
-         "now": f"{round(typed_share * 100)}%", "goal": f"{round(g['typed_share'] * 100)}%",
-         "how": "type answers yourself in Basics Chat (chips count less)",
-         "href": "/basics-chat"},
-    ]
-    for b in bars:
-        b["value"] = min(1.0, round(b["value"], 2))
-    ready = all(b["value"] >= 1.0 for b in bars)
-    games = []
-    for gid, (emoji, name, blurb, min_words) in config.WING_GAMES.items():
-        games.append({"id": gid, "emoji": emoji, "name": name, "blurb": blurb,
-                      "locked": fam < min_words,
-                      "to_go": max(0, min_words - fam)})
-    # suggestion cascade (no LLM) — with a human reason attached
-    today = dt.date.today().isoformat()
-    weather_today = (get_state(s, f"weather:{user}:{lang}") or {}).get(today) or {}
-    weather_done = len(weather_today) >= config.WEATHER_QUESTIONS_PER_DAY
-    if coverage < 0.3:
-        suggested = "garden"
-        suggest_card = {"emoji": "🌱", "name": "Script Garden", "href": "/garden",
-                        "why": "Learn to read the sounds first — a few minutes "
-                               "here makes every game and chat easier."}
-    elif snap.get("basics_last_day") != today:
-        suggested = "basics_chat"
-        suggest_card = {"emoji": "💬", "name": "Basics Chat", "href": "/basics-chat",
-                        "why": "You haven't talked with your teacher today — "
-                               "conversation is where words become yours."}
-    elif not weather_done:
-        suggested = "weather"
-        suggest_card = {"emoji": "⛅", "name": "Weather Report",
-                        "href": "/games/weather",
-                        "why": "One tiny true question about today — the "
-                               "smallest possible win."}
-    else:
-        suggested = "safari"
-        suggest_card = {"emoji": "🦁", "name": "Sound Safari",
-                        "href": "/games/safari",
-                        "why": "Meet a few new words by sound and picture."}
-    # self-serve door (X3): enabled after a P1-equivalent script check
-    door_enabled = coverage >= 0.25 or (prof.cefr_seed not in ("", "A0"))
-    return {"games": games, "bars": bars, "grad_ready": ready,
-            "garden_pct": round(coverage * 100), "suggested": suggested,
-            "suggest_card": suggest_card,
-            "door_enabled": door_enabled, "words_known": fam,
-            "greeting": _wing_greeting(coverage, fam)}
-
-
-def _wing_greeting(coverage, fam) -> str:
-    if fam >= 20:
-        return f"Welcome back. {fam} words and growing."
-    if coverage > 0.1:
-        return "Welcome back. Your sounds are getting stronger."
-    return "Welcome. Everything starts small."
 
 
 GRADE_TEST_ROOMS = {"reading": "the Reader",
@@ -199,6 +117,7 @@ def _heatmap(s, user, lang) -> dict:
 
 
 def _hoard_ctx(s, user, lang, prof) -> dict:
+    from app.platform import language_registry
     from app.services import hoard_portrait
     mastered = estimator.mastered_count(s, user, lang)
     fam = estimator.familiar_plus_count(s, user, lang)
@@ -244,6 +163,7 @@ def _hoard_ctx(s, user, lang, prof) -> dict:
             "portrait_tags": (portrait.get("tags") or [])[:5],
             "due_cards": due_cards, "bb_count": bb_count,
             "absent": absent, "tree": tree,
+            "autonym": language_registry.autonym(lang),
             "spend": spend.summary()}
 
 

@@ -78,7 +78,10 @@ async def grant_symbols(req: Request):
     b = await req.json()
     user, lang, n = b.get("user", 1), languages.req_lang(b), int(b.get("n", 60))
     from app.services import script_service
-    syms = script_service.ensure_script(lang)["groups"][0]["symbols"]
+    try:
+        syms = script_service.ensure_script(lang)["groups"][0]["symbols"]
+    except script_service.ScriptUnavailable as exc:
+        return {"ok": False, "error": str(exc)}
     with session_scope() as s:
         for sym in syms[:n]:
             for _ in range(2):

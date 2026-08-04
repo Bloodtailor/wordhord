@@ -71,7 +71,7 @@ grouped inventories once).
 ## Graduation (from the Wing to the Main app)
 
 Ready = the teacher can speak entirely in the target language and the student writes their own
-replies. Multiple tunable signals (`config.GRADUATION`, all knobs):
+replies. Multiple tunable signals (`GRADUATION` in `modules/beginner-wing/dashboard.py`, all knobs):
 
 - **garden_coverage** ≥ 0.8 (script coverage from the Garden — one strong signal on its own).
 - **words** ≥ 50 familiar+ (the seed hoard).

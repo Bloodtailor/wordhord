@@ -56,12 +56,6 @@ FACTS_UPDATE_EVERY = 8   # chat messages between automatic facts passes
 # Off by default (Aaron's call, 2026-07-12): the 11 wing games no longer
 # trigger Gemini image generation for word tiles or picture/fork scenes —
 # emoji is the only art. Flip per-surface when he asks for images back.
-GAMES_GENERATE_IMAGES = False
-
-WEATHER_QUESTIONS_PER_DAY = 3   # rooms/games.py owns the questions themselves;
-                                # rooms/home.py needs only the count (no room-
-                                # imports-room — see tests/test_architecture_law.py)
-
 IMAGE_CACHE_DIR = DATA_DIR / "content-cache" / "images"
 SFX_CACHE_DIR = DATA_DIR / "content-cache" / "sfx"
 for _d in (IMAGE_CACHE_DIR, SFX_CACHE_DIR):
@@ -159,32 +153,9 @@ BLACK_BOOK_AUTO_SUGGESTIONS = 7   # suggestion list cap; manual adds uncapped
 LONG_ABSENCE_DAYS = 14
 
 # -------------------------------------------------------------------- wing
-# The 11 games: id -> (emoji, name, one-line what-it-is, min familiar+ words)
-# Sponsor decision 2026-07-09: every game is open from day one (min = 0) —
-# a game that needs words the student lacks says so inside, not with a lock.
-WING_GAMES = {
-    "safari":  ("🦁", "Sound Safari", "hear a word, find it in the scene", 0),
-    "pairs":   ("🃏", "Pairs", "match the voice to the picture", 0),
-    "karuta":  ("🎴", "Karuta", "hear it — slap the right card, fast", 0),
-    "oddout":  ("🔍", "Odd One Out", "four pictures, one impostor", 0),
-    "weather": ("⛅", "Weather Report", "one tiny question about today", 0),
-    "simon":   ("🎏", "Simon Says", "the dog obeys your Japanese", 0),
-    "rush":    ("👾", "Word Rush", "tap the sentence in order — beat the monster", 0),
-    "picture": ("🖼️", "Picture Talk", "a scene, and questions about it", 0),
-    "fork":    ("🔀", "Fork in the Road", "a story where you choose the path", 0),
-    "hidden":  ("🔎", "Hidden Object", "hear it, find it in the busy scene", 0),
-    "weaver":  ("🧶", "Story Weaver", "grow a story one word at a time", 0),
-}
-
-# Graduation triggers (ALL tunable — sponsor: multiple signals)
-GRADUATION = {
-    "garden_coverage": 0.8,   # script coverage from the Garden
-    "words": 50,              # familiar+ words (the seed hoard)
-    "tl_share": 0.75,         # teacher's target-language share in Basics Chat
-    "typed_share": 0.25,      # student self-typed replies share
-}
-GARDEN_LESSON_NEW = 4         # new symbols per micro-lesson
-GARDEN_LESSON_REVIEW = 7      # ~7 review items per lesson (ledger)
+# The wing's own knobs (the games table, GRADUATION, lesson sizes) moved
+# into modules/beginner-wing/ with the rooms that read them (Step 9 ①).
+# The symbol id bases stay: they are core's key space (invariant 3).
 SYMBOL_HIRA_BASE = 1000       # knowledge_state item_id base for hiragana
 SYMBOL_KATA_BASE = 1100       # …and katakana
 

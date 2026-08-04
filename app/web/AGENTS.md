@@ -19,12 +19,9 @@ bundler. Imports `app/services/`, `app/engine/`, `app/core/`.
   seam by which a module adds to a shared surface, found by name like everything else.
 - `templates/` — 28 Jinja templates. `base.html` is the shell: sidebar, language switcher, toasts,
   the `？` help overlay, and the health banner. `_hoard_guide.html` is a partial.
-- `static/` — `word_services.js`, `chat.js`, `ui.js`, `app.css`, and the wing games in four
-  files: `game-kit.js` (everything the 11 games share, exposed as `GameKit` the way `WS` and `UI`
-  are), `games-match.js` (point at the thing a word means: safari, pairs, karuta, odd-one-out,
-  rush, hidden object), `games-turns.js` (a run of exchanges that builds something: weather, simon,
-  picture talk, fork, weaver), and `games.js`, which is only `GameKit.start()`. **Load order is the
-  contract** — kit, game files, then `games.js` — and `game.html` is where it is written down.
+- `static/` — `word_services.js`, `chat.js`, `ui.js`, `app.css`. (The wing games' four JS files
+  moved to `modules/beginner-wing/static/` with their rooms in Step 9 ①; their load-order
+  contract is documented in that module's rail.)
 - `registry.py` — **a room is declared once, in its own file.** Every route module carries a
   `MANIFEST` (id, title, emoji, href, kind, wing, unlock, home, optional `gate`) and the registry
   discovers them; nothing lists the rooms. `main.py` mounts what it finds, Home builds its tree

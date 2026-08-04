@@ -7,7 +7,8 @@ nothing else qualifies:
 
 - **Paid external APIs** and the meter that guards them.
 - **The language registry** — what languages we support and what is true about each one, plus the
-  seam where a language plugs in what only *it* can do.
+  seam where a language plugs in what only *it* can do, and the door to the authored content its
+  module ships.
 
 **Imports `app/core/` only.** Ever. This layer sits below the engine, which is the whole reason it
 exists: generating content means calling a model and knowing what a language is, and the engine
@@ -21,6 +22,7 @@ rooms reuse", which they never were; Step 5c of the module plan moved them.
 | `providers.py` | **The one door to every external API.** DeepSeek (text/JSON/SSE), Gemini (referee/vision/images), ElevenLabs (TTS/timestamps/STT/SFX/voices). Every call reports to the spend meter. Raises `ProviderError` and `SpendHalted`. **Every paid entry point carries `@pay_once`.** |
 | `spend.py` | Self-metering, insert-only. `guard()` returns Allowed / Degraded / Halted; `summary()` feeds the Atlas and the health banner. |
 | `language_registry.py` | `LANGS` plus the pure functions over it: `features`, `name_en` (what prompts want — they are written in English), `autonym` (UI chrome), `tl_share`, `has_tl_text`. No database, no session, no learner. **Facts only** — every language has an answer to every key here. |
+| `language_content.py` | **The one door to authored language content** — `content_path` / `load_json` / `fingerprint` over `modules/lang-*/content/`, by name off the filesystem (no imports, so deletion stays safe). A missing file is `None`, surfaced honestly by callers; a malformed file raises for its author. This is Q2's read side: the Garden curriculum, the wing pool, the games' authored rounds. |
 | `language_modules.py` | The `LanguageModule` protocol: what a language may *do* that no other can. `hook(language, name)` returns the active language's implementation or None, and the implementations live in `modules/lang-*/hooks.py`, injected by `main.py`. It sits here because the engine needs `tokenize` and `canonicalize_token` while the services and rooms need the rest, so the seam has to be below all of them. Three families: **capabilities** (tokenize, tts_preprocess, script_curriculum, unlock_gates, top_up), **envelope conventions** (canonicalize_token, reading_is_valid, conventions_version, multiword_spans, index_lexeme, normalize_for_compare), and **render policy** (furigana, popover_sections, search_item_ids). |
 
 ## Local Contracts
@@ -76,4 +78,4 @@ and nothing else).
 
 ## Child DOX Index
 
-No children. `app/platform/` is flat and owns all three modules directly.
+No children. `app/platform/` is flat and owns all five modules directly.

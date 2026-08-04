@@ -3,10 +3,11 @@
    Word Rush and Hidden Object. Shared machinery lives in game-kit.js. */
 "use strict";
 (() => {
-  const {panel, GAME, LANG, GENERATE_IMAGES, SFX, h, shuffle, play, api,
+  const {panel, GAME, LANG, GENERATE_IMAGES, SFX, UIW, h, shuffle, play, api,
           evid, complete, getWords, lookup, showCard, bind,
           lookupable, wordFace, sceneArt, mark, endCard, progress,
-          hearBtn, needWords, register} = GameKit;
+          hearBtn, needWords, notInstalled, register} = GameKit;
+  const AGAIN = "🔊 " + (UIW.hear_again || "again");
 
   /* ══════════ SOUND SAFARI 🦁 ══════════ */
   async function safari() {
@@ -50,7 +51,7 @@
     });
     panel.append(scene);
     const row = h("div", "game-opts");
-    const hear = h("button", "btn", "🔊 もういちど");
+    const hear = h("button", "btn", AGAIN);
     hear.onclick = () => current && play(current.kana);
     row.append(hear);
     panel.append(row);
@@ -157,7 +158,7 @@
     });
     panel.append(grid);
     const row = h("div", "game-opts");
-    const hear = h("button", "btn", "🔊 もういちど");
+    const hear = h("button", "btn", AGAIN);
     hear.onclick = () => current && play(current.kana);
     row.append(hear);
     panel.append(row);
@@ -178,10 +179,11 @@
   /* ══════════ ODD ONE OUT 🔍 ══════════ */
   async function oddout() {
     panel.innerHTML = "";
-    panel.append(progress("building rounds from your words…"));
+    panel.append(progress("fetching rounds…"));
     const data = await api(`/api/games/rounds/oddout?lang=${LANG}`);
+    if (data.unavailable) { notInstalled(data.unavailable); return; }
     const rounds = (data.rounds || []).slice(0, 5);
-    if (!rounds.length) { panel.textContent = "the round-builder is unavailable — try again soon"; return; }
+    if (!rounds.length) { panel.textContent = "no rounds ready — try again soon"; return; }
     let r = 0;
     function render() {
       if (r >= rounds.length) { endCard("🔍", "Sharp eyes!", []); return; }
@@ -216,6 +218,7 @@
     panel.innerHTML = "";
     panel.append(progress("fetching sentences…"));
     const data = await api(`/api/games/rounds/rush?lang=${LANG}`);
+    if (data.unavailable) { notInstalled(data.unavailable); return; }
     const levels = (data.sentences || []).slice(0, 3);
     if (!levels.length) { panel.textContent = "no sentences ready — try again in a minute"; return; }
     let lv = 0, losses = 0, timer = null;
@@ -277,7 +280,7 @@
             panel.innerHTML = "";
             const box = h("div", "game-end");
             box.append(h("div", "big-emoji", "👹"));
-            box.append(h("h3", "", "つかまった！"));
+            box.append(h("h3", "", UIW.caught || "Caught!"));
             box.append(h("div", "dim small", "hear it again and retry — nothing is lost"));
             const row2 = h("div", "game-opts");
             const retry = h("button", "btn primary", "↻ retry");
@@ -352,7 +355,8 @@
           prog.textContent = `found ${found} / ${words.length}`;
           next();
         } else {
-          hint.textContent = `${current.emoji} ${current.kana} — もう ${remaining[current.lexeme_id]}こ`;
+          hint.textContent = `${current.emoji} ${current.kana} — ` +
+            (UIW.more_count || "{n} more").replace("{n}", remaining[current.lexeme_id]);
         }
       };
       if (it.target) bind(el, it.w, act);
@@ -361,7 +365,7 @@
     });
     panel.append(scene);
     const row = h("div", "game-opts");
-    const hear = h("button", "btn", "🔊 もういちど");
+    const hear = h("button", "btn", AGAIN);
     hear.onclick = () => current && play(current.kana);
     row.append(hear);
     panel.append(row);
@@ -376,7 +380,8 @@
         return;
       }
       current = queue[0];
-      hint.textContent = `${current.emoji} ${current.kana} — ${COPIES}こ さがして`;
+      hint.textContent = `${current.emoji} ${current.kana} — ` +
+        (UIW.find_count || "find {n}").replace("{n}", COPIES);
       play(current.kana);
     }
     next();

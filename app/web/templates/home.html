@@ -15,83 +15,33 @@
   <button class="btn small{% if default_view == 'main' %} primary{% endif %}" data-view="main">⛰️ the Hoard</button>
 </div>
 
-{# ---------------- BASICS VIEW: the playroom (always fully open) -------- #}
+{# ---------------- BASICS VIEW: the playroom (always fully open) --------
+   The content is the Beginner Wing module's own (/api/wing/home) — Home
+   only provides the mount point. With the module deleted, the honest
+   fallback below is everything the Basics still are: Basics Chat. #}
 <div id="view-basics" {% if default_view != 'basics' %}hidden{% endif %}>
-{% if not graduated %}
-<div class="page-head">
-  <h2>{{ greeting }}</h2>
-  <div class="dim">You're in <b>the Basics</b> — Wordhord's starting wing.
-    Learn the sounds, meet your first words, talk with your teacher.
-    When the meters below fill, the main app opens.</div>
-</div>
-
-<div class="stepper">
-  <span class="step {{ 'done' if garden_pct >= 80 else 'now' }}"><span class="n">1</span> learn the sounds</span>
-  <span class="step {{ 'done' if words_known >= 50 else ('now' if garden_pct >= 30 else '') }}"><span class="n">2</span> meet words in games</span>
-  <span class="step {{ 'now' if garden_pct >= 30 else '' }}"><span class="n">3</span> talk with your teacher</span>
-  <span class="step {{ 'now' if grad_ready else '' }}"><span class="n">4</span> graduate to real conversation</span>
-</div>
+{% if wing_installed %}
+<div id="wing-dash"><div class="dim small">opening the Basics…</div></div>
 {% else %}
 <div class="page-head">
-  <h2>The Basics — always yours</h2>
-  <div class="dim">The playroom stays open after graduation: sounds, games,
-    and the gentlest chat in the house.</div>
+  <h2>The Basics</h2>
+  <div class="dim">The Basics games aren't installed. Basics Chat is still
+    here — your teacher meets you in English and walks you toward real
+    conversation.</div>
 </div>
-{% endif %}
-
-<div class="card" style="border-color:var(--accent)">
-  <div class="small dim" style="text-transform:uppercase;letter-spacing:.08em">✦ suggested right now</div>
-  <div style="display:flex;align-items:center;gap:14px;margin-top:6px;flex-wrap:wrap">
-    <span style="font-size:34px">{{ suggest_card.emoji }}</span>
-    <div style="flex:1;min-width:220px">
-      <b style="font-size:18px">{{ suggest_card.name }}</b>
-      <div class="dim small">{{ suggest_card.why }}</div>
-    </div>
-    <button class="btn primary" onclick="location.href='{{ suggest_card.href }}'">start →</button>
-  </div>
-</div>
-
-{% if not graduated %}
-<div class="card">
-  <h3>On the way to conversation</h3>
-  <p class="small dim" style="margin-top:-6px">Fill all four and your teacher
-  switches to Japanese — the whole app opens. Each meter says how to move it.</p>
-  {% for b in bars %}
-  <div class="meter-row">
-    <span class="lbl">{{ b.label }}</span>
-    <div class="progress {{ 'done' if b.value >= 1.0 }}" style="flex:1"><div style="width:{{ (b.value*100)|round }}%"></div></div>
-    <span class="val"><b>{{ b.now }}</b> / {{ b.goal }}</span>
-    <a class="small" href="{{ b.href }}" title="{{ b.how }}">how?</a>
-  </div>
-  {% endfor %}
-  {% if grad_ready %}
-  <button class="btn primary big" id="grad-door" style="margin-top:12px">
-    ✨ Your teacher has something to tell you</button>
-  {% else %}
-  <div class="small dim" style="margin-top:8px">
-    {% if door_enabled %}<a href="#" id="self-serve">ready sooner? enter the main app now</a> — the Basics stay yours either way
-    {% else %}<span title="The door opens once you can sound out words — the Garden gets you there.">the door opens once you can sound out words</span>{% endif %}
-  </div>
-  {% endif %}
-</div>
-{% endif %}
-
-<h3 style="margin:20px 0 10px">Your rooms</h3>
 <div class="grid">
-  <div class="tile {{ 'suggested' if suggested == 'garden' }}" onclick="location.href='/garden'">
-    <span class="emoji">🌱</span> <b>Script Garden</b> {% if suggested == 'garden' %}✦{% endif %}
-    <div class="small dim">learn to read the sounds · {{ garden_pct }}% grown</div>
+  <div class="tile" onclick="location.href='/basics-chat'">
+    <span class="emoji">💬</span> <b>Basics Chat</b>
+    <div class="small dim">the gentlest chat in the house</div>
   </div>
-  <div class="tile {{ 'suggested' if suggested == 'basics_chat' }}" onclick="location.href='/basics-chat'">
-    <span class="emoji">💬</span> <b>Basics Chat</b> {% if suggested == 'basics_chat' %}✦{% endif %}
-    <div class="small dim">your teacher meets you in English and walks you into Japanese</div>
-  </div>
-  {% for g in games %}
-  <div class="tile {{ 'suggested' if suggested == g.id }}" onclick="location.href='/games/{{ g.id }}'">
-    <span class="emoji">{{ g.emoji }}</span> {{ g.name }} {% if suggested == g.id %}✦{% endif %}
-    <div class="small dim">{{ g.blurb }}</div></div>
-  {% endfor %}
 </div>
+{% if not graduated %}
+<div class="small dim" style="margin-top:10px">
+  <a href="#" id="self-serve">enter the main app now</a> — the Basics stay
+  yours either way
+</div>
+{% endif %}
+{% endif %}
 </div>
 
 {# ---------------- MAIN VIEW: the hoard shrine + unlock tree ------------ #}
@@ -151,7 +101,7 @@
 </div>
 
 <div class="card">
-  <h3 class="dim">Five weeks with 日本語</h3>
+  <h3 class="dim">Five weeks with {{ autonym }}</h3>
   <div class="heatmap">
     {% for week in heatmap.weeks %}{% for day in week %}
     <span class="heatcell heat{{ day.lvl }}{% if day.future %} future{% endif %}"
@@ -213,7 +163,7 @@
       box.append(h3);
       (INTRO[f] || []).forEach(t => { const p = document.createElement('p'); p.textContent = t; box.append(p); });
     } else if (c.kind === 'graduation') {
-      h3.textContent = 'You did it — ジョージ先生 is switching to Japanese.';
+      h3.textContent = 'You did it — {{ teacher_name }} is switching to {{ autonym }}.';
       box.append(h3);
       const p = document.createElement('p');
       p.textContent = `From here on, it's real conversation. You can always come back to the Basics — they stay yours. Your ${c.payload.words} words are coming with you: say hello to your hoard.`;
@@ -250,19 +200,30 @@
   }
   if (wrap) fireNext();
 
-  const door = document.getElementById('grad-door');
-  if (door) door.onclick = async () => {
-    await fetch('/api/home/graduate', {method:'POST',
-      headers:{'Content-Type':'application/json'}, body: '{}'});
-    location.reload();
-  };
-  const selfServe = document.getElementById('self-serve');
-  if (selfServe) selfServe.onclick = async (e) => {
+  // The Basics view is the Beginner Wing module's fragment, fetched into
+  // the mount point (inline onclick attributes survive innerHTML; <script>
+  // tags would not, which is why the door is wired by delegation below).
+  const dash = document.getElementById('wing-dash');
+  if (dash) {
+    const tl = document.documentElement.dataset.tl || '';
+    fetch('/api/wing/home?lang=' + encodeURIComponent(tl))
+      .then(r => r.ok ? r.text() : '')
+      .then(html => { if (html) dash.innerHTML = html; })
+      .catch(() => {});
+  }
+
+  // graduation door + self-serve — delegated, because #grad-door may
+  // arrive with the fetched fragment
+  document.addEventListener('click', async (e) => {
+    const door = e.target.closest('#grad-door');
+    const selfServe = e.target.closest('#self-serve');
+    if (!door && !selfServe) return;
     e.preventDefault();
     await fetch('/api/home/graduate', {method:'POST',
-      headers:{'Content-Type':'application/json'}, body: JSON.stringify({self_serve: true})});
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(selfServe ? {self_serve: true} : {})});
     location.reload();
-  };
+  });
 
   // first visit: one gentle orientation card (never again after dismissal)
   if (!localStorage.getItem('intro_seen') && !document.getElementById('celebrate')) {

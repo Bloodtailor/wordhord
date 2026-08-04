@@ -94,6 +94,18 @@ wrong**: `그.` came back as 「はい、こう。」 — extra words, wrong sou
 `modules/lang-ko/content/script.json` — vowels and syllables as elongated forms, consonants as
 their Korean letter names (기역, 니은…), which are real words a voice cannot mis-language.
 
+**Measured 2026-08-04** (STT round-trip through the app's own `/api/words/audio`, Scribe with
+`language_code: ko` — short clips without the hint get language-ID'd almost at random, the same
+trap the ja audit hit with "Ah"):
+
+| authored sound | STT heard | verdict |
+|---|---|---|
+| `아아.` (ㅏ) | 아 | ✔ |
+| `가아.` (가) | 가 | ✔ |
+| `기역.` (ㄱ) | 기억 | ✔ near-homophone of the letter name — the sound is right |
+| `고오.` (고) | 골 | ~ right syllable, spurious final ㄹ |
+| `그.` (the OLD generated form, control) | 프커 | ✗ still garbage — the defect was real and the authored forms fix it |
+
 **eleven turbo v2.5 misreads kanji; eleven v3 does not.** v3 has a real Japanese front-end:
 
 | sent, raw kanji | turbo v2.5 | eleven v3 |

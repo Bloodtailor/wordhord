@@ -456,7 +456,8 @@ never import each other (enforced). The distance to the vision is concentrated i
 
 ### Phase D — roll it out and finish (Steps 9–10)
 
-- [ ] **Step 9 — Migrate the remaining rooms** *(size L — split into batches, one commit each)*
+- [x] **Step 9 — Migrate the remaining rooms** *(size L — split into batches, one commit each)*
+  — done 2026-08-04 with batch ①, see Session log. `app/web/routes/` is the core thirteen.
   Batches: ① `beginner-wing` (garden + games + wing dashboard
   pieces; basics_chat stays core per Assumption A1) ② audio rooms (listening, pimsleur,
   eavesdropper, dojo) ③ production rooms (journal, islands, roleplay, bidirectional, goldlist)
@@ -469,6 +470,9 @@ never import each other (enforced). The distance to the vision is concentrated i
     generic.
   - [x] **④ drills + daily-set + pitch** — done 2026-08-03, see Session log. Suite green, played on
     a real-DB copy, **e2e 20/20** once the provider recovered.
+  - [x] **① beginner-wing** — done 2026-08-04, see Session log. `modules/beginner-wing/` +
+    `modules/lang-ko/`, the three generators deleted, content authored (ja full set, ko script),
+    `AUTHORING.md` is the brief.
   - **⚑ Batch ① is SETTLED (Aaron, 2026-08-03): keep the framework, cut the generators.**
     The wing is not a placeholder — it is 1,774 lines the e2e drives every run and the only path a
     true zero-start learner has in. What Q2 replaces is its *content*, not its mechanics. So batch
@@ -661,6 +665,70 @@ never import each other (enforced). The distance to the vision is concentrated i
 ## Session log
 
 *(append entries here: date · step · what shipped · surprises · guidance for the next session)*
+
+- **2026-08-04 · Step 9 batch ① · The Beginner Wing becomes a folder, and its content becomes
+  authored — SHIPPED. Step 9 is closed: `app/web/routes/` is the core thirteen.**
+  **What shipped, in two commits.** First the content side (Q2): `app/platform/language_content.py`
+  is the one door to authored data in a language module's `content/` folder — discovery by name
+  off the filesystem, like manifests, templates and prompts. `script_service` and `wing_pool`
+  stopped generating: a curriculum is the module's hook (ja), its authored `script.json` (ko), or
+  what a pre-authored build cached; a pool imports `wing/pool.json` once per file fingerprint and
+  re-imports when the file changes. The three prompts — `generate_script`, `generate_wing_pool`,
+  `generate_wing_rounds` — are deleted, and `modules/beginner-wing/AUTHORING.md` is the brief that
+  replaced them (Q2's own words: the technology is a prompting instruction, not app code). Then the
+  move: `modules/beginner-wing/` holds `garden.py`, `games.py`, `dashboard.py` behind one composed
+  `router.py`, the three page templates, and the four game JS files. **This is what finally created
+  `modules/lang-ko/`** — the first content-only language module: a manifest and an authored Hangul
+  curriculum, no hooks, no room, and the registry takes that shape without complaint.
+  **The wing dashboard moved by becoming a fragment.** Home's Basics view is the module's
+  (`/api/wing/home`, rendered server-side from the module's own template and fetched into a mount
+  point — inline `onclick` survives `innerHTML`; the graduation door is wired by delegation because
+  injected `<script>` never runs). With the folder deleted, Home shows Basics Chat alone and says
+  so. `GRADUATION`, the games table and the lesson sizes left `config.py` with the rooms that read
+  them — the A2 reasoning applied to knobs.
+  **The content authored this session:** ja `wing/` full set — the 60-word pool, Simon, Weather
+  (with the weekday labels that were `WEEKDAY_JA` in core), the games' TL chrome (`ui.json` — the
+  もういちど/きく/えっ？ strings that were hardcoded in core JS for every language), and round
+  batches for Odd One Out, Word Rush and Fork in the Road, HERO substitution intact. ko:
+  `script.json` — vowels/syllables as elongated forms, consonants as their Korean **letter names**.
+  **Measured, with a control** (see `docs/measured-audits.md`): STT with a `ko` hint hears the
+  authored forms as 아 / 가 / 기억(≈기역), while the old generated `그.` still comes back garbage.
+  Short clips WITHOUT the language hint get language-ID'd almost at random — measure with the hint
+  or you are measuring the wrong thing.
+  **Surprises worth keeping.**
+  1. **Placement leaned on the deleted generator.** `p1_items` pulls from `first_group_symbols`;
+     for a fresh install of a language with no curriculum that used to generate one silently. It
+     now returns `[]` and P1 is skipped — the honest degradation was already built upstream.
+  2. **Aaron's real DB never re-imports.** A `wing_pool:*`/`script_config:*` cache without a
+     fingerprint predates authored content and is served as-is (his ja pool ids stay put; de/es/fr
+     keep their cached curricula). The authored file wins only where one exists — which is exactly
+     ko, whose generated curriculum was the measured defect. His handful of ko symbol-evidence
+     rows now point at different characters (ids are positional); judged acceptable against a
+     curriculum that was teaching wrong sounds.
+  3. **Picture Talk and Story Weaver stay live-generated, on purpose.** The settled decision named
+     three generators; these two are interactive by nature (a real image; a story that follows the
+     learner's picks). Their prompts stopped naming Japanese for every language while they were
+     touched — including Picture Talk's options template, which hardcoded はい/いいえ for Korean
+     learners. Flagged for Aaron: if Q2's "no on-demand generation" is meant absolutely, these two
+     are the remaining exceptions.
+  4. **The `？` help overlay still lives in core `ui.js`** with per-game copy (and ja examples in
+     it). The Reader's entry survived ITS move the same way, so this is a pre-existing seam gap,
+     not new leakage — logged for Step 10's perfect-core pass rather than inventing a help seam
+     mid-batch.
+  **Verification.** Suite **297 green** · pyflakes clean · **e2e 20/20 with live calls** (first
+  run 18/19 — the 浦島太郎 retell hit provider variance and passed clean on re-run; the wing checks
+  passed both times, meaning placement→garden→safari all run on authored content against a fresh
+  DB). On a **copy of the real DB** (port 8811): Home's both views, the Basics fragment with 13
+  tiles; the Garden at his real 81% with a lesson served; Odd One Out playing an authored round
+  through the きく chrome; Safari on his cached pool; Simon resolving real lexeme ids; Weather with
+  月火水木金土日; Fork's hero picker from content and ねこ riding into the story; ko's Garden
+  serving the authored curriculum at ids 1000/1100/1200 while every un-authored ko game shows the
+  honest not-installed message; de's Garden honestly reporting no curriculum. No console errors.
+  **For Step 10.** Inherited items now live in one place: the single-consumer Reader generator +
+  karaoke, the mic seam, the `WS.api` migration, the dead `kanji` card intent — plus, from this
+  batch, the help-overlay copy in `ui.js` and the Picture-Talk/Weaver exception question. Carry
+  Q1 and Q2 out of the top of this file before archiving it; Q2 can now read "shipped for the
+  wing — the remaining Q2 surface is Basics Chat lessons, if Aaron wants them authored too."
 
 - **2026-08-03 · Step 9 batch ④ · The drills, the Daily Set and Pitch become folders — SHIPPED,
   with one gate still owed.**

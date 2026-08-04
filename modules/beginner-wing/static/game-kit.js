@@ -16,6 +16,11 @@ window.GameKit = (() => {
   const LANG = panel.dataset.lang || document.documentElement.dataset.tl || "";
   const GENERATE_IMAGES = panel.dataset.images === "true";
   const SFX = UI.SFX;
+  // The games' target-language chrome, authored per language
+  // (wing/ui.json). A language without the file gets English fallbacks —
+  // the games stay playable, just less immersed.
+  let UIW = {};
+  try { UIW = JSON.parse(panel.dataset.ui || "{}"); } catch (e) { UIW = {}; }
 
   const h = (t, c, x) => { const e = document.createElement(t);
     if (c) e.className = c; if (x != null) e.textContent = x; return e; };
@@ -179,8 +184,26 @@ window.GameKit = (() => {
     complete();
   }
   const progress = (text) => h("div", "game-progress", text);
-  const hearBtn = (text) => { const b = h("button", "btn", "🔊 きく");
+  const hearBtn = (text) => { const b = h("button", "btn",
+      "🔊 " + (UIW.hear || "hear it"));
     b.onclick = () => play(text); return b; };
+
+  // Honest empty state: this game's authored content isn't installed for
+  // the active language (Q2 — content ships in the language module, and a
+  // missing file must never become invented content).
+  function notInstalled(msg) {
+    panel.innerHTML = "";
+    const box = h("div", "game-end");
+    box.append(h("div", "big-emoji", "📦"));
+    box.append(h("h3", "", "Not installed for this language yet"));
+    box.append(h("div", "dim", msg || ""));
+    const acts = h("div", "game-opts");
+    const back = h("button", "btn", "← games");
+    back.onclick = () => location.href = "/games";
+    acts.append(back);
+    box.append(acts);
+    panel.append(box);
+  }
 
   function needWords(msg, cta) {
     panel.innerHTML = "";
@@ -205,8 +228,8 @@ window.GameKit = (() => {
     else panel.textContent = "unknown game";
   };
 
-  return {panel, GAME, LANG, GENERATE_IMAGES, SFX, h, shuffle, play, api, evid,
-          complete, getWords, lookup, showCard, bind, lookupable, wordFace,
-          sceneArt, mark, endCard, progress, hearBtn, needWords, register,
-          start};
+  return {panel, GAME, LANG, GENERATE_IMAGES, SFX, UIW, h, shuffle, play, api,
+          evid, complete, getWords, lookup, showCard, bind, lookupable,
+          wordFace, sceneArt, mark, endCard, progress, hearBtn, needWords,
+          notInstalled, register, start};
 })();

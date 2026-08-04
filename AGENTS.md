@@ -127,7 +127,7 @@ for the ceiling). When you add a rule, add its test in the same commit.
    writes routing verdicts, never word-level evidence.
 6. **Sessions are never held across LLM calls.** SQLite WAL + a long write transaction + a network
    call = deadlock. Pattern: read in one session → close it → call the model bare → write in a new
-   one. `wing_pool.ensure_pool` is the reference implementation.
+   one. `placement_items.ensure_items` is the reference implementation.
 7. **Money is metered, visible, and never charged twice.** Every provider call records spend;
    audio degrades at the soft cap **with a banner**. Silent degradation is a bug — it has shipped
    twice. Every paid call in `platform/providers.py` carries `@pay_once`, which collapses

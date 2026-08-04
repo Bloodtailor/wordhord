@@ -13,6 +13,7 @@ The full plan and its remaining steps are [`PLAN.md`](../PLAN.md).
 
 | Path | What it is | Status |
 |---|---|---|
+| `beginner-wing/` | The playroom: Script Garden + the 11 games + Home's Basics view. Framework only — content is authored per language (its `AUTHORING.md` is the brief). Has its own rail. | Live |
 | `reader/` | The Reader — the pilot **room** module. Has its own rail. | Live |
 | `lang-ja/` | Japanese — the pilot **language** module: the hooks, the rulebook, the kanji tables, AND the Kanji Genesis room. Has its own rail. | Live |
 | `lang-ko/` | Korean — a language module that is **content alone**: the authored Hangul curriculum, no hooks, no room. Has its own rail. | Live |
@@ -131,6 +132,8 @@ against a copy of the real database — route-200s have repeatedly lied in this 
 
 ## Child DOX Index
 
+- [`beginner-wing/AGENTS.md`](beginner-wing/AGENTS.md) — the playroom: the Garden, the 11 games,
+  the Basics view, and the authored-content contract.
 - [`reader/AGENTS.md`](reader/AGENTS.md) — the Reader: canon shelf, chapter chains, karaoke.
 - [`lang-ja/AGENTS.md`](lang-ja/AGENTS.md) — Japanese: the hooks, the ja-0.1 rulebook, the kanji
   tables and map, and Kanji Genesis.
