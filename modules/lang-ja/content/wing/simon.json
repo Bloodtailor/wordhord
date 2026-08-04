@@ -1,0 +1,10 @@
+{
+  "verbs": [
+    {"lemma": "ジャンプする", "reading": "じゃんぷする", "cmd": "ジャンプして！", "emoji": "🦘", "anim": "jump"},
+    {"lemma": "座る", "reading": "すわる", "cmd": "すわって！", "emoji": "🪑", "anim": "sit"},
+    {"lemma": "回る", "reading": "まわる", "cmd": "まわって！", "emoji": "🔄", "anim": "spin"},
+    {"lemma": "叩く", "reading": "たたく", "cmd": "たたいて！", "emoji": "👏", "anim": "clap"},
+    {"lemma": "飲む", "reading": "のむ", "cmd": "みずを のんで！", "emoji": "💧", "anim": "drink"},
+    {"lemma": "食べる", "reading": "たべる", "cmd": "パンを たべて！", "emoji": "🍞", "anim": "eat"}
+  ]
+}

@@ -11,8 +11,8 @@ whether it provides a hook, and does the sane generic thing when it does
 not. **Every hook is optional and every absence has a documented fallback**
 (Aaron, A3): with `modules/lang-ja/` deleted, Japanese still works as a
 plain language — the LLM annotates instead of Sudachi, the voice reads
-kanji as best it can, the garden generates its kana list like any other
-script. Degraded, never broken.
+kanji as best it can, the Garden honestly reports that no curriculum is
+installed. Degraded, never broken.
 
 Why it lives in `platform/`: the engine needs the tokenizer hook and the
 services need the rest, so the seam has to sit below both. The
@@ -54,8 +54,11 @@ class LanguageModule(Protocol):
         guesses readings). Fallback: synthesize the text as written."""
 
     def script_curriculum(self) -> dict | None:
-        """The Garden's symbol inventory, hand-built. Fallback: core
-        generates one from the shared `generate_script` prompt."""
+        """The Garden's symbol inventory, hand-built in code. Fallback:
+        authored `content/script.json` in the module's folder (see
+        `language_content.py`), then whatever a pre-authored build cached —
+        never generated (Aaron, Q2). A language with none of those has no
+        curriculum, and the Garden says so."""
 
     def unlock_gates(self, s: Any, user: int, language: str) -> dict[str, int]:
         """Measured values for gate names a manifest declares beyond the

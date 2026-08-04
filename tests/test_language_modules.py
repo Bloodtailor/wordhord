@@ -146,26 +146,75 @@ def test_ids_are_stamped_by_core_not_by_the_module(monkeypatch):
     assert [s["id"] for s in out["groups"][0]["symbols"]] == [1000, 1001]
 
 
-def test_a_generated_curriculum_is_numbered_and_cached(monkeypatch, no_modules):
-    """The path every language without a module takes — one generation,
-    then the cache. Both groups get their stride, same as the ja lists."""
+def test_an_authored_curriculum_is_read_from_the_module(monkeypatch,
+                                                        no_modules, tmp_path):
+    """The path a content-only language module takes (lang-ko is the real
+    one): the curriculum is authored data in `content/script.json`, and
+    core numbers it exactly as it numbers every other source."""
     import json
 
-    from app.core.db import init_db
-    from app.platform import providers
-    init_db()                      # the cache is app_state, on disk
-    calls = []
-    script = {"groups": [{"name": "One", "symbols": [{"char": "a"},
-                                                     {"char": "b"}]},
-                         {"name": "Two", "symbols": [{"char": "c"}]}]}
-    monkeypatch.setattr(providers, "deepseek_chat",
-                        lambda *a, **k: calls.append(1) or
-                        {"text": json.dumps(script)})
+    from app.platform import language_content
+    d = tmp_path / "lang-zz" / "content"
+    d.mkdir(parents=True)
+    (d / "script.json").write_text(json.dumps(
+        {"groups": [{"name": "One", "symbols": [{"char": "a"},
+                                                {"char": "b"}]},
+                    {"name": "Two", "symbols": [{"char": "c"}]}]}),
+        encoding="utf-8")
+    monkeypatch.setattr(language_content, "MODULES_DIR", tmp_path)
     out = script_service.ensure_script("zz")
     assert [s["id"] for s in out["groups"][0]["symbols"]] == [1000, 1001]
     assert [s["id"] for s in out["groups"][1]["symbols"]] == [1100]
-    script_service.ensure_script("zz")
-    assert len(calls) == 1, "a generated curriculum must be generated once"
+
+
+def test_no_curriculum_is_an_honest_absence_not_a_generation(monkeypatch,
+                                                             no_modules,
+                                                             tmp_path):
+    """Q2 (Aaron): the wing does not generate its own content on demand any
+    more — the generated Korean curriculum taught 그 with a sound that
+    synthesized as Japanese, and nobody had checked it. No hook, no authored
+    file, no legacy cache → ScriptUnavailable, and the callers that can
+    degrade honestly do: placement's P1 pool is empty, so the probe is
+    skipped upstream."""
+    from app.core.db import init_db
+    from app.platform import language_content, providers
+    monkeypatch.setattr(language_content, "MODULES_DIR", tmp_path)
+    monkeypatch.setattr(
+        providers, "deepseek_chat",
+        lambda *a, **k: pytest.fail("a curriculum was generated"))
+    init_db()                      # app_state exists and has no zw cache
+    with pytest.raises(script_service.ScriptUnavailable):
+        script_service.ensure_script("zw")
+    assert script_service.first_group_symbols("zw") == []
+    assert script_service.learner_knows_script("zw") is False
+
+
+def test_a_pre_authored_cached_curriculum_is_still_served(monkeypatch,
+                                                          no_modules,
+                                                          tmp_path):
+    """A curriculum the deleted generator left in `script_config:*` is the
+    learner's data — their symbol evidence points into it — so it is served
+    as-is, and an authored file beats it the day one is dropped in."""
+    import json
+
+    from app.core.db import init_db, session_scope, set_state
+    from app.platform import language_content
+    monkeypatch.setattr(language_content, "MODULES_DIR", tmp_path)
+    init_db()
+    legacy = {"groups": [{"name": "Legacy",
+                          "symbols": [{"id": 1000, "char": "x"}]}]}
+    with session_scope() as s:
+        set_state(s, "script_config:zy", legacy)
+    assert script_service.ensure_script("zy")["groups"][0]["name"] == "Legacy"
+
+    d = tmp_path / "lang-zy" / "content"
+    d.mkdir(parents=True)
+    (d / "script.json").write_text(json.dumps(
+        {"groups": [{"name": "Authored", "symbols": [{"char": "y"}]}]}),
+        encoding="utf-8")
+    out = script_service.ensure_script("zy")
+    assert out["groups"][0]["name"] == "Authored"
+    assert out["groups"][0]["symbols"][0]["id"] == 1000
 
 
 # ----------------------------------------------------------- unlock gates

@@ -1,0 +1,28 @@
+{
+  "batches": [
+    [
+      {"words": ["いぬが", "みずを", "のむ"], "gloss": "the dog drinks water"},
+      {"words": ["ねこは", "さかなが", "すき"], "gloss": "the cat likes fish"},
+      {"words": ["わたしは", "パンを", "たべる"], "gloss": "I eat bread"},
+      {"words": ["とりが", "そらを", "とぶ"], "gloss": "a bird flies in the sky"},
+      {"words": ["あめが", "ふって", "いる"], "gloss": "it is raining"},
+      {"words": ["ほんを", "よみます"], "gloss": "I read a book"}
+    ],
+    [
+      {"words": ["うまが", "はしる"], "gloss": "the horse runs"},
+      {"words": ["おちゃを", "のみます"], "gloss": "I drink tea"},
+      {"words": ["はなが", "きれい", "です"], "gloss": "the flowers are pretty"},
+      {"words": ["でんしゃに", "のります"], "gloss": "I get on the train"},
+      {"words": ["たまごを", "かいます"], "gloss": "I buy eggs"},
+      {"words": ["つきが", "みえる"], "gloss": "I can see the moon"}
+    ],
+    [
+      {"words": ["こどもが", "わらう"], "gloss": "the child laughs"},
+      {"words": ["やまに", "いきます"], "gloss": "I go to the mountain"},
+      {"words": ["みずが", "つめたい"], "gloss": "the water is cold"},
+      {"words": ["りんごを", "たべたい"], "gloss": "I want to eat an apple"},
+      {"words": ["ゆきが", "ふる"], "gloss": "snow falls"},
+      {"words": ["くるまが", "はやい"], "gloss": "the car is fast"}
+    ]
+  ]
+}

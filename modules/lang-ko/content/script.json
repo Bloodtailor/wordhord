@@ -1,0 +1,75 @@
+{
+  "learner_knows_script": false,
+  "groups": [
+    {
+      "name": "Basic Vowels",
+      "name_native": "기본 모음",
+      "symbols": [
+        {"char": "ㅏ", "sound": "아아."},
+        {"char": "ㅓ", "sound": "어어."},
+        {"char": "ㅗ", "sound": "오오."},
+        {"char": "ㅜ", "sound": "우우."},
+        {"char": "ㅡ", "sound": "으으."},
+        {"char": "ㅣ", "sound": "이이."},
+        {"char": "ㅑ", "sound": "야야."},
+        {"char": "ㅕ", "sound": "여여."},
+        {"char": "ㅛ", "sound": "요요."},
+        {"char": "ㅠ", "sound": "유유."}
+      ]
+    },
+    {
+      "name": "Basic Consonants",
+      "name_native": "기본 자음",
+      "symbols": [
+        {"char": "ㄱ", "sound": "기역."},
+        {"char": "ㄴ", "sound": "니은."},
+        {"char": "ㄷ", "sound": "디귿."},
+        {"char": "ㄹ", "sound": "리을."},
+        {"char": "ㅁ", "sound": "미음."},
+        {"char": "ㅂ", "sound": "비읍."},
+        {"char": "ㅅ", "sound": "시옷."},
+        {"char": "ㅇ", "sound": "이응."},
+        {"char": "ㅈ", "sound": "지읒."},
+        {"char": "ㅊ", "sound": "치읓."},
+        {"char": "ㅋ", "sound": "키읔."},
+        {"char": "ㅌ", "sound": "티읕."},
+        {"char": "ㅍ", "sound": "피읖."},
+        {"char": "ㅎ", "sound": "히읗."}
+      ]
+    },
+    {
+      "name": "First Syllables",
+      "name_native": "첫 글자",
+      "symbols": [
+        {"char": "가", "sound": "가아."},
+        {"char": "나", "sound": "나아."},
+        {"char": "다", "sound": "다아."},
+        {"char": "라", "sound": "라아."},
+        {"char": "마", "sound": "마아."},
+        {"char": "바", "sound": "바아."},
+        {"char": "사", "sound": "사아."},
+        {"char": "아", "sound": "아아."},
+        {"char": "자", "sound": "자아."},
+        {"char": "차", "sound": "차아."},
+        {"char": "카", "sound": "카아."},
+        {"char": "타", "sound": "타아."},
+        {"char": "파", "sound": "파아."},
+        {"char": "하", "sound": "하아."},
+        {"char": "고", "sound": "고오."},
+        {"char": "노", "sound": "노오."},
+        {"char": "도", "sound": "도오."},
+        {"char": "로", "sound": "로오."},
+        {"char": "모", "sound": "모오."},
+        {"char": "보", "sound": "보오."},
+        {"char": "소", "sound": "소오."},
+        {"char": "오", "sound": "오오."},
+        {"char": "조", "sound": "조오."},
+        {"char": "초", "sound": "초오."},
+        {"char": "코", "sound": "코오."},
+        {"char": "토", "sound": "토오."},
+        {"char": "포", "sound": "포오."},
+        {"char": "호", "sound": "호오."}
+      ]
+    }
+  ]
+}

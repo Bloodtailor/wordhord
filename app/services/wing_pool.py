@@ -1,9 +1,18 @@
 """The wing's beginner word pool + game word selection.
 
 Fresh students have empty compendiums; the wing pool seeds the games with
-the universal beginner blocks (generated once per language, registered as
-real lexemes so all evidence lands on real identity). Emoji ride in an
-app_state map (V-9 measured 1.0 fitness).
+the universal beginner blocks. The pool is AUTHORED, never generated here
+(Aaron, Q2): it ships as `modules/lang-<code>/content/wing/pool.json` and
+is imported on first use — words are registered as real lexemes so all
+evidence lands on real identity, and the emoji/kana maps ride an app_state
+cache stamped with the file's fingerprint, so a revised file re-imports by
+itself. The import is offline and idempotent: identity resolution dedupes,
+so re-running it adds what is new and touches nothing else.
+
+A language with no authored pool serves whatever a pre-authored build left
+cached (`wing_pool:*` without a fingerprint — the learner's lexeme ids
+point into it), or an EMPTY pool: the games show an honest "no words
+installed" state rather than generating unchecked content on demand.
 """
 from __future__ import annotations
 
@@ -15,32 +24,26 @@ from sqlalchemy.orm import Session as OrmSession
 from app.core import estimator
 from app.core.db import get_state, session_scope, set_state
 from app.core.models import KnowledgeState, Lexeme
-from app.engine import envelope as eng_envelope
-from app.engine import identity, prompts
-
+from app.engine import identity
+from app.platform import language_content
 
 def ensure_pool(language: str) -> dict:
-    """Generate-once: beginner lexemes + emoji map. Returns the emoji map."""
+    """The authored pool, imported once per file version. Returns the
+    emoji/kana/id maps. A cache with no fingerprint predates authored
+    content and is respected as-is — re-importing under a learner who
+    already has a pool is a decision the author takes by shipping a file,
+    not something a refactor does to them."""
     key = f"wing_pool:{language}"
     with session_scope() as s:
         cached = get_state(s, key)
-    if cached:
+    fp = language_content.fingerprint(language, "wing", "pool.json")
+    if cached and ("src" not in cached or cached["src"] == fp):
         return cached
-    from app.platform import providers
-    words = None
-    for _ in range(3):
-        raw = providers.deepseek_chat(
-            [{"role": "user", "content": prompts.load(language, "generate_wing_pool")}],
-            json_mode=True, temperature=0.5, max_tokens=8000)["text"]
-        try:
-            words = eng_envelope.parse_llm_json(raw).get("words")
-        except Exception:
-            continue
-        if words and len(words) >= 40:
-            break
-    if not words:
-        raise RuntimeError("wing pool generation failed")
-    pool = {"emoji": {}, "kana": {}, "ids": []}
+    if not fp:                     # nothing authored, nothing cached
+        return {"emoji": {}, "kana": {}, "ids": []}
+    words = (language_content.load_json(language, "wing", "pool.json")
+             or {}).get("words") or []
+    pool = {"emoji": {}, "kana": {}, "ids": [], "src": fp}
     with session_scope() as s:
         for w in words:
             tok = {"surface": w["lemma"], "reading": w.get("reading", ""),

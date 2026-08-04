@@ -1,0 +1,55 @@
+{
+  "batches": [
+    [
+      {"cat": "たべもの", "cat_reading": "たべもの",
+       "items": ["🍞", "🍎", "🥚"], "item_words": ["ぱん", "りんご", "たまご"],
+       "odd": "🐶", "odd_word": "いぬ"},
+      {"cat": "どうぶつ", "cat_reading": "どうぶつ",
+       "items": ["🐱", "🐟", "🐴"], "item_words": ["ねこ", "さかな", "うま"],
+       "odd": "☂️", "odd_word": "かさ"},
+      {"cat": "のりもの", "cat_reading": "のりもの",
+       "items": ["🚗", "🚃", "🚲"], "item_words": ["くるま", "でんしゃ", "じてんしゃ"],
+       "odd": "🍌", "odd_word": "ばなな"},
+      {"cat": "のみもの", "cat_reading": "のみもの",
+       "items": ["💧", "🍵", "🥛"], "item_words": ["みず", "おちゃ", "ぎゅうにゅう"],
+       "odd": "⛰️", "odd_word": "やま"},
+      {"cat": "そらのもの", "cat_reading": "そらのもの",
+       "items": ["🌙", "⭐", "🌧️"], "item_words": ["つき", "ほし", "あめ"],
+       "odd": "👟", "odd_word": "くつ"}
+    ],
+    [
+      {"cat": "どうぶつ", "cat_reading": "どうぶつ",
+       "items": ["🐶", "🐰", "🐦"], "item_words": ["いぬ", "うさぎ", "とり"],
+       "odd": "🍞", "odd_word": "ぱん"},
+      {"cat": "たべもの", "cat_reading": "たべもの",
+       "items": ["🍚", "🥕", "🍖"], "item_words": ["ごはん", "やさい", "にく"],
+       "odd": "🚃", "odd_word": "でんしゃ"},
+      {"cat": "しぜん", "cat_reading": "しぜん",
+       "items": ["🌸", "🌳", "🏞️"], "item_words": ["はな", "き", "かわ"],
+       "odd": "📱", "odd_word": "でんわ"},
+      {"cat": "からだ", "cat_reading": "からだ",
+       "items": ["✋", "👁️", "👂"], "item_words": ["て", "め", "みみ"],
+       "odd": "🍎", "odd_word": "りんご"},
+      {"cat": "のみもの", "cat_reading": "のみもの",
+       "items": ["🥛", "🍵", "💧"], "item_words": ["ぎゅうにゅう", "おちゃ", "みず"],
+       "odd": "🐱", "odd_word": "ねこ"}
+    ],
+    [
+      {"cat": "のりもの", "cat_reading": "のりもの",
+       "items": ["🚲", "🚗", "🚃"], "item_words": ["じてんしゃ", "くるま", "でんしゃ"],
+       "odd": "🌸", "odd_word": "はな"},
+      {"cat": "たべもの", "cat_reading": "たべもの",
+       "items": ["🥚", "🍌", "🍬"], "item_words": ["たまご", "ばなな", "おかし"],
+       "odd": "⏰", "odd_word": "とけい"},
+      {"cat": "どうぶつ", "cat_reading": "どうぶつ",
+       "items": ["🐟", "🐴", "🐦"], "item_words": ["さかな", "うま", "とり"],
+       "odd": "🌙", "odd_word": "つき"},
+      {"cat": "しぜん", "cat_reading": "しぜん",
+       "items": ["⛰️", "🌊", "🌳"], "item_words": ["やま", "うみ", "き"],
+       "odd": "👟", "odd_word": "くつ"},
+      {"cat": "いえのもの", "cat_reading": "いえのもの",
+       "items": ["📖", "⏰", "☂️"], "item_words": ["ほん", "とけい", "かさ"],
+       "odd": "🐰", "odd_word": "うさぎ"}
+    ]
+  ]
+}
