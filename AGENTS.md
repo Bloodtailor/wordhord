@@ -24,12 +24,12 @@ copy `.env` in for live-key work and delete it after.
 **Root-owned files.** `run.bat` · `requirements.txt` · `.env.example` · `.gitattributes` ·
 `.gitignore` · `LICENSE` · `README.md` (the public quickstart, written for humans on GitHub) ·
 `TOUR.md` (Aaron's taste-decision list) · `DECISIONS-BUILD.md` (append-only judgment log — a
-deliberate exception to "no diary entries"; scars explain the invariants) · `PLAN.md` (**the
-active module-refactor plan** — a session asked to "do the next step" starts there; it is
-forward-tense and exempt from the DOX gate's current-state checks until its final step retires
-it. **Its "QUEUED NEXT" section at the top holds two standing decisions from Aaron that outlive
-the plan** — the move to eleven v3, and the hand-authored Beginner Wing — and the second changes
-what Step 9 should build).
+deliberate exception to "no diary entries"; scars explain the invariants). The module-refactor
+plan that used to live here as `PLAN.md` completed all ten steps on 2026-08-04 and is archived at
+`docs/history/PLAN-modules.md`; **what comes next lives in [`docs/roadmap.md`](docs/roadmap.md)**
+— Aaron's standing decisions (the move to eleven v3, the remaining authored-content surface), his
+open questions (the furigana policy), and the queued small items. A session asked to "do the next
+step" starts there now.
 
 **Layers, and the law between them.**
 
@@ -102,7 +102,7 @@ This is a portfolio project. The architecture is part of the work product, not s
 5. **A spike is labelled a spike.** If a feature needs a large architectural change, stop and ask:
    make the change now, or ship a proof of concept? Either answer is fine. An unlabelled shortcut
    is not — a POC carries `# SPIKE:` at the top of the file saying what the real design is, and a
-   line in `PLAN.md`. Unlabelled shortcuts are how a portfolio project becomes spaghetti.
+   line in `docs/roadmap.md`. Unlabelled shortcuts are how a portfolio project becomes spaghetti.
 
 **And the rule that keeps these rules:** a rule without a gate is a wish. Every one of the above
 that *can* be tested is (`tests/test_architecture_law.py` for the chain, `tests/test_hygiene.py`

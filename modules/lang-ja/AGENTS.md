@@ -58,7 +58,7 @@ popover's "the kanji ▸", the kanji line on a card back, and the Atlas's kanji 
   **⚑ This hook is on notice.** `eleven_v3` reads kanji correctly with no respelling at all
   (measured 2026-08-03, `docs/measured-audits.md`), and respelling to kana costs accuracy of its own
   — `一日中` → いちにちちゅう — and destroys the word identity a front-end needs for pitch accent. When
-  the model moves (PLAN.md, QUEUED NEXT → Q1) this becomes the degraded fallback, not the default.
+  the model moves (`docs/roadmap.md` → Q1) this becomes the degraded fallback, not the default.
 - **A lone kana is elongated** (`いー。`). A bare kana makes the voice guess the language, and
   `language_code` does not save it: re-measured 2026-08-03, bare `ア` came back as the **Chinese**
    啊 and bare `い` as no speech at all. **Still true on `eleven_v3`** (bare `い` → 「一」, bare `ぬ` →

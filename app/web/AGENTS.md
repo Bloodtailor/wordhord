@@ -37,7 +37,9 @@ bundler. Imports `app/services/`, `app/engine/`, `app/core/`.
   declare both: `modules/lang-ja/manifest.py` is a list holding the language AND Kanji Genesis.
   `module_models()` is the same discovery for a module's own tables — `main.py` calls
   `ensure_tables()` on each right after `init_db()` (A4), keyed by module id because a table can
-  only be declared once on the metadata.
+  only be declared once on the metadata. `module_buffers()` is the same discovery again for
+  `modules/*/buffers.py`, handed to `scheduler.set_buffers_provider` — how a generator that lives
+  inside its module still gets pre-generated for, and stops the moment the folder goes.
 - `routes/` — one file per room. Has its own rail.
 
 ## Local Contracts

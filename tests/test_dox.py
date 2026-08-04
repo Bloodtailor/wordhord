@@ -34,12 +34,10 @@ SOURCE_SUFFIXES = {".py", ".js", ".css", ".html", ".md"}
 # Exempt from current-state checks:
 #  - archives (DECISIONS-BUILD.md, docs/history/): append-only records of
 #    what WAS true — their stale paths and old schema versions are the
-#    content, not rot.
-#  - PLAN.md: the module-refactor plan — forward-tense by nature, it names
-#    files and schema versions that do not exist YET. Its exemption is
-#    removed in the plan's own final step.
+#    content, not rot. The retired module plan lives there now; its own
+#    exemption left with it, as its final step promised.
 # Everything else in the repo is held to the current state.
-EXEMPT_DOCS = {"DECISIONS-BUILD.md", "PLAN.md"}
+EXEMPT_DOCS = {"DECISIONS-BUILD.md"}
 EXEMPT_DIRS = {"docs/history"}
 
 

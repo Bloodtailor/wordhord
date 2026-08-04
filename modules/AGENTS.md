@@ -7,7 +7,8 @@ Chat, Basics Chat, Flashcards, the Black Book, the Atlas and Word Services, plus
 plumbing; everything else is a module. Delete a folder and the app still boots, Home shows no tile
 for it, no link points at it, and nothing 500s — `tests/test_modules.py` is the gate.
 
-The full plan and its remaining steps are [`PLAN.md`](../PLAN.md).
+This is the shipped architecture — the refactor that built it is archived at
+`docs/history/PLAN-modules.md`, and what comes next is [`docs/roadmap.md`](../docs/roadmap.md).
 
 ## Ownership
 
@@ -53,6 +54,10 @@ modules/<id>/                 the folder name IS the module id
                  has none.
   hooks.py       language modules: the LanguageModule implementation
   models.py      optional: the module's own tables + `ensure_tables()`
+  buffers.py     optional: pre-generation the scheduler keeps full —
+                 BUFFERS = [(kind, target, fill)]. The scheduler owns the
+                 count check and the spend guard; the module only says
+                 what to make. Deleted folder → no buffer → no spend.
   templates/     Jinja, found by plain name through render.py's ChoiceLoader
   static/        JS/CSS, served at /modules/<id>/static, versioned by the
                  same ?v= cache-buster as core static. `client.js` and

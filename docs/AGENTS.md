@@ -23,7 +23,8 @@ for months. Only the second kind lives here.
 | `personas.md` | Five first-week narratives — acceptance tests in story form. | Intent |
 | `copy-deck.md` | The voice: principles, banned words, actual strings. | **Partly** — the banned-word list is enforced by `services/localization.py:voice_check` and tested. |
 | `measured-audits.md` | What the models can and cannot actually do, measured. The evidence behind the engine's design. | Evidence |
-| `history/` | The pre-build design record. Kept for context. | **No — archive.** May contradict the shipped app. |
+| `roadmap.md` | Queued decisions and standing work, carried out of the retired module plan: Aaron's taken-but-unbuilt decisions, his open questions, the small items. A session asked for "the next step" starts here. | Intent — decisions marked DECIDED are binding; OPEN ones are Aaron's |
+| `history/` | The pre-build design record, and the retired module-refactor plan (`PLAN-modules.md`) with its full session log. Kept for context. | **No — archive.** May contradict the shipped app. |
 
 ## Local Contracts
 

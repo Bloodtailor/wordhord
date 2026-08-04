@@ -1,4 +1,11 @@
-# PLAN — Plug-and-Play Modules
+# PLAN — Plug-and-Play Modules 【RETIRED 2026-08-04 — all ten steps shipped】
+
+**This plan is complete and archived.** The module system it describes is the shipped
+architecture, documented as such in the `AGENTS.md` chain (`modules/AGENTS.md` is the contract,
+`modules/README.md` the distribution story). Its two standing decisions that outlive it — the
+move to eleven v3 and the remaining authored-content surface — moved to `docs/roadmap.md` with
+the rest of the queue. Read this file as history: how the refactor actually went, session by
+session, including what surprised each one.
 
 **The vision (Aaron, 2026-08-01):** every activity/room becomes its own drop-in module, and every
 language's specific features become their own drop-in module, all sitting on a core that is worth
@@ -485,7 +492,8 @@ never import each other (enforced). The distance to the vision is concentrated i
   - **Done when:** `app/web/routes/` contains only the core rooms listed in the target
     architecture; every module passes the deletion test; suite + e2e green.
 
-- [ ] **Step 10 — Finale: perfect-core pass + docs + distribution story** *(size M)*
+- [x] **Step 10 — Finale: perfect-core pass + docs + distribution story** *(size M)* — done
+  2026-08-04, see Session log. The plan retires with it.
   - Sweep the core with fresh eyes: anything in `services/` now used by only one module moves
     into that module; the `WS.api` migration completes for core templates; the copy deck voice
     check still passes.
@@ -665,6 +673,50 @@ never import each other (enforced). The distance to the vision is concentrated i
 ## Session log
 
 *(append entries here: date · step · what shipped · surprises · guidance for the next session)*
+
+- **2026-08-04 · Step 10 · The finale — SHIPPED, and the plan retires with it.**
+  **The perfect-core pass.** The Reader's whole pipeline finally lives in its folder:
+  `chapters.py` (the draft + shelve that were `generators.draft_reader_chapter` +
+  `authoring.reader_chapter`), `karaoke_audio.py` (its one spine touch rerouted through
+  `content_pool.get`, per the law), and the two `generate_reader` prompts. The seam that made it
+  possible is the one Step 6 predicted: **a module declares its own pre-generation buffer**
+  (`modules/reader/buffers.py`, discovered by `registry.module_buffers`, wired to the scheduler at
+  the composition root like `unlock_rules`). The scheduler keeps the count check and the spend
+  guard — a module says what to make, never whether money may be spent — and a deleted folder
+  takes its buffer with it, so the absence IS the installed-room check.
+  **The mic is a core seam now.** `UI.mic` in `ui.js` (device-pref capture + transcription) and
+  `POST /api/words/stt`, which always sends the language hint — batch ①'s Korean measurement
+  showed a short clip without one gets language-ID'd almost at random, so `elevenlabs_stt` grew
+  the `language_code` the measurement called for. Aaron's wanted feature rides it: a 🎙 on the
+  chat box (both chats); the transcript lands IN the box and never auto-sends, so a mis-hearing
+  is harmless. The Dojo's record-alongside stays specialized; Settings' mic test could migrate
+  (roadmap).
+  **The `WS.api` migration completed for core**, with each surviving `fetch()` justified in
+  place: onboarding (standalone page that deliberately loads no app JS before keys exist), the
+  wing-dashboard fragment (text, not JSON), SFX/audio buffers (binary), `UI.mic`'s FormData.
+  `chat.js` crossed the ceiling with the mic block and split at its real seam — `chat-ask.js`
+  is the 🎓 side panel, a concept that never enters the transcript. `chat.html`'s placeholder
+  stopped promising Japanese to every language; `render.page` now hands every template
+  `lang_name` and `autonym`.
+  **Docs and distribution.** `modules/README.md` is the drop-in story for humans on GitHub;
+  `modules/AGENTS.md` gained `buffers.py` in the anatomy; the root rail's PLAN row now points at
+  `docs/roadmap.md`, which carries Q1, Q2's remaining surface, Q3, and the standing small items
+  out of this file. The `tests/test_dox.py` exemption is gone — this file is history now
+  (`docs/history/PLAN-modules.md`), where stale paths are the content.
+  **The deletion drill, performed for real** (the step's own Done criterion, and Aaron asked how):
+  deleted `modules/goldlist/`, booted against a copy of the real DB — `/goldlist` 404, Home /
+  Atlas / Daily Set / Chat / Flashcards all 200 with no page linking the room, and the
+  `goldlist` + `goldlist_entry` tables still in the schema, dormant (A4). Then
+  `git checkout -- modules/goldlist`, rebooted, and the room served again with its Home tile
+  back. The repo being git-tracked IS the reinstall story for testing.
+  **Verification.** Suite 298 green · pyflakes clean · e2e 20/20 with live calls. On a copy of
+  the real DB: the chat page with its 🎙 and the language-correct placeholder, `chat-ask.js`
+  loading beside `chat.js` (the doubled ask-floats turned out to be `ui.js`'s own `data-hl` pair
+  — pre-existing, disjoint targets); `/api/words/stt` transcribing the app's own TTS of
+  今日は公園で遊びました。 byte-perfectly with the ja hint; `registry.module_buffers()` finding
+  `("reader", 2)` and `ensure_module_buffer` correctly declining to refill a buffer already at 5;
+  karaoke from the module at word-mode, fitness 1.0, 186 spans, the mp3 served; Settings' voices
+  (26) loading through `WS.api`, Dev's post helper round-tripping, no console errors anywhere.
 
 - **2026-08-04 · Step 9 batch ① · The Beginner Wing becomes a folder, and its content becomes
   authored — SHIPPED. Step 9 is closed: `app/web/routes/` is the core thirteen.**
