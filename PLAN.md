@@ -467,6 +467,8 @@ never import each other (enforced). The distance to the vision is concentrated i
   - [x] **③ production rooms** — done 2026-08-03, see Session log. `journal`, `islands`,
     `roleplay`, `bidirectional`, `goldlist`, with four module `models.py` and the archive made
     generic.
+  - [x] **④ drills + daily-set + pitch** — done 2026-08-03, see Session log. **e2e still owed:
+    DeepSeek was returning 503 and the run could not be completed.**
   - **⚑ Batch ① is SETTLED (Aaron, 2026-08-03): keep the framework, cut the generators.**
     The wing is not a placeholder — it is 1,774 lines the e2e drives every run and the only path a
     true zero-start learner has in. What Q2 replaces is its *content*, not its mechanics. So batch
@@ -659,6 +661,41 @@ never import each other (enforced). The distance to the vision is concentrated i
 ## Session log
 
 *(append entries here: date · step · what shipped · surprises · guidance for the next session)*
+
+- **2026-08-03 · Step 9 batch ④ · The drills, the Daily Set and Pitch become folders — SHIPPED,
+  with one gate still owed.**
+  **What shipped.** `modules/drills/`, `modules/daily_set/`, `modules/pitch/`. `app/web/routes/` is
+  down to the core thirteen **plus the Beginner Wing's two** — `garden.py` and `games.py`, which
+  are batch ① and a content project as much as a move.
+  **None of the three owns a table, so batch ③'s hard part did not repeat.** What each needed:
+  - `drills` keeps its **LIST of four manifests** and moves as one folder — the shape Step 4 chose
+    for exactly this. Its room-level contract (an unfinished set resumes; serving never forges) is
+    `modules/drills/tests/` now; the set generators are still core, so `tests/test_drill_sets.py`
+    kept the rest. `test_ensure_buffer_skips_when_full` rode along on my first cut and went back —
+    it tests the buffer, not the room.
+  - `daily_set` is the composer that names other rooms by id. It already drops a step whose room is
+    gone (Step 6's fix), and the without-the-module test now covers **it** being the removed one,
+    which needed the test to stop asserting `/daily-set` renders while `/daily-set` is deleted.
+  - `pitch` carries `"gate": "audit_v4"`, and the move must not open it. It did not.
+  **Deletion coverage is now every module** — eleven folders, each proving no manifest, no
+  threshold, no Home tile and no dead link survives it.
+  **Verification.** Suite **287 green** · pyflakes clean · on a **copy of the real DB** (port
+  8809): all four drills 200; cloze served ten items from Aaron's real buffer **and resumed his
+  saved mid-set progress at question 2**, which is the room's whole contract; the Daily Set
+  composed steps linking only to installed rooms; and Pitch stayed **hidden** — absent from Home,
+  honest banner, 60% against a 95% bar. No console errors.
+  **⛑ The e2e is owed.** DeepSeek returned **HTTP 503 "Service is too busy — we advise users to
+  temporarily switch to alternative LLM API service providers"**, verified directly against the API
+  rather than inferred. Three e2e checks failed on generation before I diagnosed it, and one of
+  them — the reader retelling — **fails identically on the previous commit**, which is what pointed
+  at the provider rather than at this diff. Batch ④ touches no engine, prompt or generator code.
+  **Run `python tests/e2e_synthetic.py` before batch ①** and record it.
+  **Worth knowing while diagnosing that**, because it cost real time: `/api/placement/start` wraps
+  `placement_items.ensure_items` in a bare `except Exception` and returns `generation_failed`, so a
+  provider outage, a malformed-JSON triple-retry and a timeout are indistinguishable from the
+  outside — and `run_placement` in the e2e never checks the start result, so the failure surfaces
+  three calls later as "not finished". That is the rail's "generation errors are swallowed as
+  graceful degradation" warning, biting. Not fixed here; it is core's, not batch ④'s.
 
 - **2026-08-03 · Step 9 batch ③ · The production rooms become folders — SHIPPED.**
   **What shipped.** `modules/journal/`, `modules/islands/`, `modules/roleplay/`,
