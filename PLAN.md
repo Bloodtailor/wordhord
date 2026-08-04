@@ -462,9 +462,15 @@ never import each other (enforced). The distance to the vision is concentrated i
   eavesdropper, dojo) ③ production rooms (journal, islands, roleplay, bidirectional, goldlist)
   ④ drills + daily-set + pitch. Extend the without-module test to every module. Play at least
   one room per batch; audio batch on a real-DB copy.
-  - **⚑ Read Q2 at the top of this file before batch ①.** The Beginner Wing is becoming
-    hand-authored content imported per language module, so migrating it as a generator would build
-    the seam it is meant to lose. Do batch ① last, or build it content-first.
+  - **⚑ Batch ① is SETTLED (Aaron, 2026-08-03): keep the framework, cut the generators.**
+    The wing is not a placeholder — it is 1,774 lines the e2e drives every run and the only path a
+    true zero-start learner has in. What Q2 replaces is its *content*, not its mechanics. So batch
+    ① migrates `garden` + the 11 games + the wing dashboard into `modules/beginner-wing/` with the
+    mechanics intact, **deletes the on-demand generation** (`generate_wing_pool`,
+    `generate_wing_rounds`, `generate_script`), and has them read authored content from
+    `modules/lang-<code>/content/`, showing an honest empty state where none is installed. Aaron
+    then authors lessons one at a time against a shell that already works, rather than rebuilding
+    the shell first. **This is what finally creates `modules/lang-ko/`.** Still last in the order.
   - **Done when:** `app/web/routes/` contains only the core rooms listed in the target
     architecture; every module passes the deletion test; suite + e2e green.
 
