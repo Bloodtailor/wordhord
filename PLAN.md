@@ -467,9 +467,8 @@ never import each other (enforced). The distance to the vision is concentrated i
   - [x] **③ production rooms** — done 2026-08-03, see Session log. `journal`, `islands`,
     `roleplay`, `bidirectional`, `goldlist`, with four module `models.py` and the archive made
     generic.
-  - [x] **④ drills + daily-set + pitch** — done 2026-08-03, see Session log. **e2e ran 17/20 under
-    a DeepSeek outage; all three failures traced to the provider, one of them proven a cascade.
-    Re-run it when the service is healthy.**
+  - [x] **④ drills + daily-set + pitch** — done 2026-08-03, see Session log. Suite green, played on
+    a real-DB copy, **e2e 20/20** once the provider recovered.
   - **⚑ Batch ① is SETTLED (Aaron, 2026-08-03): keep the framework, cut the generators.**
     The wing is not a placeholder — it is 1,774 lines the e2e drives every run and the only path a
     true zero-start learner has in. What Q2 replaces is its *content*, not its mechanics. So batch
@@ -685,7 +684,14 @@ never import each other (enforced). The distance to the vision is concentrated i
   saved mid-set progress at question 2**, which is the room's whole contract; the Daily Set
   composed steps linking only to installed rooms; and Pitch stayed **hidden** — absent from Home,
   honest banner, 60% against a 95% bar. No console errors.
-  **⛑ The e2e ran 17/20, under a DeepSeek outage, and is worth re-running.** The provider returned
+  **✔ The e2e is green: 20/20 with live calls**, re-run once the provider recovered — the same
+  realistic probe that had been taking 60s+ or 503ing came back in **3.7 seconds**, and the run
+  passed clean. Aaron confirmed the cause: his own heavy DeepSeek usage, not an outage. The
+  diagnosis below held exactly, and is kept because the reasoning is the reusable part —
+  `garden lesson plants symbols` came back **4 symbols**, the same number the isolation run
+  produced, which is the cascade confirming itself.
+
+  **What the degraded run looked like, and how it was chased.** The provider returned
   **HTTP 503 "Service is too busy — we advise users to temporarily switch to alternative LLM API
   service providers"** for over an hour, verified directly against the API rather than inferred.
   Every failure was chased to the provider, not to this diff:
@@ -702,9 +708,8 @@ never import each other (enforced). The distance to the vision is concentrated i
     `async def` freezes the whole uvicorn loop, so one slow call takes unrelated rooms down with
     it. That is the open item recorded under Step 2a, seen from a new angle.
 
-  Everything the provider could still serve passed: chat streaming, pass-2 annotation, the ✎
-  rewrite, a cloze set, the 浦島太郎 retelling, the status ladder, the Atlas trail.
-  **Re-run `python tests/e2e_synthetic.py` when DeepSeek is healthy**, before batch ①.
+  Everything the provider could still serve passed even then: chat streaming, pass-2 annotation,
+  the ✎ rewrite, a cloze set, the 浦島太郎 retelling, the status ladder, the Atlas trail.
   **Two harness fixes came out of the diagnosis**, both shipped, because they are why it took so
   long. `api()` let `httpx.ReadTimeout` escape, so the first attempt died mid-run with a stack
   trace and no summary — an outage read exactly like a regression. And `run_placement` discarded
