@@ -457,11 +457,13 @@ never import each other (enforced). The distance to the vision is concentrated i
 ### Phase D — roll it out and finish (Steps 9–10)
 
 - [ ] **Step 9 — Migrate the remaining rooms** *(size L — split into batches, one commit each)*
-  Suggested batches, refine as learned: ① `beginner-wing` (garden + games + wing dashboard
+  Batches: ① `beginner-wing` (garden + games + wing dashboard
   pieces; basics_chat stays core per Assumption A1) ② audio rooms (listening, pimsleur,
   eavesdropper, dojo) ③ production rooms (journal, islands, roleplay, bidirectional, goldlist)
   ④ drills + daily-set + pitch. Extend the without-module test to every module. Play at least
   one room per batch; audio batch on a real-DB copy.
+  - [x] **② audio rooms** — done 2026-08-03, see Session log. `listening`, `pimsleur`,
+    `eavesdropper`, `dojo`.
   - **⚑ Batch ① is SETTLED (Aaron, 2026-08-03): keep the framework, cut the generators.**
     The wing is not a placeholder — it is 1,774 lines the e2e drives every run and the only path a
     true zero-start learner has in. What Q2 replaces is its *content*, not its mechanics. So batch
@@ -654,6 +656,53 @@ never import each other (enforced). The distance to the vision is concentrated i
 ## Session log
 
 *(append entries here: date · step · what shipped · surprises · guidance for the next session)*
+
+- **2026-08-03 · Step 9 batch ② · The audio rooms become folders — SHIPPED.**
+  **What shipped.** `modules/listening/`, `modules/pimsleur/`, `modules/eavesdropper/`,
+  `modules/dojo/` — each a manifest, a router, a template and its own rail. `app/web/routes/` is
+  down to the core thirteen plus batches ③ and ④.
+  **Three couplings the move forced, and none of them was tidying.**
+  1. **`PronArchive` is NOT the Dojo's own table**, and `OWN_TABLES` was wrong to say so. The Dojo
+     writes it; `services/memories.py` reads it for the speaking grade, calling it *"the ONLY
+     speaking evidence in the app"*. A module-owned table (A4) would have put it out of core's
+     reach — `app/` may not import `modules/` — and the speaking grade would have gone quietly
+     null for a reason nobody could find. It stays in core behind `services/pronunciation.py`,
+     which is the spine law answering correctly: **a table two layers share is spine.**
+  2. **The Dojo's three setup lines were hardcoded Japanese.** A Korean learner was asked to read
+     Japanese aloud, and V-3 then judged their microphone on the result — a measurement that sets
+     the feedback mode permanently. They are `content/<lang>/wizard.json` now, authored, the shape
+     `modules/reader/content/ja/canon.json` set. A language with no file gets an honest "no setup
+     lines installed yet" instead of a wrong measurement. Its Gemini coaching prompt also opened
+     with "A Japanese learner" for every language.
+  3. **"Mine this sentence into the Dojo" lived inside core's `/api/words/mine`** as a
+     `to == "dojo"` branch — Word Services knowing a room by name. It is the Dojo's own endpoint
+     now. **Flagged, not fixed: no surface has ever sent it**, while `practice_set` reads exactly
+     what it would write. The feature is half-built and already was; wiring the ⛏ menu to it is a
+     small wanted follow-up.
+  **The 500-line ceiling bit, on a test file.** `test_modules.py` hit 501 lines and split by
+  concept: declaration-and-deletion stayed, and the seams beneath it are `test_module_seams.py`.
+  The rule with no grandfather list works on tests too.
+  **The deletion test is parametrized over every module now**, and the parameters carry the room id
+  separately from the folder name on purpose — `listening/` serves `extensive_listening`, so a
+  check that assumed they matched would have passed while proving nothing. Same for the scheduler
+  case: `eavesdropper/` fills the `eavesdrop` buffer.
+  **One thing that looked like a defect and was not**, checked rather than assumed: an eavesdrop
+  `finished` at the anchors rung wrote grammar evidence but no word evidence. The handler is
+  verbatim from before the move; content 218 and 219 simply have **zero tokens** in their
+  envelopes, being old rows. Content 641 has 219 tokens, and a cold listen through it wrote 25
+  lexeme rows at full strength.
+  **Verification.** Suite **265 green** · pyflakes clean · e2e 20/20 with live calls · on a
+  **copy of the real DB** (port 8801): 26 routes 200, then actually played — his 23-turn listening
+  episode with two distinct resolved voices, four comprehension questions generated live, and 32
+  `hear` rows at strength 1.0; a 208-segment Pimsleur script with its English narrator (the audio
+  build deliberately not re-run — one build measured $1.54 and the wiring is unchanged); the
+  16-turn drop with 6 anchors and its contractions, decoded into the codex (0 → 1) with grammar
+  evidence, and a cold listen writing 25 lexeme rows; the Dojo serving its authored ja lines, a
+  10-sentence practice set, and the honest Korean message. No console errors, no server errors.
+  **For batch ③.** `journal`, `islands`, `roleplay`, `goldlist` all declare own tables in
+  `app/core/models.py`. Ask the `PronArchive` question of each before moving it: **does anything
+  outside the room read it?** If yes it is spine and needs a service; if no it is genuinely the
+  room's and should become the module's `models.py` (A4), which Step 8 built the mechanism for.
 
 - **2026-08-03 · Step 8b · A channel is named by the language — SHIPPED.**
   **The defect, measured.** `read_kanji_ctx` — Japanese's name for "read this word in context" —
