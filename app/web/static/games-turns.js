@@ -266,7 +266,7 @@
         b.append(...wordFace({lexeme_id: o.lexeme_id, emoji: o.emoji}));
         b.append(h("span", "cap over", o.word));
         bind(b, {lexeme_id: o.lexeme_id, kana: o.word, text: o.word}, async () => {
-          evid(o.lexeme_id, true, {channel: "read", strength: 0.5});
+          evid(o.lexeme_id, true, {sense: "read", strength: 0.5});
           panel.append(progress("weaving…"));
           turnData = await api("/api/games/weaver", {story, picked: o.word, lang: LANG});
           render();

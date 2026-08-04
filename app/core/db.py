@@ -63,8 +63,12 @@ def session_scope():
         s.close()
 
 
+# `channels` used to be declared here per language and was read by NOTHING;
+# the names were hardcoded at the call sites instead. They are facts about a
+# language, so they live in `platform/language_registry.py` with the rest —
+# same call `tts_respell` got in Step 7a: two declarations of one fact, and
+# the one the code actually consults is the honest one.
 JA_SETTINGS = {
-    "channels": ["hear", "read_kana", "read_kanji_ctx", "read_kanji_alone", "produce"],
     "text_direction": "ltr",
     "script": {"furigana": True, "romanization_banned": True,
                "garden": True, "scripts": ["hiragana", "katakana"]},
@@ -80,13 +84,13 @@ JA_SETTINGS = {
 # The language layer is genuinely generic: de/ko/es are config away (§5
 # Bootstrap Protocol) — seeded here as experimental stubs with no content.
 STUB_LANGS = {
-    "de": {"name": "Deutsch", "channels": ["hear", "read", "produce"],
+    "de": {"name": "Deutsch",
            "whitespace": "space", "register_system": "du-sie",
            "script": {"furigana": False, "garden": True, "scripts": ["latin"]}},
-    "ko": {"name": "한국어", "channels": ["hear", "read_hangul", "produce"],
+    "ko": {"name": "한국어",
            "whitespace": "space", "register_system": "banmal-jondaetmal",
            "script": {"furigana": False, "garden": True, "scripts": ["hangul"]}},
-    "es": {"name": "Español", "channels": ["hear", "read", "produce"],
+    "es": {"name": "Español",
            "whitespace": "space", "register_system": "tu-usted",
            "script": {"furigana": False, "garden": True, "scripts": ["latin"]}},
 }

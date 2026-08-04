@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse
 
 from app.core import estimator, evidence
 from app.core.db import session_scope
-from app.platform import language_modules
+from app.platform import language_modules, language_registry
 from app.services import cards, fsrs_adapter, languages, lexicon
 from app.web import render
 
@@ -160,8 +160,9 @@ async def rate(req: Request):
         c.fsrs_state = state
         c.due = new_due
         if c.item_type in ("lexeme", "kanji", "component"):
-            channel = ("read_kanji_ctx" if c.item_type == "lexeme"
-                       else "read_kanji_alone")
+            # a word is read in context; a character on its own card is not
+            channel = language_registry.channel(
+                lang, "read" if c.item_type == "lexeme" else "read_alone")
             evidence.post(s, user=user, language=lang, item_type=c.item_type,
                           item_id=c.item_id, channel=channel,
                           signal={1: "fsrs_again", 2: "fsrs_hard",

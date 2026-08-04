@@ -57,6 +57,13 @@ here, and importing runs this file to the end first.
   Kana homophones legitimately map one (surface, reading) pair to several lexemes; the memo stores
   the verified candidate set and each occurrence picks from it.
 - **`sense` is accretive.** New senses append when arbitration says "not the same meaning."
+- **A channel is named by the LANGUAGE, never by the room.** A room records the *sense* in which
+  the learner met the item — `read` (in context), `read_alone`, `hear`, `produce` — and
+  `platform/language_registry.channel(lang, sense)` says what that channel is called: ja reads a
+  word as `read_kanji_ctx`, ko as `read_hangul`, de/es as `read`. Ten core call sites used to write
+  `read_kanji_ctx` outright and one wing game wrote `read` against Japanese; nothing computed a
+  wrong number, because `estimator.CHANNEL_SKILLS` maps every name to a skill — which is why it
+  needed a gate (`tests/test_hygiene.py`) rather than a bug report.
 - **`knowledge_state` is unique on (user, language, item_type, item_id, channel).** `language` is
   load-bearing — symbol ids repeat across languages by design. Omitting it let Korean garden
   practice overwrite the Japanese kana rows (fixed in v4).

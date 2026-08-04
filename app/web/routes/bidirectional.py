@@ -11,7 +11,7 @@ from app.core import evidence
 from app.core.db import session_scope
 from app.engine import envelope as eng_envelope
 from app.services import content_pool, languages
-from app.platform import providers
+from app.platform import language_registry, providers
 from app.web import render
 
 router = APIRouter()
@@ -80,7 +80,9 @@ async def judge(req: Request):
                 if tok.get("lexeme_id") and is_content_word(tok):
                     evidence.post(s, user=user, language=lang,
                                   item_type="lexeme", item_id=tok["lexeme_id"],
-                                  channel="produce" if direction == "l1l2" else "read_kanji_ctx",
+                                  channel=language_registry.channel(
+                                      lang, "produce" if direction == "l1l2"
+                                      else "read"),
                                   signal="translation_pass" if ok else "translation_fail",
                                   strength=0.8, activity="bidirectional",
                                   context_ref=f"content:{c.id}")

@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 
 from app.core.db import session_scope
 from app.core import evidence
+from app.platform import language_registry
 from app.services import languages, tts_cache, words
 from app.web import render
 
@@ -32,10 +33,15 @@ def get_popover(lexeme_id: int, sense_id: int | None = None,
 
 @router.post("/reveal")
 async def post_reveal(req: Request):
+    """The client says HOW the word was met — a sense, never a channel
+    name. `read_kanji_ctx` is a fact about Japanese, and the browser used
+    to send it for every language."""
     b = await req.json()
+    lang = languages.req_lang(b)
     with session_scope() as s:
-        words.reveal(s, b.get("user", 1), languages.req_lang(b), b["lexeme_id"],
-                     channel=b.get("channel", "read_kanji_ctx"),
+        words.reveal(s, b.get("user", 1), lang, b["lexeme_id"],
+                     channel=language_registry.channel(
+                         lang, b.get("sense", "read")),
                      activity=b.get("activity", "chat"),
                      context_ref=b.get("context_ref", ""))
     return {"ok": True}
@@ -45,9 +51,11 @@ async def post_reveal(req: Request):
 async def post_peek(req: Request):
     b = await req.json()
     with session_scope() as s:
-        evidence.post(s, user=b.get("user", 1), language=languages.req_lang(b),
+        lang = languages.req_lang(b)
+        evidence.post(s, user=b.get("user", 1), language=lang,
                       item_type="lexeme", item_id=b["lexeme_id"],
-                      channel="read_kanji_ctx", signal="furigana_peek",
+                      channel=language_registry.channel(lang),
+                      signal="furigana_peek",
                       activity=b.get("activity", "chat"),
                       context_ref=b.get("context_ref", ""))
     return {"ok": True}

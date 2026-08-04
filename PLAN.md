@@ -17,9 +17,10 @@ Everything else about DOX applies to the work itself.
 
 ## ⚑ QUEUED NEXT — Aaron's direction, 2026-08-03. Read before Step 9.
 
-Two decisions taken while Step 7a was landing. **Neither is due now** — the module plan finishes
-first and nothing here blocks it — but both are high priority afterwards, and **both change what
-Step 9 and Step 10 should build**, so they are here rather than in a side file. The evidence is in
+Two decisions taken while Step 7a was landing, plus one open question found in Step 8. **None is
+due now** — the module plan finishes first and nothing here blocks it — but all are high priority
+afterwards, and **Q1/Q2 change what Step 9 and Step 10 should build**, so they are here rather than
+in a side file. The evidence for Q1 is in
 [`docs/measured-audits.md`](docs/measured-audits.md) under "TTS pronunciation".
 
 ### Q1 — Move to eleven v3 across the board. Pronunciation correctness is the product.
@@ -76,6 +77,36 @@ outside the app (like you) and can be imported into the Basic Wing through the m
   generator seam the wing is meant to lose. Either do batch ① last, or build it content-first.
 - It also **fixes the Korean Garden defect** measured on 2026-08-03 (`그.` → 「はい、こう。」): an
   authored, STT-verified curriculum replaces the LLM-generated `sound` field that nobody checked.
+
+### Q3 — The furigana policy asks a question nothing answers. **Open — Aaron's call.**
+
+Measured 2026-08-03 (Step 8b) against the real database. `modules/lang-ja/`'s `furigana` hook asks
+`read_probability` for P(read) per kanji on the `read` channel, `item_type="kanji"`. **No code
+anywhere writes that row.** In Aaron's data: 454 `read_kanji_ctx` rows, every one of them a
+*lexeme*; kanji rows exist only on `overall` and `read_alone` (16 each, from Genesis).
+
+So every kanji reads 0.0 and the policy is stuck at both ends:
+
+- D3 **on** → `not all(p >= 0.8)` is always true: furigana never fades.
+- D3 **off** → `any(0 < p < 0.5)` can never pass the `0 <` guard: furigana never appears, including
+  the case its own docstring promises, where a reveal already showed a kanji is unknown.
+
+**The feature has never worked.** Fixing it is a pedagogy decision, not a bug fix, because every
+option changes what the kanji map means — `modules/lang-ja/AGENTS.md` already carries the standing
+note that *meeting a word does not mark its kanji encountered*. The options, with what each does to
+his 512-kanji map (496 currently "unseen"):
+
+1. **Meeting a word is evidence about its kanji** — post `read` per kanji when a word containing it
+   is comprehended. Furigana fades as he reads, which is what the feature was written to do. This
+   is the evidence-model change the rail forbids without his say, and it moves statuses on the map.
+2. **Derive at read time, write nothing** — compute readability from the words containing the kanji
+   when the page renders. Map statuses unchanged; furigana starts fading immediately.
+3. **Use the Genesis belief** — read `read_alone`, which is already written. Smallest change, but a
+   harder question than furigana asks: only the 16 deliberately-studied kanji would lose a reading.
+
+Aaron's answer, 2026-08-03: *"Leave this one be and document that we still need to do it. We will
+fix it later."* So it is documented here and at the call site
+(`modules/lang-ja/kanji/study.py:read_probability`), and it is **not** part of Step 9 or 10.
 
 ### The correction Aaron asked for
 
@@ -414,6 +445,15 @@ never import each other (enforced). The distance to the vision is concentrated i
     with it, Genesis + popover kanji rows + furigana + respell all verified in preview on a
     real-DB copy; Aaron's 500+ kanji rows survive untouched; suite + e2e green. ✔ all met.
 
+- [x] **Step 8b — A channel is named by the language** *(size S — inserted by Aaron 2026-08-03,
+  see Decision Log)* — done 2026-08-03, see Session log.
+  Ten core call sites wrote `read_kanji_ctx`, which is Japanese's name for "read in context", so a
+  Korean learner's reading evidence carried a Japanese label; one wing game wrote `read`, the stub
+  languages' name, against Japanese. A room now records the **sense** and
+  `language_registry.channel(lang, sense)` names the channel. Done before Step 9 because Step 9
+  moves eight of those files into module folders, and the plan's own opening rule is that debt
+  gets paid before it is copied across a boundary.
+
 ### Phase D — roll it out and finish (Steps 9–10)
 
 - [ ] **Step 9 — Migrate the remaining rooms** *(size L — split into batches, one commit each)*
@@ -477,6 +517,16 @@ never import each other (enforced). The distance to the vision is concentrated i
 - **A6 — SETTLED: yes.** Distribution is a folder drop-in. No package manager, no pip.
 
 ## Decision Log
+
+- **2026-08-03 (Aaron, after Step 8):** **Step 8b inserted, and Q3 left open on purpose.**
+  Shown the two findings from Step 8, Aaron took them apart differently. On the channel names:
+  *"Yeah, go ahead and do the #2 clean up now"* — and he asked the right question first, whether it
+  meant creating `modules/lang-ko/`. **It does not.** `app/platform/AGENTS.md` already carries the
+  rule: *if every language has an answer it is a fact and belongs in `LANGS`; only what one
+  language can DO is a hook*. A channel set is a fact. Korean earns a module when it needs
+  behaviour — and Q2's authored Beginner Wing content will be the thing that finally gives it one.
+  On the furigana policy: *"Leave this one be and document that we still need to do it."* It is
+  Q3 at the top of this file, with the three options and what each does to his data.
 
 - **2026-08-03 (Step 8 session):** Four amendments, none weakening a Definition of Done.
   1. **The prompt search order changed, and the anti-shadowing rule was re-scoped to the tier.**
@@ -598,6 +648,42 @@ never import each other (enforced). The distance to the vision is concentrated i
 ## Session log
 
 *(append entries here: date · step · what shipped · surprises · guidance for the next session)*
+
+- **2026-08-03 · Step 8b · A channel is named by the language — SHIPPED.**
+  **The defect, measured.** `read_kanji_ctx` — Japanese's name for "read this word in context" —
+  was written as a literal at ten core call sites, so a Korean learner's reading evidence was filed
+  under a Japanese label. From the other direction, `games-turns.js` sent `channel: "read"`, which
+  is the *stub* languages' name, for a Japanese learner: **five rows in Aaron's real evidence log
+  are on channel `read` under `ja`**, and that is where they came from.
+  **Why it had survived.** Nothing computed a wrong number. `estimator.CHANNEL_SKILLS` maps every
+  name — ja's and ko's alike — to a skill, so the 読/書/聴/話 badges were right either way;
+  `derive_item_status` only counts *distinct* channel names; and `Language.settings["channels"]`,
+  the per-language list that should have been the source of truth, **was read by nothing at all.**
+  A defect with no symptom needs a gate, not a bug report.
+  **The shape.** A room records the **sense** it met the item in — `read` / `read_alone` / `hear` /
+  `produce` — and `language_registry.channel(lang, sense)` names the channel. An unknown sense is
+  its own name, so `hear` and `produce` need no entry for anybody. The client sends a sense too:
+  `word_services.js` and the wing games stopped naming channels entirely.
+  **The dead config went with it.** `settings["channels"]` is out of the seeds — two declarations
+  of one fact, and the registry is the one the code consults. Same call `tts_respell` got in 7a.
+  **Two gates, both verified biting.** `test_no_file_names_another_languages_evidence_channel`
+  (a `channel=`/`sense=` literal starting `read` anywhere in `app/` or `modules/`, registry
+  excepted) and `test_every_language_names_a_channel_for_every_sense` (every sense resolves, and
+  every name it resolves to is one `CHANNEL_SKILLS` can map — otherwise a skill badge silently
+  drops evidence).
+  **My own change broke something and the new test caught it**, which is the argument for writing
+  the behavioural test rather than just the gate: making `words.reveal`'s `channel` default empty
+  left it posting an empty channel, because I moved the default and forgot to resolve it. Red on
+  the first run, fixed, green.
+  **Verification.** Suite **257 green** · pyflakes clean · on a fresh copy of the real DB: a ja
+  reveal, furigana peek and game answer all still land on `read_kanji_ctx` (so his 2,098 existing
+  rows stay coherent), a **ko** reveal and game answer land on `read_hangul` — the first correctly
+  labelled Korean evidence the app has ever written — and ko's `knowledge_state` derived
+  `learning` off it. In the browser, the popover's reveal now puts
+  `{"sense":"read"}` on the wire and no channel name at all.
+  **Left alone deliberately:** the `hear` and `produce` literals across the rooms. They are the
+  same name in every language, they resolve to themselves, and the gate only forbids `read*` —
+  inventing per-language entries for them would be ceremony.
 
 - **2026-08-03 · Step 8 · Pilot language module: lang-ja — SHIPPED. `app/` no longer knows what
   Japanese is.**

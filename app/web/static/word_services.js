@@ -3,7 +3,7 @@
 
    WS.renderEnvelope(el, envelope, opts) — tokens → clickable spans w/ furigana
    WS.popover / audio / learn / blackbook — the universal actions
-   opts: {lang, activity, contextRef, channel, onQueue, interactive=true} */
+   opts: {lang, activity, contextRef, sense, onQueue, interactive=true} */
 "use strict";
 const WS = (() => {
   let pop = null;          // singleton popover element
@@ -101,7 +101,10 @@ const WS = (() => {
     if (!data || data.error) return;
     // the tap itself writes reveal evidence — a click is only evidence, never a card
     api("/api/words/reveal", {lexeme_id: tok.lexeme_id, lang: L(opts),
-      channel: opts.channel || "read_kanji_ctx", activity: opts.activity || "",
+      // the SENSE the word was met in, never a channel name: what that
+      // channel is called is a fact about the language, and this used to
+      // send Japanese's for every language
+      sense: opts.sense || "read", activity: opts.activity || "",
       context_ref: opts.contextRef || ""});
 
     pop = h("div", "ws-pop");

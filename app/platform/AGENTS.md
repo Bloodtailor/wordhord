@@ -47,7 +47,9 @@ rooms reuse", which they never were; Step 5c of the module plan moved them.
   which language is active, what the student's native language is, what their teacher is called —
   it belongs in `services/languages.py` instead. That line is what lets the engine import this.
 - **Facts go in `language_registry`, behaviour goes behind a hook.** If every language has an
-  answer (its name, its sentence enders, its `tl_regex`), it is a fact and belongs in `LANGS`. If
+  answer (its name, its sentence enders, its `tl_regex`, **the names of its evidence channels**),
+  it is a fact and belongs in `LANGS` — no module required, which is why Korean needed none for
+  the channel fix. If
   only one language can do it, it is a hook — and when a leak site fits no existing hook, **add the
   hook** rather than leaving the special case (Aaron, A3).
 - **Every hook has a documented fallback, written where it is called.** The absence of a module

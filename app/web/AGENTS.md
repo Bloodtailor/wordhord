@@ -88,6 +88,11 @@ declares `lang: str = Depends(render.lang_param)`.
   `clearPopoverBody(pop)`, which is all a module needs to draw inside the popover.
   **Any surface that shows target-language text goes through `WS`** — that is how popover,
   furigana, mining, and evidence come for free.
+- **The client sends a SENSE, never a channel name.** `{sense: "read" | "read_alone" | "hear" |
+  "produce"}` on `/api/words/reveal` and `/api/games/evidence`; the server asks
+  `language_registry.channel(lang, sense)`. `word_services.js` used to default to
+  `read_kanji_ctx` — Japanese's name — for every language, and one wing game sent `read`, the
+  stub languages', for a Japanese learner.
 - **A room's name and href reach the client from the manifest**, never from a map in the JS.
   `home.py:_celebration` attaches them to every pending celebration; `home.html` and `ui.js` had
   three separate id→title/URL tables between them, which is a dead link waiting for the day a

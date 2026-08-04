@@ -147,6 +147,59 @@ def test_the_ja_domain_list_does_not_rot():
         f"{stale}")
 
 
+# ------------------------------------------- no language's channel names
+# An evidence channel is named by the LANGUAGE: Japanese reads a word as
+# `read_kanji_ctx`, Korean as `read_hangul`, German as `read`. Core writes
+# the SENSE — read / read_alone / hear / produce — and
+# `language_registry.channel()` says what it is called.
+#
+# Ten core call sites used to write `read_kanji_ctx` outright, so a Korean
+# learner's reading evidence was filed under a Japanese label; and one wing
+# game sent `read`, the stub languages' name, for a Japanese learner. Both
+# were invisible because `CHANNEL_SKILLS` maps every name to a skill, so no
+# number ever came out wrong — which is exactly why it needs a gate.
+
+CHANNEL_LITERAL = re.compile(
+    r"""(channel|sense)\s*[=:]\s*["'](read[a-z_]*)["']""")
+
+
+def test_no_file_names_another_languages_evidence_channel():
+    offenders: dict[str, list[str]] = {}
+    for folder in ("app", "modules"):
+        for p in sorted((REPO / folder).rglob("*")):
+            rel = p.relative_to(REPO).as_posix()
+            if p.suffix not in (".py", ".js", ".html") or \
+                    "__pycache__" in rel or rel.endswith("language_registry.py"):
+                continue
+            hits = [f"{i}: {line.strip()}"
+                    for i, line in enumerate(
+                        p.read_text(encoding="utf-8").splitlines(), 1)
+                    if not line.lstrip().startswith(("#", "*", "//"))
+                    and (m := CHANNEL_LITERAL.search(line))
+                    and m.group(2) not in ("read", "read_alone")]
+            if hits:
+                offenders[rel] = hits
+    assert not offenders, (
+        f"a channel name that belongs to one language: {offenders}\n"
+        "Write the sense and let the language name the channel: "
+        "language_registry.channel(lang) / channel(lang, 'read_alone').")
+
+
+def test_every_language_names_a_channel_for_every_sense():
+    """A sense with no name would silently fall through to itself, which is
+    how `read` — German's channel — could be written against Japanese."""
+    from app.core.estimator import CHANNEL_SKILLS
+    from app.platform.language_registry import LANGS, SENSES, channel
+    for code in LANGS:
+        for sense in SENSES:
+            name = channel(code, sense)
+            assert name, f"{code}/{sense} has no channel"
+            assert name in CHANNEL_SKILLS, (
+                f"{code} names its {sense} channel {name!r}, which "
+                f"estimator.CHANNEL_SKILLS cannot map to a skill — the "
+                f"読/書/聴/話 badges would silently drop it")
+
+
 # --------------------------------------------------------- the size ceiling
 # 500 lines, and no grandfather list: the two files that were over the line
 # when the rule landed (`static/games.js` at 837 and `services/kanji_service.py`

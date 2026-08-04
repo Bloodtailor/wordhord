@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session as OrmSession
 
 from app.core import estimator, evidence
 from app.core.db import session_scope
+from app.platform import language_registry
 from app.services import cards, lexicon
 
 from ..models import Component, Kanji, LexemeKanji
@@ -51,10 +52,18 @@ def read_probability(s: OrmSession, user: int, language: str, chars) -> dict:
     """P(read) per kanji character — what the furigana policy asks before
     deciding whether a word still needs its reading shown.
 
-    The channel is `read_kanji_ctx`: reading the character inside a word,
-    which is exactly the question furigana answers. The query used to leave
-    the language off; kanji beliefs are only ever written under `ja`, but
-    invariant 3 says a learner key carries its language, so it does now."""
+    The sense is `read` — reading the character inside a word, which is
+    exactly the question furigana answers — and the registry says what that
+    channel is called. The query used to leave the language off; kanji
+    beliefs are only ever written under `ja`, but invariant 3 says a learner
+    key carries its language, so it does now.
+
+    **⛑ KNOWN OPEN ISSUE (2026-08-03): nothing writes that row.** Kanji
+    evidence is only ever posted on the `read_alone` channel, by Genesis;
+    chat and the Reader post `read` for LEXEMES. So every kanji reads 0.0
+    here and the furigana policy above can never fade. Fixing it means
+    deciding whether meeting a word is evidence about its kanji — an
+    evidence-model change, Aaron's call. See PLAN.md, QUEUED NEXT → Q3."""
     chars = set(chars)
     if not chars:
         return {}
@@ -63,7 +72,8 @@ def read_probability(s: OrmSession, user: int, language: str, chars) -> dict:
     if not by_char:
         return {c: 0.0 for c in chars}
     p_by_id = estimator.p_known_by_item(
-        s, user, language, "kanji", by_char.values(), "read_kanji_ctx")
+        s, user, language, "kanji", by_char.values(),
+        language_registry.channel(language))
     return {c: p_by_id.get(by_char.get(c), 0.0) for c in chars}
 
 
@@ -134,7 +144,8 @@ def learn_kanji(user: int, lang: str, char: str, llm: Llm | None = None) -> dict
                          item_id=data["kanji_id"], card_type="kanji",
                          front=char, back="\n".join(back_lines))
         evidence.post(s, user=user, language=lang, item_type="kanji",
-                      item_id=data["kanji_id"], channel="read_kanji_alone",
+                      item_id=data["kanji_id"],
+                      channel=language_registry.channel(lang, "read_alone"),
                       signal="exposure", activity="kanji_genesis",
                       context_ref=f"kanji:{char}")
     return {"ok": True, "added": True}

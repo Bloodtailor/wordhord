@@ -29,6 +29,7 @@ from app.core.models import Profile
 from app.engine.tokens import is_content_word
 from app.engine import identity, twopass
 from app.engine.context import TurnContext
+from app.platform import language_registry
 from app.services import (content_pool, frontier, languages, memories,
                           profiles, transcript, unlocks, words)
 
@@ -119,7 +120,8 @@ def annotate_teacher_turn(user: int, language: str, msg_id: int) -> dict:
             if tok.get("lexeme_id") and is_content_word(tok):
                 evidence.post(s, user=user, language=language,
                               item_type="lexeme", item_id=tok["lexeme_id"],
-                              channel="read_kanji_ctx", signal="exposure",
+                              channel=language_registry.channel(language),
+                              signal="exposure",
                               activity=f"chat:{chat}",
                               context_ref=f"content:{row.id}")
         unlocks.check_new_unlocks(s, user, language)
@@ -203,7 +205,8 @@ def _credit_comprehension(s: OrmSession, user: int, language: str, chat: str,
         lid = tok.get("lexeme_id")
         if lid and is_content_word(tok) and lid not in revealed:
             evidence.post(s, user=user, language=language, item_type="lexeme",
-                          item_id=lid, channel="read_kanji_ctx",
+                          item_id=lid,
+                          channel=language_registry.channel(language),
                           signal="unclicked_comprehended",
                           activity=f"chat:{chat}",
                           context_ref=f"chatmsg:{prev.id}")

@@ -330,6 +330,36 @@ def test_the_popover_offers_the_kanji_view_only_where_there_is_kanji(db_session)
     assert sections("Hund", "Hund", "de") == []    # no module, no sections
 
 
+def test_reading_evidence_lands_on_the_languages_own_channel(db_session):
+    """A room says HOW the word was met; the language says what that
+    channel is called. Core used to write `read_kanji_ctx` at ten sites, so
+    a Korean learner's reading evidence carried a Japanese label — and one
+    wing game wrote `read`, the stub languages' name, against Japanese.
+
+    Nothing computed a wrong number (`CHANNEL_SKILLS` maps every name to a
+    skill), which is exactly why it survived: only a gate could see it.
+    """
+    from app.core.models import Evidence
+    from app.platform.language_registry import channel
+    from app.services import words
+    from sqlalchemy import select
+
+    assert channel("ja") == "read_kanji_ctx"
+    assert channel("ko") == "read_hangul"
+    assert channel("de") == "read"
+    assert channel("ja", "read_alone") == "read_kanji_alone"
+    # a sense every language shares is its own name, everywhere
+    assert channel("ja", "hear") == channel("ko", "hear") == "hear"
+    assert channel("de", "produce") == "produce"
+
+    for lang in ("ja", "de"):
+        words.reveal(db_session, 1, lang, lexeme_id=1)
+    db_session.flush()
+    rows = {e.language: e.channel for e in db_session.execute(
+        select(Evidence).where(Evidence.signal == "reveal_click")).scalars()}
+    assert rows == {"ja": "read_kanji_ctx", "de": "read"}
+
+
 def test_a_card_back_carries_what_the_language_adds(db_session):
     """Flashcards used to import the ja kanji service by name to put
     `kanji: 食（eat）物（thing）` on a card back. It appends what the language

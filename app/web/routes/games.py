@@ -16,7 +16,7 @@ from app.engine import envelope as eng_envelope
 from app.engine import identity, prompts
 from app.services import (authoring, celebrations, content_pool, languages,
                           wing_pool)
-from app.platform import providers
+from app.platform import language_registry, providers
 from app.web import render
 
 router = APIRouter()
@@ -100,9 +100,14 @@ def words(n: int = 9, known_only: bool = False, lang: str = Depends(render.lang_
 async def post_evidence(req: Request):
     b = await req.json()
     with session_scope() as s:
-        evidence.post(s, user=b.get("user", 1), language=languages.req_lang(b),
+        lang = languages.req_lang(b)
+        evidence.post(s, user=b.get("user", 1), language=lang,
                       item_type="lexeme", item_id=b["lexeme_id"],
-                      channel=b.get("channel", "hear"),
+                      # the game says whether the word was heard or read;
+                      # one of them used to send `read`, which is the STUB
+                      # languages' channel name, for a Japanese learner
+                      channel=language_registry.channel(
+                          lang, b.get("sense", "hear")),
                       signal="game_correct" if b.get("correct") else "game_wrong",
                       strength=float(b.get("strength", 1.0)),
                       activity=f"game:{b.get('game', '?')}")

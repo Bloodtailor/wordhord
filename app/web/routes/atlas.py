@@ -10,7 +10,7 @@ from app.core import estimator, evidence
 from app.core.db import session_scope
 from app.services import cards as cards_svc
 from app.services import languages, lexicon, memories
-from app.platform import language_modules, spend
+from app.platform import language_modules, language_registry, spend
 from app.services import words as words_svc
 from app.web import render
 
@@ -128,10 +128,11 @@ def explain(lexeme_id: int, user: int = 1):
 async def demote(req: Request):
     """'You overestimate me' — one button, contrary evidence."""
     b = await req.json()
+    lang = languages.req_lang(b)
     with session_scope() as s:
-        evidence.post(s, user=b.get("user", 1), language=languages.req_lang(b),
+        evidence.post(s, user=b.get("user", 1), language=lang,
                       item_type="lexeme", item_id=b["lexeme_id"],
-                      channel="read_kanji_ctx", signal="demote",
+                      channel=language_registry.channel(lang), signal="demote",
                       activity="atlas")
     return {"ok": True}
 

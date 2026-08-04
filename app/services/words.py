@@ -99,11 +99,17 @@ def _sections(s: OrmSession, user: int, language: str, lx) -> list[dict]:
 
 
 def reveal(s: OrmSession, user: int, language: str, lexeme_id: int,
-           channel: str = "read_kanji_ctx", activity: str = "chat",
+           channel: str = "", activity: str = "chat",
            context_ref: str = ""):
-    """The click IS the flag — a click is only evidence, never a card."""
+    """The click IS the flag — a click is only evidence, never a card.
+
+    The default is "read it in context", named by the language. It used to
+    be the literal `read_kanji_ctx`, which is Japanese's name for it.
+    """
     evidence.post(s, user=user, language=language, item_type="lexeme",
-                  item_id=lexeme_id, channel=channel, signal="reveal_click",
+                  item_id=lexeme_id,
+                  channel=channel or language_registry.channel(language),
+                  signal="reveal_click",
                   activity=activity, context_ref=context_ref)
 
 

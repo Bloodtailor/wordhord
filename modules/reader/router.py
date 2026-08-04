@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from app.core import evidence
 from app.core.db import get_state, session_scope, set_state
+from app.platform import language_registry
 from app.services import content_pool, jobs, karaoke_audio, languages
 from app.web import render
 
@@ -160,7 +161,8 @@ async def page_turn(req: Request):
                   {"page": b.get("page", 0)})
         for lex_id in b.get("lexeme_ids", [])[:80]:
             evidence.post(s, user=user, language=lang, item_type="lexeme",
-                          item_id=lex_id, channel="read_kanji_ctx",
+                          item_id=lex_id,
+                          channel=language_registry.channel(lang),
                           signal="exposure", activity="reader",
                           context_ref=f"content:{b['content_id']}")
         from app.services import unlocks

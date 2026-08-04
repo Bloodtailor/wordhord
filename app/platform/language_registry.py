@@ -29,38 +29,69 @@ import re
 # `tts_respell` used to live here as a flag beside the ja code that read
 # it: two declarations of one fact, and the module's presence is the
 # honest one.
+#
+# `channels` names this language's evidence channels. A room records the
+# SENSE in which the learner met the item — read it in context, read it
+# alone, heard it, produced it — and the language says what that channel is
+# called. Core used to write `channel="read_kanji_ctx"` at ten call sites,
+# which is Japanese's name for it: a Korean learner's reading evidence was
+# filed under a Japanese label, and one wing game filed a Japanese
+# learner's under `read`, the *stub* languages' name.
 LANGS = {
     "ja": {"name": "日本語", "name_en": "Japanese",
            "furigana": True, "reading_help": "kana",
            "learner_knows_script": False,
            "sentence_end": ["。", "！", "？", "」"],
+           "channels": {"read": "read_kanji_ctx",
+                        "read_alone": "read_kanji_alone"},
            "tl_regex": r"[぀-ヿ一-鿿]"},
     "ko": {"name": "한국어", "name_en": "Korean",
            "furigana": False, "reading_help": "revised romanization",
            "learner_knows_script": False,
            "sentence_end": [".", "!", "?"],
+           # hangul is read the same way in a sentence or on its own
+           "channels": {"read": "read_hangul", "read_alone": "read_hangul"},
            "tl_regex": r"[가-힣ㄱ-ㅎㅏ-ㅣ]"},
     "de": {"name": "Deutsch", "name_en": "German",
            "furigana": False, "reading_help": "the word itself",
            "learner_knows_script": True,
            "sentence_end": [".", "!", "?"],
+           "channels": {"read": "read", "read_alone": "read"},
            "stopwords": ("der", "die", "das", "und", "ist", "ich", "nicht",
                          "ein", "eine", "du", "wir", "haben", "sein", "mit")},
     "es": {"name": "Español", "name_en": "Spanish",
            "furigana": False, "reading_help": "the word itself",
            "learner_knows_script": True,
            "sentence_end": [".", "!", "?"],
+           "channels": {"read": "read", "read_alone": "read"},
            "stopwords": ("el", "la", "los", "las", "es", "y", "de", "que",
                          "un", "una", "yo", "tú", "está", "muy", "pero")},
     "en": {"name": "English", "name_en": "English",
            "furigana": False, "reading_help": "the word itself",
            "learner_knows_script": True, "sentence_end": [".", "!", "?"],
+           "channels": {"read": "read", "read_alone": "read"},
            "stopwords": ()},
 }
+
+# The senses a room may record. `hear` and `produce` mean the same thing in
+# every language and are their own channel names; only reading splits.
+SENSES = ("read", "read_alone", "hear", "produce")
 
 
 def features(lang: str) -> dict:
     return LANGS.get(lang, LANGS["en"])
+
+
+def channel(lang: str, sense: str = "read") -> str:
+    """The evidence channel this language calls that sense.
+
+    A room knows how the learner met the word — on the page, on a card, in
+    the ear, out of their own mouth. It does not know, and must not name,
+    what the channel is called: `read_kanji_ctx` is a fact about Japanese.
+    An unknown sense is its own channel name, so `hear` and `produce` need
+    no entry anywhere.
+    """
+    return features(lang).get("channels", {}).get(sense, sense)
 
 
 def name_en(lang: str) -> str:
