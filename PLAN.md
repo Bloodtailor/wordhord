@@ -467,8 +467,9 @@ never import each other (enforced). The distance to the vision is concentrated i
   - [x] **③ production rooms** — done 2026-08-03, see Session log. `journal`, `islands`,
     `roleplay`, `bidirectional`, `goldlist`, with four module `models.py` and the archive made
     generic.
-  - [x] **④ drills + daily-set + pitch** — done 2026-08-03, see Session log. **e2e still owed:
-    DeepSeek was returning 503 and the run could not be completed.**
+  - [x] **④ drills + daily-set + pitch** — done 2026-08-03, see Session log. **e2e ran 17/20 under
+    a DeepSeek outage; all three failures traced to the provider, one of them proven a cascade.
+    Re-run it when the service is healthy.**
   - **⚑ Batch ① is SETTLED (Aaron, 2026-08-03): keep the framework, cut the generators.**
     The wing is not a placeholder — it is 1,774 lines the e2e drives every run and the only path a
     true zero-start learner has in. What Q2 replaces is its *content*, not its mechanics. So batch
@@ -684,18 +685,37 @@ never import each other (enforced). The distance to the vision is concentrated i
   saved mid-set progress at question 2**, which is the room's whole contract; the Daily Set
   composed steps linking only to installed rooms; and Pitch stayed **hidden** — absent from Home,
   honest banner, 60% against a 95% bar. No console errors.
-  **⛑ The e2e is owed.** DeepSeek returned **HTTP 503 "Service is too busy — we advise users to
-  temporarily switch to alternative LLM API service providers"**, verified directly against the API
-  rather than inferred. Three e2e checks failed on generation before I diagnosed it, and one of
-  them — the reader retelling — **fails identically on the previous commit**, which is what pointed
-  at the provider rather than at this diff. Batch ④ touches no engine, prompt or generator code.
-  **Run `python tests/e2e_synthetic.py` before batch ①** and record it.
-  **Worth knowing while diagnosing that**, because it cost real time: `/api/placement/start` wraps
-  `placement_items.ensure_items` in a bare `except Exception` and returns `generation_failed`, so a
-  provider outage, a malformed-JSON triple-retry and a timeout are indistinguishable from the
-  outside — and `run_placement` in the e2e never checks the start result, so the failure surfaces
-  three calls later as "not finished". That is the rail's "generation errors are swallowed as
-  graceful degradation" warning, biting. Not fixed here; it is core's, not batch ④'s.
+  **⛑ The e2e ran 17/20, under a DeepSeek outage, and is worth re-running.** The provider returned
+  **HTTP 503 "Service is too busy — we advise users to temporarily switch to alternative LLM API
+  service providers"** for over an hour, verified directly against the API rather than inferred.
+  Every failure was chased to the provider, not to this diff:
+  - `keys detected & live-tested` — the key live-test call timed out.
+  - `placement routes true zero to the wing` — `placement did not start`, **`why: "timeout"`**.
+    `ensure_items` makes up to three 8000-token calls at a 120s provider timeout, against the
+    e2e's 180s client timeout. **Student 2's placement passed in the same run**, on the same code
+    path — which is the clearest evidence available that this is speed, not logic.
+  - `garden lesson plants symbols — 0` — **proven a cascade.** Driven in isolation against a fresh
+    database with no placement at all, the same flow returns 4 new symbols and grows 4
+    (`ensure_script("ja")` answers offline in 0.54s from the module's own curriculum: 57 hiragana,
+    46 katakana). It failed in the e2e because it ran directly behind two 180-second blocked
+    requests — **which is rail invariant 8 showing its teeth**: a blocking provider call inside an
+    `async def` freezes the whole uvicorn loop, so one slow call takes unrelated rooms down with
+    it. That is the open item recorded under Step 2a, seen from a new angle.
+
+  Everything the provider could still serve passed: chat streaming, pass-2 annotation, the ✎
+  rewrite, a cloze set, the 浦島太郎 retelling, the status ladder, the Atlas trail.
+  **Re-run `python tests/e2e_synthetic.py` when DeepSeek is healthy**, before batch ①.
+  **Two harness fixes came out of the diagnosis**, both shipped, because they are why it took so
+  long. `api()` let `httpx.ReadTimeout` escape, so the first attempt died mid-run with a stack
+  trace and no summary — an outage read exactly like a regression. And `run_placement` discarded
+  the start result, so a failed generation surfaced three calls later as "not finished". The
+  underlying swallow is core's and stands: `/api/placement/start` wraps `ensure_items` in a bare
+  `except Exception` and returns a flat `generation_failed`, so an outage, a malformed-JSON triple
+  retry and a timeout are indistinguishable from outside. That is the rail's own "generation errors
+  are swallowed as graceful degradation" warning, biting.
+  **And a lesson about health checks**: a 3-token probe returned 200 while realistic 1500-token
+  requests still timed out, so "the API is up" was itself a misleading signal. A readiness check
+  must resemble the workload.
 
 - **2026-08-03 · Step 9 batch ③ · The production rooms become folders — SHIPPED.**
   **What shipped.** `modules/journal/`, `modules/islands/`, `modules/roleplay/`,
