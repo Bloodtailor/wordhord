@@ -35,7 +35,22 @@ def check(name: str, ok: bool, detail: str = ""):
 
 
 def api(method: str, path: str, body=None, timeout=180):
-    r = httpx.request(method, BASE + path, json=body, timeout=timeout)
+    """One call to the running app. **Never raises**: a transport failure is
+    reported as a failed check, not a traceback.
+
+    It used to let `httpx.ReadTimeout` escape, so a slow or degraded provider
+    killed the whole run mid-way and printed a stack instead of saying which
+    step could not be reached — measured 2026-08-03, when DeepSeek answered
+    503 for an hour and the e2e died inside `/api/placement/start` with no
+    summary at all. A test harness that cannot report "the provider is down"
+    makes an outage look like a regression.
+    """
+    try:
+        r = httpx.request(method, BASE + path, json=body, timeout=timeout)
+    except httpx.TimeoutException:
+        return {"error": "timeout", "_timeout_s": timeout, "_path": path}
+    except httpx.HTTPError as e:
+        return {"error": "transport", "_detail": f"{type(e).__name__}: {e}"}
     try:
         return r.json()
     except Exception:
@@ -53,8 +68,18 @@ def wait_server():
 
 
 def run_placement(perfect: bool):
-    """Drive the ladder; perfect=False answers everything wrong (true zero)."""
-    api("POST", "/api/placement/start", {"lang": "ja"})
+    """Drive the ladder; perfect=False answers everything wrong (true zero).
+
+    The start result is CHECKED. It used to be discarded, so a failed
+    placement generation — which `/api/placement/start` reports as a flat
+    `generation_failed`, having swallowed the real exception — surfaced
+    three calls later as "not finished" and read like a routing bug.
+    """
+    started = api("POST", "/api/placement/start", {"lang": "ja"})
+    if not started.get("ok"):
+        return {"error": "placement did not start",
+                "why": started.get("error") or started,
+                "message": started.get("message", "")}
     for _ in range(80):
         d = api("GET", "/api/placement/next?lang=ja")
         if d.get("done") or d.get("error"):
