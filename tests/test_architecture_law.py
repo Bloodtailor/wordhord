@@ -177,12 +177,13 @@ def test_copy_never_uses_banned_words():
 # the complete set of tables any room may name, and anything else fails.
 
 OWN_TABLES = {
-    "goldlist": {"GoldList", "GoldListEntry"},
-    "islands": {"Island"},
-    "journal": {"JournalEntry"},
-    "roleplay": {"SceneRecord"},
     "placement": {"PlacementRecord"},
 }
+# The list is down to one. The Journal, the Islands, Roleplay and the Goldlist
+# each declare their table in their own `modules/<id>/models.py` now (A4), so
+# this check — which reads names imported from `app.core.models` — cannot see
+# them and does not need to allow them. `placement` is core and stays.
+#
 # `PronArchive` used to be listed here as the Dojo's own. It is not: the
 # Dojo writes it and the learning-profile pass reads it, which makes it the
 # app's speaking record rather than one room's activity table — so it stays
@@ -195,9 +196,11 @@ OWN_TABLES = {
 # reads names imported from the SPINE, and a module's own tables are not
 # there to be named. That is a stronger answer than an allowlist entry.
 
-# `Base` is the declarative base, not a table. A module declares its own
-# tables on it, which is the whole of A4 — but only from its `models.py`,
-# so a room cannot use it as a side door back into the spine.
+# `Base` is the declarative base and `now` is a timestamp helper — neither is
+# a table. A module's `models.py` needs both to declare its own tables, which
+# is the whole of A4; allowing them ONLY there keeps a room from using them as
+# a side door back into the spine.
+NOT_TABLES = {"Base", "now"}
 BASE_IMPORTERS = {"models.py"}
 
 
@@ -235,7 +238,7 @@ def _spine_tables() -> dict[str, set[str]]:
         tables = _model_names(ast.parse(py.read_text(encoding="utf-8")))
         tables -= OWN_TABLES.get(room, set())
         if py.name in BASE_IMPORTERS and MODULES in py.parents:
-            tables -= {"Base"}
+            tables -= NOT_TABLES
         if tables:
             found.setdefault(py.relative_to(REPO).as_posix(), set())
             found[py.relative_to(REPO).as_posix()] |= tables

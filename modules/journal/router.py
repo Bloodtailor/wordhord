@@ -10,23 +10,14 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
 from app.core.db import session_scope
-from app.core.models import JournalEntry
+
 from app.services import content_pool, languages, memories
 from app.platform import providers
 from app.web import render
 
-router = APIRouter()
+from .models import JournalEntry
 
-MANIFEST = {
-    "id": "journal",
-    "title": "Journal",
-    "emoji": "📔",
-    "href": "/journal",
-    "kind": "room",
-    "wing": "main",
-    "unlock": {"familiar_plus": 200},
-    "home": True,
-}
+router = APIRouter()
 
 
 @router.get("/journal", response_class=HTMLResponse)

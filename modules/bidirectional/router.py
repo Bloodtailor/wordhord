@@ -16,16 +16,6 @@ from app.web import render
 
 router = APIRouter()
 
-MANIFEST = {
-    "id": "bidirectional",
-    "title": "Translation",
-    "emoji": "↔️",
-    "href": "/bidirectional",
-    "kind": "room",
-    "wing": "main",
-    "unlock": {"familiar_plus": 100},
-    "home": True,
-}
 
 
 @router.get("/bidirectional", response_class=HTMLResponse)

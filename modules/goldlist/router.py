@@ -10,22 +10,13 @@ from sqlalchemy import select
 
 from app.core import evidence
 from app.core.db import session_scope
-from app.core.models import GoldList, GoldListEntry
+
 from app.services import frontier, languages
 from app.web import render
 
-router = APIRouter()
+from .models import GoldList, GoldListEntry
 
-MANIFEST = {
-    "id": "goldlist",
-    "title": "Goldlist",
-    "emoji": "✒️",
-    "href": "/goldlist",
-    "kind": "room",
-    "wing": "main",
-    "unlock": {"familiar_plus": 50},
-    "home": True,
-}
+router = APIRouter()
 
 
 DISTILL_DAYS = 14

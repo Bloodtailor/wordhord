@@ -166,13 +166,14 @@ def _registry_without_module(tmp_path, monkeypatch, drop: str):
     return registry
 
 
-@pytest.mark.parametrize("room", ["goldlist", "drills"])
+@pytest.mark.parametrize("room", ["drills", "pitch"])
 def test_a_deleted_room_disappears_everywhere(tmp_path, monkeypatch, room):
     """Core route files still in `app/web/routes/`. The rooms that have
-    become folders are covered by the module case below — `pimsleur` was
-    here until Step 9 moved it."""
+    become folders are covered by the module case below — `pimsleur` and
+    `goldlist` were here until Step 9 moved them. `drills` is the one file
+    serving four rooms, which is the case worth keeping."""
     reg = _registry_without_room(tmp_path, monkeypatch, room)
-    gone = {"goldlist": ["goldlist"],
+    gone = {"pitch": ["pitch"],
             "drills": ["cloze", "reorder", "stranger", "dictation"]}[room]
 
     ids = {m["id"] for m in reg.manifests()}
@@ -193,10 +194,10 @@ def test_a_deleted_room_disappears_everywhere(tmp_path, monkeypatch, room):
 def test_the_app_still_builds_with_a_room_missing(tmp_path, monkeypatch):
     """The whole point: no crash, and the unlock evaluation simply has one
     fewer room in it."""
-    reg = _registry_without_room(tmp_path, monkeypatch, "goldlist")
+    reg = _registry_without_room(tmp_path, monkeypatch, "pitch")
     from app.services import unlocks
     monkeypatch.setattr(unlocks, "_rules_provider", reg.unlock_rules)
-    assert "goldlist" not in unlocks.rules()
+    assert "pitch" not in unlocks.rules()
     assert "cloze" in unlocks.rules()
 
 
@@ -217,6 +218,11 @@ def test_a_module_is_discovered_from_its_folder():
     ("pimsleur", "pimsleur"),
     ("eavesdropper", "eavesdropper"),
     ("dojo", "dojo"),
+    ("journal", "journal"),
+    ("islands", "islands"),
+    ("roleplay", "roleplay"),
+    ("bidirectional", "bidirectional"),
+    ("goldlist", "goldlist"),
 ])
 def test_deleting_the_module_folder_removes_the_room(tmp_path, monkeypatch,
                                                      module, room):
@@ -363,7 +369,9 @@ def test_a_missing_module_is_never_pre_generated_for(tmp_path, monkeypatch,
 @pytest.mark.parametrize("module,href", [
     ("reader", "/reader"), ("listening", "/listening"),
     ("pimsleur", "/pimsleur"), ("eavesdropper", "/eavesdropper"),
-    ("dojo", "/dojo"),
+    ("dojo", "/dojo"), ("journal", "/journal"), ("islands", "/islands"),
+    ("roleplay", "/roleplay"), ("bidirectional", "/bidirectional"),
+    ("goldlist", "/goldlist"),
 ])
 def test_the_app_serves_every_page_without_the_module(tmp_path, monkeypatch,
                                                       module, href):

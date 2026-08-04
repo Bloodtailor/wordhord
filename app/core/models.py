@@ -320,60 +320,17 @@ class StringTable(Base):
 
 
 # ------------------------------------------------------- activity-owned rows
-
-class JournalEntry(Base):
-    __tablename__ = "journal_entry"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    user: Mapped[int] = mapped_column(ForeignKey("user.id"))
-    language: Mapped[str] = mapped_column(ForeignKey("language.code"))
-    text: Mapped[str] = mapped_column(Text)
-    envelope: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    reply_content_id: Mapped[int | None] = mapped_column(ForeignKey("content.id"), nullable=True)
-    private: Mapped[bool] = mapped_column(Boolean, default=False)
-    ts: Mapped[dt.datetime] = mapped_column(DateTime, default=now)
+# The Journal, the Islands, Roleplay and the Goldlist keep their own tables in
+# their own `modules/<id>/models.py` (Aaron, A4). What is left here is the one
+# activity table core genuinely shares: `PronArchive` is written by the Dojo
+# and read by the learning-profile pass, which makes it the app's speaking
+# record rather than one room's — see `services/pronunciation.py`.
 
 
-class Island(Base):
-    __tablename__ = "island"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    user: Mapped[int] = mapped_column(ForeignKey("user.id"))
-    language: Mapped[str] = mapped_column(ForeignKey("language.code"))
-    name: Mapped[str] = mapped_column(String(120))
-    sentences: Mapped[list] = mapped_column(JSON, default=list)  # [{text, envelope_content_id}]
-    fluency: Mapped[dict] = mapped_column(JSON, default=dict)    # per-sentence meter + live-use hits
-    created: Mapped[dt.datetime] = mapped_column(DateTime, default=now)
 
 
-class GoldList(Base):
-    __tablename__ = "goldlist"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    user: Mapped[int] = mapped_column(ForeignKey("user.id"))
-    language: Mapped[str] = mapped_column(ForeignKey("language.code"))
-    created: Mapped[dt.datetime] = mapped_column(DateTime, default=now)
 
 
-class GoldListEntry(Base):
-    __tablename__ = "goldlist_entry"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    list_id: Mapped[int] = mapped_column(ForeignKey("goldlist.id"))
-    generation: Mapped[int] = mapped_column(Integer, default=0)   # 0=headlist, 1+=distills
-    text: Mapped[str] = mapped_column(String(240))
-    gloss: Mapped[str] = mapped_column(String(240), default="")
-    lexeme: Mapped[int | None] = mapped_column(ForeignKey("lexeme.id"), nullable=True)
-    distilled_to: Mapped[int | None] = mapped_column(ForeignKey("goldlist_entry.id"), nullable=True)
-    created: Mapped[dt.datetime] = mapped_column(DateTime, default=now)
-
-
-class SceneRecord(Base):
-    __tablename__ = "scene_record"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    user: Mapped[int] = mapped_column(ForeignKey("user.id"))
-    language: Mapped[str] = mapped_column(ForeignKey("language.code"))
-    scenario: Mapped[str] = mapped_column(String(64))
-    dials: Mapped[dict] = mapped_column(JSON, default=dict)
-    stars: Mapped[int] = mapped_column(Integer, default=0)
-    transcript: Mapped[list] = mapped_column(JSON, default=list)
-    created: Mapped[dt.datetime] = mapped_column(DateTime, default=now)
 
 
 class PronArchive(Base):

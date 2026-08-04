@@ -19,6 +19,11 @@ The full plan and its remaining steps are [`PLAN.md`](../PLAN.md).
 | `pimsleur/` | Audio Sessions — graduated-recall audio lessons. Has its own rail. | Live |
 | `eavesdropper/` | The Eavesdropping Machine — the reveal ladder. Has its own rail. | Live |
 | `dojo/` | The Shadowing Dojo — the app's only speaking evidence. Has its own rail. | Live |
+| `journal/` | The Journal — write your day, one teacher reply. Has its own rail. | Live |
+| `islands/` | Language Islands — personal scripts, watched for in real use. Has its own rail. | Live |
+| `roleplay/` | Roleplay — scenes against a stranger. Has its own rail. | Live |
+| `bidirectional/` | Translation both ways. No table of its own. Has its own rail. | Live |
+| `goldlist/` | The Goldlist — anti-SRS distillation. Has its own rail. | Live |
 
 ### Two kinds of module
 
@@ -129,3 +134,9 @@ against a copy of the real database — route-200s have repeatedly lied in this 
 - [`pimsleur/AGENTS.md`](pimsleur/AGENTS.md) — Audio Sessions: the L1-narrator exception, two jobs.
 - [`eavesdropper/AGENTS.md`](eavesdropper/AGENTS.md) — the reveal ladder and the decoder codex.
 - [`dojo/AGENTS.md`](dojo/AGENTS.md) — shadowing, V-3 live, and the authored setup lines.
+- [`journal/AGENTS.md`](journal/AGENTS.md) — one reply per entry, and the private toggle.
+- [`islands/AGENTS.md`](islands/AGENTS.md) — personal scripts and live-use detection.
+- [`roleplay/AGENTS.md`](roleplay/AGENTS.md) — a stranger with a patience dial.
+- [`bidirectional/AGENTS.md`](bidirectional/AGENTS.md) — the Birkenbihl loop; the module with no
+  table at all.
+- [`goldlist/AGENTS.md`](goldlist/AGENTS.md) — distillation, and the app's only child table.

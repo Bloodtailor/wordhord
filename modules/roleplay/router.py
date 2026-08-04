@@ -7,23 +7,14 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
 from app.core.db import session_scope
-from app.core.models import SceneRecord
+
 from app.services import languages
 from app.platform import providers
 from app.web import render
 
-router = APIRouter()
+from .models import SceneRecord
 
-MANIFEST = {
-    "id": "roleplay",
-    "title": "Roleplay",
-    "emoji": "🎭",
-    "href": "/roleplay",
-    "kind": "room",
-    "wing": "main",
-    "unlock": {"familiar_plus": 150},
-    "home": True,
-}
+router = APIRouter()
 
 
 SCENARIOS = {

@@ -43,9 +43,10 @@ def test_core_does_not_create_a_modules_tables(tmp_path):
     import app.core.db as core_db
     from app.core.models import CORE_TABLES
 
-    ja_models = importlib.import_module("modules.lang-ja.models")
-    for m in ja_models.TABLES:
-        assert m.__tablename__ not in CORE_TABLES
+    for mod in ("modules.lang-ja", "modules.journal", "modules.islands",
+                "modules.roleplay", "modules.goldlist"):
+        for m in importlib.import_module(mod + ".models").TABLES:
+            assert m.__tablename__ not in CORE_TABLES,                 f"{m.__tablename__} is a module's, but core still creates it"
 
     engine = create_engine(f"sqlite:///{tmp_path / 'x.db'}")
     original, core_db.engine = core_db.engine, engine
@@ -55,7 +56,11 @@ def test_core_does_not_create_a_modules_tables(tmp_path):
     finally:
         core_db.engine = original
     assert "lexeme" in made and "evidence" in made
-    assert {"kanji", "component", "lexeme_kanji"} & made == set()
+    assert {"kanji", "component", "lexeme_kanji", "journal_entry", "island",
+            "scene_record", "goldlist", "goldlist_entry"} & made == set()
+    # PronArchive is NOT on that list: the Dojo writes it and the profile
+    # pass reads it, so it is spine and core must create it
+    assert "pron_archive" in made
 
 
 def test_the_module_creates_its_own_tables_and_records_its_own_version():

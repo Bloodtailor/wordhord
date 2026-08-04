@@ -173,6 +173,13 @@ outside world, not a capability the rooms share, and the engine has to be able t
   (rail invariant 8). Do not hand-roll a thread and a poll key — that is how five copies with
   four incompatible key schemes happened, two of them missing the language.
 
+- `profile_archive.py` — archive & restart (X2: archive, never delete). **Everything it touches is
+  found by inspection, never listed**: learner tables are the ones carrying `user` + `language`,
+  and child tables are the ones hanging off those by foreign key (`goldlist_entry` is the only one
+  today). That is what lets a room take its table into its own module and still be
+  archived — core cannot name a module's class, and now it does not have to. On restore a parent
+  gets a new primary key, so children are re-pointed at it; a table this build does not know is
+  skipped rather than failing the whole restore. `tests/test_profile_archive.py` is the round trip.
 - `pronunciation.py` — **the speaking record.** `record` (the Dojo writes a take) and
   `recent_hit_rates` (the learning-profile pass reads them). It exists because `PronArchive` is
   written by one room and read by a core service, which makes it spine rather than that room's own

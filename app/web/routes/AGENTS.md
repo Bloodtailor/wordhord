@@ -71,13 +71,12 @@ and in `settings.html`; making it genuinely shared is Step 10's.
 
 ### Production and immersion
 
-| Room | What it is | Notes that bite |
-|---|---|---|
-| `journal.py` | Write your day badly; get it back the native way with one human reply. | Appends lines to the student-facts document; entries can be marked private. |
-| `islands.py` | Small islands of scripted fluency, drilled until automatic, with live-use detection in chat. | Answer matching folds through `language_modules.normalize_for_compare`, not a kana-specific helper. |
-| `roleplay.py` | Transactional scenes against a stranger whose patience dials. | A thin layer over the chat engine. |
-| `bidirectional.py` | Both-directions translation of material already comprehended. | The judge's uncertainty **counts as a pass** — false negatives sour production practice. |
-| `goldlist.py` | Anti-SRS by design, offered honestly as an optional mode. | Striking writes one *light* `self_assessed_known` row that does not move the mastery gate. |
+All five left in Step 9's batch ③ — [`modules/journal/`](../../../modules/journal/AGENTS.md),
+[`modules/islands/`](../../../modules/islands/AGENTS.md),
+[`modules/roleplay/`](../../../modules/roleplay/AGENTS.md),
+[`modules/bidirectional/`](../../../modules/bidirectional/AGENTS.md) and
+[`modules/goldlist/`](../../../modules/goldlist/AGENTS.md) — each with its own rail, and each
+carrying its own table except `bidirectional`, which owns none.
 
 ## Local Contracts
 

@@ -10,23 +10,14 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
 from app.core.db import session_scope
-from app.core.models import Island
+
 from app.services import languages, memories, transcript
 from app.platform import language_modules, providers
 from app.web import render
 
-router = APIRouter()
+from .models import Island
 
-MANIFEST = {
-    "id": "islands",
-    "title": "Islands",
-    "emoji": "🏝",
-    "href": "/islands",
-    "kind": "room",
-    "wing": "main",
-    "unlock": {"familiar_plus": 200},
-    "home": True,
-}
+router = APIRouter()
 
 
 @router.get("/islands", response_class=HTMLResponse)
