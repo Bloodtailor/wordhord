@@ -1,0 +1,37 @@
+name: tests
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  pytest:
+    # Windows because that is the tested platform (see README) — pywebview
+    # is imported lazily in app/main.py, so no display or webview backend
+    # is needed for the suite itself.
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # Bare, not `pytest tests/` — pytest.ini sets `testpaths = tests
+      # modules`, so each drop-in module's own tests run with the core
+      # suite. The suite never touches a real database: conftest.py moves
+      # WORDHORD_DATA to a temp dir before any app.* import.
+      - name: Run the suite
+        run: python -m pytest -q
+
+      # Rule 3 in AGENTS.md ("a rule without a gate is a wish") is already
+      # enforced inside tests/test_hygiene.py, which shells out to pyflakes.
+      # Nothing extra to run here.

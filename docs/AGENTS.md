@@ -25,6 +25,7 @@ for months. Only the second kind lives here.
 | `measured-audits.md` | What the models can and cannot actually do, measured. The evidence behind the engine's design. | Evidence |
 | `roadmap.md` | Queued decisions and standing work, carried out of the retired module plan: Aaron's taken-but-unbuilt decisions, his open questions, the small items. A session asked for "the next step" starts here. | Intent — decisions marked DECIDED are binding; OPEN ones are Aaron's |
 | `history/` | The pre-build design record, and the retired module-refactor plan (`PLAN-modules.md`) with its full session log. Kept for context. | **No — archive.** May contradict the shipped app. |
+| `screenshots/` | The images `README.md` embeds, captured from the real app. Kebab-case, named for the screen (`home-hoard.png`, `atlas-words.png`). | Evidence — see below |
 
 ## Local Contracts
 
@@ -37,6 +38,12 @@ for months. Only the second kind lives here.
 - **`measured-audits.md` grows, it does not get rewritten.** It is a record of measurements. If a
   new measurement contradicts an old one, add it with what changed — do not quietly overwrite the
   old number.
+- **`screenshots/` is public, and it is real.** These are the first thing a stranger sees on
+  GitHub, so they are captured from the working app, never mocked up. Two consequences: a screen
+  that changes shape leaves its screenshot lying, so re-capture it in the same change; and a
+  capture carries whatever is on screen — check for keys, spend figures, file paths and anything
+  personal **before** it is committed, because a public repo's history keeps it. Replace an image
+  by overwriting the same filename so `README.md` never needs editing.
 
 ## Work Guidance
 

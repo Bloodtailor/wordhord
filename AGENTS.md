@@ -4,8 +4,12 @@
 
 A local-first, open-source AI language-learning app. It keeps a per-word, per-skill, evidence-based
 model of what the learner actually knows, and generates the classic study techniques fresh against
-it. Japanese is fully built; Korean, German, and Spanish generate their own materials on first
-start. BYO API keys, MIT, single user, everything on disk.
+it. Japanese is fully built (every room, an authored Beginner Wing, its own kanji map and
+rulebook); Korean adds an authored Hangul curriculum and nothing else; German and Spanish run the
+core rooms off the shared prompt pack with no beginner content pack. Every language *generates*
+against the shared pack — what differs is how much is **authored**, and a room with nothing for a
+language says so (`prompts.pack_exists` is the gate). BYO API keys, MIT, single user, everything
+on disk.
 
 Product intent — the thesis, the pedagogy, the voice, the map — lives in [`docs/`](docs/). This
 rail and its children own how the thing is built.
@@ -23,6 +27,10 @@ copy `.env` in for live-key work and delete it after.
 
 **Root-owned files.** `run.bat` · `requirements.txt` · `.env.example` · `.gitattributes` ·
 `.gitignore` · `LICENSE` · `README.md` (the public quickstart, written for humans on GitHub) ·
+`CLAUDE.md` (the DOX bootstrap pointer — points here, holds no rules) · `CONTRIBUTING.md` (the
+same contract for human contributors: the five rules, the gate, the docs pass) · `SECURITY.md`
+(the BYO-key threat model — the three provider hosts, what leaves the machine, what doesn't) ·
+`.github/workflows/tests.yml` (CI: bare `pytest` on a Windows runner, no keys, no network) ·
 `TOUR.md` (Aaron's taste-decision list) · `DECISIONS-BUILD.md` (append-only judgment log — a
 deliberate exception to "no diary entries"; scars explain the invariants). The module-refactor
 plan that used to live here as `PLAN.md` completed all ten steps on 2026-08-04 and is archived at
